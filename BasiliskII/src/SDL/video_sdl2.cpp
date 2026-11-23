@@ -1780,9 +1780,14 @@ SDL_Surface *SDLSetVideoModeQuietly(int width, int height, int depth, Uint32 fla
 {
 	SDL_SetHint(SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN, "1");
 	sdl_window = SDL_CreateWindow("", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, width, height, flags | SDLGfxAccelWindowFlags());
-	if (sdl_window == NULL)
+	if (sdl_window == NULL) {
+		fprintf(stderr, "SDLSetVideoModeQuietly: SDL_CreateWindow failed: %s\n", SDL_GetError());
 		return NULL;
-	return SDL_GetWindowSurface(sdl_window);
+	}
+	SDL_Surface *surface = SDL_GetWindowSurface(sdl_window);
+	if (surface == NULL)
+		fprintf(stderr, "SDLSetVideoModeQuietly: SDL_GetWindowSurface failed: %s\n", SDL_GetError());
+	return surface;
 }
 
 bool VideoInit(void)

@@ -197,7 +197,10 @@ OsxHostVideo *OsxGuestHostOpen(int width, int height, OsxHostInput input, void *
 #if !SDL_VERSION_ATLEAST(2, 0, 0)
 	SDL_WM_SetCaption("SheepShaver - Mac OS X", "SheepShaver");
 #endif
-#if SDL_VERSION_ATLEAST(2, 0, 0)
+#if SDL_VERSION_ATLEAST(2, 0, 0) && !defined(__APPLE__)
+	// Prefer the native window framebuffer. macOS (Cocoa) has none, so there
+	// forcing "0" makes SDL_GetWindowSurface() fail with "Window framebuffer
+	// support not available"; let SDL fall back to its renderer-backed one.
 	SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0");
 #endif
 	video->screen = SDLSetVideoModeQuietly(width, height, 32, OSXVIDEOFLAGS);
