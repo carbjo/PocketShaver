@@ -142,7 +142,7 @@ class DiskManager {
 	@MainActor
 	static let shared = DiskManager()
 
-	static let supportedFileExtensions = ["dsk", "dmg", "cdr", "iso", "cue", "toast", "img"]
+	static let supportedFileExtensions = ["dsk", "dmg", "cdr", "iso", "cue", "toast", "img", "qcow2"]
 	static let assumedCdRomFileExtensions = ["iso", "cdr", "toast", "cue"]
 
 	@MainActor

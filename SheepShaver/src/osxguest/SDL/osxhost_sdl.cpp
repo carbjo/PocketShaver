@@ -28,6 +28,14 @@
 #ifdef ENABLE_EMULATOR_MONITOR
 #include "emulator_monitor.h"
 #endif
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#if TARGET_OS_MACCATALYST
+// Defined in PreferencesViewControllerObjC.mm - drains AppKit's NSEvent queue so
+// UIKit input stays live while the emulator owns the main thread on Catalyst.
+extern "C" void catalyst_pump_appkit_events(void);
+#endif
 
 SDL_Surface *SDLSetVideoModeQuietly(int width, int height, int depth, Uint32 flags);
 #if SDL_VERSION_ATLEAST(2, 0, 0)
@@ -482,6 +490,13 @@ void OsxGuestHostEvents(OsxHostVideo *video, const uint8 *vram)
 #if SDL_VERSION_ATLEAST(3, 0, 0)
 	int width;
 	int height;
+#endif
+#if TARGET_OS_MACCATALYST
+	// The OS X guest runs its own loop on the main thread and never goes through
+	// the classic HandleInterrupt / external_interrupt paths that pump AppKit.
+	// Without this, UIKitMacHelper's NSEvents are never dequeued on Catalyst, so
+	// SDL sees no input and the app shows the spinning wheel.
+	catalyst_pump_appkit_events();
 #endif
 	while (SDL_PollEvent(&event)) {
 #ifdef ENABLE_EMULATOR_MONITOR
