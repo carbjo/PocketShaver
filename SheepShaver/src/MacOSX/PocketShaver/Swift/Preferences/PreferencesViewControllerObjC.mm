@@ -245,6 +245,46 @@ void objc_resize_catalyst_window_for_guest(int guest_w, int guest_h) {
 
 __weak __typeof(PreferencesViewController) *vc;
 
+void enterMacCatalystFullscreenIfEligible(void) {
+#if TARGET_OS_MACCATALYST
+#if defined(GFXACCEL_USE_METAL)
+		// Metal compositor (video_sdl2.cpp): apply the launch Windowed/Full
+		// Screen choice. For full screen, run the loop until the transition
+		// lands (max ~2s): once the emulator owns the main thread, its NSEvent
+		// pump is too coarse to finish the animation.
+		bool wantFullscreen = objc_findBool(@"catalystfullscreen");
+		catalyst_set_fullscreen(wantFullscreen);
+		for (int i = 0; wantFullscreen && i < 120 && !catalyst_front_window_is_fullscreen(); i++) {
+			catalyst_pump_appkit_events();
+			[[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
+									 beforeDate:[NSDate dateWithTimeIntervalSinceNow:(1.0 / 60.0)]];
+		}
+#else
+		// SDL-GPU (video_sdl3.cpp): do not toggleFullScreen here. Combined
+		// with SDL_SyncWindow / a display-sized window while the emulator
+		// is about to own the main thread, this deadlocks WindowServer.
+		// video_sdl3.cpp applies the pref after the compositor is up.
+#endif
+		// Enable sync for emulation. Its first tick seeds from the state just applied.
+		s_fullscreen_sync_active = true;
+#endif
+}
+
+void enableIOSJitIfEligible(void) {
+	if(!MiscellaneousSettingsObjC.enableJitIfSkipPreferencesScreenAtLaunch) {
+		return;
+	}
+
+	StikDebugJitEnablerObjC *stikDebugJitEnablerObjC = [StikDebugJitEnablerObjC new];
+	while (!stikDebugJitEnablerObjC.isDone) {
+		[[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate distantFuture]];
+	}
+
+	if (!stikDebugJitEnablerObjC.result) {
+		[PreferencesViewController relaunchFromStikDebugIfEligible];
+	}
+}
+
 void objc_displayPreferencesStartup(void) {
 	if (![NSThread isMainThread]) {
 		dispatch_sync(dispatch_get_main_queue(), ^{
@@ -253,6 +293,16 @@ void objc_displayPreferencesStartup(void) {
 		return;
 	}
 	@autoreleasepool {
+		if (MiscellaneousSettingsObjC.shouldSkipPreferencesScreenAtLaunch &&
+			[PreferencesViewController writePreferencesIfEligible]) {
+#if TARGET_OS_MACCATALYST
+			enterMacCatalystFullscreenIfEligible();
+#else
+			enableIOSJitIfEligible();
+#endif
+			return;
+		}
+
 #if TARGET_OS_MACCATALYST
 		if (objc_findBool(@"skiposxstartup")) {
 			[PreferencesViewController prepareSkippedStartup];
@@ -290,23 +340,7 @@ void objc_displayPreferencesStartup(void) {
 		[PreferencesViewController resetPrefsWindow];
 
 #if TARGET_OS_MACCATALYST
-#if defined(GFXACCEL_USE_METAL)
-		// Metal compositor (video_sdl2.cpp): AppKit full screen after the
-		// startup menu, matching PocketShaver.xcodeproj.
-		bool wantFullscreen = objc_findBool(@"catalystfullscreen");
-		catalyst_set_fullscreen(wantFullscreen);
-		for (int i = 0; wantFullscreen && i < 120 && !catalyst_front_window_is_fullscreen(); i++) {
-			catalyst_pump_appkit_events();
-			[[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
-									 beforeDate:[NSDate dateWithTimeIntervalSinceNow:(1.0 / 60.0)]];
-		}
-#else
-		// SDL-GPU (video_sdl3.cpp): do not toggleFullScreen here. Combined
-		// with SDL_SyncWindow / a display-sized window while the emulator
-		// is about to own the main thread, this deadlocks WindowServer.
-		// video_sdl3.cpp applies the pref after the compositor is up.
-#endif
-		s_fullscreen_sync_active = true;
+		enterMacCatalystFullscreenIfEligible();
 #endif
 	}
 }

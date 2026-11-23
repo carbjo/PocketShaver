@@ -33,6 +33,33 @@
 #if OSXHOSTX64
 #include <tmmintrin.h>
 #endif
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+const char *document_directory();
+#endif
+
+// Log files are opened relative to the working directory. On iOS that is the
+// read-only bundle parent, so fall back to Documents (visible in Files).
+static FILE *OsxGuestOpenLog(const char *name, const char *mode)
+{
+	FILE *file;
+	file = fopen(name, mode);
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+	if (file == NULL && name[0] != '/') {
+		const char *documents;
+		char path[1024];
+		documents = document_directory();
+		if (documents && documents[0]) {
+			snprintf(path, sizeof(path), "%s/%s", documents, name);
+			file = fopen(path, mode);
+		}
+	}
+#endif
+	return file;
+}
+
 #if OSXHOSTX64 && !defined(_MSC_VER)
 #define OSXSSSE3 __attribute__((target("ssse3")))
 #else
@@ -259,7 +286,7 @@ static void OsxGuestTraceStartHook(OsxCpu *cpu, void *context, uint32 address)
 	OsxSession *session;
 	session = (OsxSession *)context;
 	if (session->trace == NULL)
-		session->trace = fopen("osxtrace.log", "w");
+		session->trace = OsxGuestOpenLog("osxtrace.log", "w");
 	cpu->tracefile = session->trace;
 }
 
@@ -1821,8 +1848,19 @@ static int OsxGuestRunSession(OsxSession *session)
 	machine->cpu = cpu;
 	if (cpu == NULL)
 		return 1;
-	machine->log = fopen("osxguest.log", "w");
-	machine->console = fopen("osxconsole.log", "w");
+	machine->log = OsxGuestOpenLog("osxguest.log", "w");
+	// The log is written unconditionally throughout the guest code
+	if (machine->log == NULL)
+#ifdef _WIN32
+		machine->log = fopen("NUL", "w");
+#else
+		machine->log = fopen("/dev/null", "w");
+#endif
+	if (machine->log == NULL) {
+		fprintf(stderr, "osxguest: cannot open osxguest.log\n");
+		return 1;
+	}
+	machine->console = OsxGuestOpenLog("osxconsole.log", "w");
 	ramsize = PrefsFindInt32("ramsize");
 	if (ramsize > 0 && ramsize <= 1024)
 		ramsize *= 1024 * 1024;
@@ -1849,7 +1887,7 @@ static int OsxGuestRunSession(OsxSession *session)
 	OsxGuestCpuReset(cpu, OSXPVRG4, OSXTIMEBASEFREQUENCY);
 	if (PrefsFindInt32("osxdeterministic") > 0) {
 		cpu->deterministic = (uint32)PrefsFindInt32("osxdeterministic");
-		session->slicelog = fopen("osxslices.log", "w");
+		session->slicelog = OsxGuestOpenLog("osxslices.log", "w");
 	}
 	if (PrefsFindString("osxinputscript"))
 		session->script = fopen(PrefsFindString("osxinputscript"), "r");
@@ -1997,7 +2035,7 @@ static int OsxGuestRunSession(OsxSession *session)
 		return 1;
 	memset(session->shadow, 0xff, machine->rowbytes * machine->height);
 #if OSXPROFILE
-	session->tmpsamplefile = fopen("osxsamples.bin", "wb");
+	session->tmpsamplefile = OsxGuestOpenLog("osxsamples.bin", "wb");
 #endif
 #if OSXSMP
 	if (!OsxGuestSmpLaunch(machine))

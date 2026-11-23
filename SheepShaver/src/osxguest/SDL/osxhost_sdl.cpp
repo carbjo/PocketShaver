@@ -36,10 +36,23 @@
 // UIKit input stays live while the emulator owns the main thread on Catalyst.
 extern "C" void catalyst_pump_appkit_events(void);
 #endif
-#if TARGET_OS_IPHONE && SDL_VERSION_ATLEAST(3, 0, 0)
+// iOS devices with SDL2: classic mode presents through the Metal compositor,
+// never through SDL's window surface, and that surface does not reach the
+// screen there. Frames go to a private XRGB8888 surface shown by the same
+// UIImageView fallback the SDL3 build uses.
+#if TARGET_OS_IPHONE && !TARGET_OS_MACCATALYST && !SDL_VERSION_ATLEAST(3, 0, 0)
+#define OSXHOSTCPUFRAME 1
+#else
+#define OSXHOSTCPUFRAME 0
+#endif
+#if TARGET_OS_IPHONE && (SDL_VERSION_ATLEAST(3, 0, 0) || OSXHOSTCPUFRAME)
 // utils_ios.mm: shows a CPU frame in a UIImageView over SDL's view, the same
 // fallback classic mode uses when SDL3 has no window surface.
 extern "C" void PocketShaverPresentCPUFrame(const void *pixels, int w, int h, int pitch);
+#endif
+#if OSXHOSTCPUFRAME
+// utils_ios.mm: where the CPU frame view sits, in window points
+extern "C" void MetalCompositorGetPresentRect(int *out_x, int *out_y, int *out_w, int *out_h);
 #endif
 
 SDL_Surface *SDLSetVideoModeQuietly(int width, int height, int depth, Uint32 flags);
@@ -195,6 +208,33 @@ static void OsxGuestMonitorInput(void *context, int operation, int first, int se
 }
 #endif
 
+#if OSXHOSTCPUFRAME
+// Window points to guest pixels through the aspect-fit frame view
+static void OsxGuestHostMapPoint(OsxHostVideo *video, Sint32 *x, Sint32 *y)
+{
+	int left, top, width, height;
+	MetalCompositorGetPresentRect(&left, &top, &width, &height);
+	if (width <= 0 || height <= 0 || video->width <= 0 || video->height <= 0)
+		return;
+	// UIViewContentModeScaleAspectFit centres the frame inside the view
+	if (width * video->height > height * video->width) {
+		int fitted = height * video->width / video->height;
+		left += (width - fitted) / 2;
+		width = fitted;
+	} else {
+		int fitted = width * video->height / video->width;
+		top += (height - fitted) / 2;
+		height = fitted;
+	}
+	*x = (Sint32)((int64)(*x - left) * video->width / width);
+	*y = (Sint32)((int64)(*y - top) * video->height / height);
+	if (*x < 0) *x = 0;
+	if (*y < 0) *y = 0;
+	if (*x >= video->width) *x = video->width - 1;
+	if (*y >= video->height) *y = video->height - 1;
+}
+#endif
+
 OsxHostVideo *OsxGuestHostOpen(int width, int height, OsxHostInput input, void *context)
 {
 	OsxHostVideo *video;
@@ -223,7 +263,17 @@ OsxHostVideo *OsxGuestHostOpen(int width, int height, OsxHostInput input, void *
 	// renderer. Back the surface with the OpenGL renderer so the window stays GL.
 	SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "opengl");
 #endif
+#if OSXHOSTCPUFRAME
+	// The window is still needed for input; its surface is not
+	SDLSetVideoModeQuietly(width, height, 32, OSXVIDEOFLAGS);
+	if (!sdl_window) {
+		OsxGuestHostClose(video);
+		return NULL;
+	}
+	video->screen = SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_RGB888);
+#else
 	video->screen = SDLSetVideoModeQuietly(width, height, 32, OSXVIDEOFLAGS);
+#endif
 	if (!video->screen) {
 		OsxGuestHostClose(video);
 		return NULL;
@@ -279,6 +329,10 @@ void OsxGuestHostResize(OsxHostVideo *video, int width, int height)
 	if (video->staging)
 		SDL_DestroySurface(video->staging);
 	video->staging = NULL;
+#elif OSXHOSTCPUFRAME
+	if (video->screen)
+		SDL_FreeSurface(video->screen);
+	video->screen = SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_RGB888);
 #else
 	video->screen = SDLSetVideoModeQuietly(width, height, 32, OSXVIDEOFLAGS);
 #endif
@@ -292,6 +346,9 @@ void OsxGuestHostClose(OsxHostVideo *video)
 #if SDL_VERSION_ATLEAST(3, 0, 0)
 	if (video->staging)
 		SDL_DestroySurface(video->staging);
+#elif OSXHOSTCPUFRAME
+	if (video->screen)
+		SDL_FreeSurface(video->screen);
 #endif
 	SDL_Quit();
 	delete video;
@@ -354,6 +411,10 @@ int OsxGuestHostPresent(OsxHostVideo *video, const uint32 *runstart, const uint3
 	SDL_UnlockSurface(video->screen);
 	if (!runs)
 		return 0;
+#if OSXHOSTCPUFRAME
+	PocketShaverPresentCPUFrame(video->screen->pixels, video->width, video->height, video->screen->pitch);
+	return 1;
+#endif
 #if SDL_VERSION_ATLEAST(2, 0, 0)
 	OsxGuestSdlRestoreContext();
 #endif
@@ -556,6 +617,8 @@ void OsxGuestHostEvents(OsxHostVideo *video, const uint8 *vram)
 			SDL_GetWindowSize(sdl_window, &width, &height);
 			event.motion.x = event.motion.x * video->width / width;
 			event.motion.y = event.motion.y * video->height / height;
+#elif OSXHOSTCPUFRAME
+			OsxGuestHostMapPoint(video, &event.motion.x, &event.motion.y);
 #endif
 			input(context, OSXHOSTMOUSE, (int)event.motion.x, (int)event.motion.y);
 			break;
@@ -574,7 +637,7 @@ void OsxGuestHostEvents(OsxHostVideo *video, const uint8 *vram)
 		case SDL_EVENT_WINDOW_RESTORED:
 		#endif
 		case OSXEVENTWINDOW:
-#if !SDL_VERSION_ATLEAST(3, 0, 0)
+#if !SDL_VERSION_ATLEAST(3, 0, 0) && !OSXHOSTCPUFRAME
 			video->screen = SDL_GetWindowSurface(sdl_window);
 #endif
 			input(context, OSXHOSTREDRAW, 0, 0);

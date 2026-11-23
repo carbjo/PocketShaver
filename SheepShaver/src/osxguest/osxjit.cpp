@@ -6285,6 +6285,7 @@ void OsxGuestJitTmpStats(OsxCpu *cpu, FILE *log)
 #elif OSXHOSTARM64
 
 #if defined(__APPLE__)
+#include <TargetConditionals.h>
 #include "../kpx_cpu/src/cpu/jit/jit-wx.hpp"
 #endif
 
@@ -6294,7 +6295,13 @@ void OsxGuestJitTmpStats(OsxCpu *cpu, FILE *log)
 #define OSXJITFRONT 16384
 #define OSXJITRECORDBITS 18
 #define OSXJITRECORDS (1 << OSXJITRECORDBITS)
+#if defined(__APPLE__) && TARGET_OS_IPHONE && !TARGET_OS_MACCATALYST && !TARGET_OS_SIMULATOR
+// iOS devices: jit_wx_map hands out the single code arena StikDebug
+// prepared at launch (33 MB, see jit-cache.cpp) and refuses larger requests
+#define OSXJITBYTES (32 * 1024 * 1024)
+#else
 #define OSXJITBYTES (64 * 1024 * 1024)
+#endif
 #define OSXJITLIMIT 32
 #define OSXJITRESERVE 65536
 #define OSXJITMISSES 1024

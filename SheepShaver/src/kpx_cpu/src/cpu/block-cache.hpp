@@ -62,6 +62,7 @@ public:
 
 	void initialize();
 	void clear();
+	// Returns the number of blocks invalidated
 	int clear_range(uintptr start, uintptr end, void (*retire)(void *, block_info *), void *context);
 	block_info *fast_find(uintptr pc);
 	block_info *find(uintptr pc);
@@ -123,34 +124,29 @@ void block_cache< block_info, block_allocator >::clear()
 template< class block_info, template<class T> class block_allocator >
 int block_cache< block_info, block_allocator >::clear_entry(entry *q, uintptr start, uintptr end, void (*retire)(void *, block_info *), void *context)
 {
-	int native;
-	native = 0;
 	if (!q->intersect(start, end))
-		return native;
-	if (q->native()) {
-		native = 1;
-		if (retire)
-			retire(context, q);
-	}
+		return 0;
+	if (q->native() && retire)
+		retire(context, q);
 	q->invalidate();
 	remove_from_cl_list(q);
 	remove_from_list(q);
 	delete_blockinfo(q);
-	return native;
+	return 1;
 }
 
 template< class block_info, template<class T> class block_allocator >
 int block_cache< block_info, block_allocator >::clear_range(uintptr start, uintptr end, void (*retire)(void *, block_info *), void *context)
 {
-	int native;
+	int removed;
 	uintptr first;
 	uintptr words;
 	uintptr index;
 	entry *p;
 	entry *q;
-	native = 0;
+	removed = 0;
 	if (!active)
-		return native;
+		return removed;
 	first = 0;
 	if (start > maxspan)
 		first = (start - maxspan) & ~(uintptr)3;
@@ -160,19 +156,19 @@ int block_cache< block_info, block_allocator >::clear_range(uintptr start, uintp
 		while (p) {
 			q = p;
 			p = p->next;
-			native += clear_entry(q, start, end, retire, context);
+			removed += clear_entry(q, start, end, retire, context);
 		}
-		return native;
+		return removed;
 	}
 	for (index = 0; index < words; index++) {
 		p = cache_tags[cacheline(first + (index << 2))];
 		while (p) {
 			q = p;
 			p = p->next_same_cl;
-			native += clear_entry(q, start, end, retire, context);
+			removed += clear_entry(q, start, end, retire, context);
 		}
 	}
-	return native;
+	return removed;
 }
 
 template< class block_info, template<class T> class block_allocator >

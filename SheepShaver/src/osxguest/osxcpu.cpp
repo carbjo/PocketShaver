@@ -1522,6 +1522,10 @@ static int OsxGuestReadSpr(OsxCpu *cpu, uint32 number, uint32 *value)
 	case 1022: *value = cpu->thrm[2]; return 1;
 #if OSXSMP
 	case OSXSPRPROCESSORID: *value = cpu->processorid; return 1;
+#else
+	// Uniprocessor: PIR reads as 0. The kernel polls it constantly, so it
+	// must not take the logged unknown-SPR path.
+	case 1023: *value = 0; return 1;
 #endif
 	}
 	return 0;
@@ -1579,6 +1583,8 @@ static int OsxGuestWriteSpr(OsxCpu *cpu, uint32 number, uint32 value)
 	case 1020: case 1021: case 1022: cpu->thrm[number - 1020] = value; return 1;
 #if OSXSMP
 	case OSXSPRPROCESSORID: cpu->processorid = value; return 1;
+#else
+	case 1023: return 1;
 #endif
 	}
 	return 0;
