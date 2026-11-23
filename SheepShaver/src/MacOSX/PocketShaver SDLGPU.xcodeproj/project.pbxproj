@@ -307,6 +307,7 @@
 		CE6AB8CF3040B4BF008D5B02 /* audio_sdl3.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE6AB8CD3040B4BF008D5B02 /* audio_sdl3.cpp */; };
 		CE6AB8D43040D6AE008D5B02 /* SDL3.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = CE6AB8D33040D6AE008D5B02 /* SDL3.xcframework */; };
 		CE6AB8D53040D6AE008D5B02 /* SDL3.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = CE6AB8D33040D6AE008D5B02 /* SDL3.xcframework */; };
+		CE6AB8D63040D6AE008D5B02 /* SDL3.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = CE6AB8D33040D6AE008D5B02 /* SDL3.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		CE6AB8DC3040E7D1008D5B02 /* glide_pef_register.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE6AB8D83040E7D1008D5B02 /* glide_pef_register.cpp */; };
 		CE6AB8E03040E7D1008D5B02 /* glide_pef_register.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE6AB8D83040E7D1008D5B02 /* glide_pef_register.cpp */; };
 		CE6AB8E33040E8FD008D5B02 /* mmio.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE6AB8E23040E8FD008D5B02 /* mmio.cpp */; };
@@ -518,6 +519,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 10;
 			files = (
+				CE6AB8D63040D6AE008D5B02 /* SDL3.xcframework in Embed Frameworks */,
 			);
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -3399,7 +3401,7 @@
 				EXCLUDED_RECURSIVE_SEARCH_PATH_SUBDIRECTORIES = "*.nib *.lproj *.gch *.xcode* *.xcassets (*) .DS_Store CVS .svn .git .hg *.pbproj *.pbxproj";
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
-					"./SDL2.xcframework/**",
+					"./SDL3.xcframework/**",
 				);
 				GCC_DYNAMIC_NO_PIC = NO;
 				GCC_ENABLE_FIX_AND_CONTINUE = YES;
@@ -3414,7 +3416,7 @@
 					"OSXGLBRIDGE=1",
 				);
 				HEADER_SEARCH_PATHS = (
-					"./SDL2.xcframework/**",
+					"./SDL3.xcframework/**",
 					./config/,
 					../Unix,
 					../MacOSX/Launcher,
@@ -3468,7 +3470,7 @@
 				EXCLUDED_RECURSIVE_SEARCH_PATH_SUBDIRECTORIES = "*.nib *.lproj *.gch *.xcode* *.xcassets (*) .DS_Store CVS .svn .git .hg *.pbproj *.pbxproj";
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
-					"./SDL2.xcframework/**",
+					"./SDL3.xcframework/**",
 				);
 				GCC_DYNAMIC_NO_PIC = YES;
 				GCC_ENABLE_FIX_AND_CONTINUE = NO;
@@ -3483,7 +3485,7 @@
 					"OSXGLBRIDGE=1",
 				);
 				HEADER_SEARCH_PATHS = (
-					"./SDL2.xcframework/**",
+					"./SDL3.xcframework/**",
 					./config/,
 					../Unix,
 					../MacOSX/Launcher,

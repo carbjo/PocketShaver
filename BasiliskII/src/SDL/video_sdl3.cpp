@@ -1795,15 +1795,45 @@ static void DMCModeDescFromVModesIndex(int idx, DMCModeDesc *out)
 SDL_Surface *SDLSetVideoModeQuietly(int width, int height, int depth, Uint32 flags)
 {
 	float scale;
+	SDL_Surface *surface;
 	SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
 	sdl_window = NULL;
 	scale = get_display_scale();
+#if TARGET_OS_MACCATALYST
+	// As in init_sdl_video: create the UIKit window on the main thread.
+	SDLWindowCreateJob job = { (int)(width * scale), (int)(height * scale),
+		flags | SDLGfxAccelWindowFlags(), NULL };
+	PocketShaverRunOnMainSync(CreateSDLWindowOnMain, &job);
+	sdl_window = job.win;
+#else
 	sdl_window = SDL_CreateWindow("", (int)(width * scale), (int)(height * scale), flags | SDLGfxAccelWindowFlags());
-	if (sdl_window == NULL)
+#endif
+	if (sdl_window == NULL) {
+		fprintf(stderr, "SDLSetVideoModeQuietly: SDL_CreateWindow failed: %s\n", SDL_GetError());
 		return NULL;
-	if ((int)(width * scale) == width)
-		return SDL_GetWindowSurface(sdl_window);
+	}
+	surface = NULL;
+	if ((int)(width * scale) == width) {
+		surface = SDL_GetWindowSurface(sdl_window);
+		if (!surface)
+			fprintf(stderr, "SDLSetVideoModeQuietly: SDL_GetWindowSurface failed: %s\n", SDL_GetError());
+	}
+#if TARGET_OS_MACCATALYST
+	// After SDL_GetWindowSurface, so the renderer's Metal view exists. Without
+	// this SDL's content view is never sized/pinned and the window stays blank.
+	PocketShaverRunOnMainSync(AdoptSDLWindowOnMain, NULL);
+#endif
+#if TARGET_OS_IPHONE
+	// No window surface: render into a plain surface; the OS X host presents it
+	// through PocketShaverPresentCPUFrame like classic mode's fallback.
+	if (!surface)
+		return SDL_CreateSurface(width, height, SDL_PIXELFORMAT_XRGB8888);
+	return surface;
+#else
+	if (surface || (int)(width * scale) == width)
+		return surface;
 	return SDL_CreateSurface(width, height, SDL_PIXELFORMAT_XRGB8888);
+#endif
 }
 
 bool VideoInit(void)
@@ -2797,7 +2827,7 @@ static int event2keycode(SDL_KeyboardEvent const &key, bool key_down)
 	case SDLK_KP_ENTER: return 0x4c;
 	case SDLK_KP_EQUALS: return 0x51;
 	}
-	D(bug("Unhandled SDL keysym: %d\n", key.sym));
+	D(bug("Unhandled SDL keysym: %d\n", key.key));
 	return CODE_INVALID;
 }
 

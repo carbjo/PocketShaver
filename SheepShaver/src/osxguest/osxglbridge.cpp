@@ -200,6 +200,7 @@ struct OsxQuartzBridge {
 	uint32 allocate;
 	uint32 clear;
 	uint8 **present;
+	uint32 presentheight;
 	const uint32 *windowcalls;
 	uint8 *vram;
 	uint32 rowbytes;
@@ -300,7 +301,12 @@ static int OsxGuestQuartzEngineSub(uint32 call)
 
 static int OsxGuestQuartzStartHost(OsxQuartzBridge *bridge)
 {
-	return OsxGuestGlStartHost(bridge->width, bridge->height, bridge->vram, bridge->rowbytes, bridge->video, bridge->present);
+	if (MetalCompositorIsInitialized())
+		return 1;
+	if (!OsxGuestGlStartHost(bridge->width, bridge->height, bridge->vram, bridge->rowbytes, bridge->video, bridge->present))
+		return 0;
+	bridge->presentheight = bridge->height;
+	return 1;
 }
 
 static void OsxGuestQuartzEnsureTarget(OsxQuartzBridge *bridge, OsxCpu *cpu, OsxQuartzContext *context, uint32 width, uint32 height)
@@ -444,13 +450,37 @@ OsxQuartzBridge *OsxGuestCreateQuartzBridge(uint32 width, uint32 height, uint32 
 void OsxGuestQuartzResize(OsxQuartzBridge *bridge, uint32 width, uint32 height)
 {
 	DMCModeDesc mode;
+	uint8 *grown;
+	uint32 oldwidth;
+	uint32 oldheight;
+	int moved;
+	oldwidth = bridge->width;
+	oldheight = bridge->height;
+	moved = 0;
 	bridge->width = width;
 	bridge->height = height;
 	if (!MetalCompositorIsInitialized())
 		return;
+	// The present buffer was sized for the mode the host started in. The guest
+	// copies rowbytes * height into it every frame, so grow it before a switch
+	// to a taller mode (e.g. a game that started GL at 640x480 returning to
+	// 1024x768), or that copy overruns the heap.
+	if (height > bridge->presentheight) {
+		grown = (uint8 *)realloc(*bridge->present, bridge->rowbytes * height);
+		if (!grown)
+			return;
+		memset(grown + bridge->rowbytes * bridge->presentheight, 0, bridge->rowbytes * (height - bridge->presentheight));
+		moved = grown != *bridge->present;
+		*bridge->present = grown;
+		bridge->presentheight = height;
+	}
 	OsxGuestGlModeDescription(&mode, width, height, bridge->rowbytes, *bridge->present);
-	if (dmc_prepare_mode_switch(&mode) != kDMCNoErr)
+	if (dmc_prepare_mode_switch(&mode) != kDMCNoErr) {
+		// The compositor must not keep reading the buffer realloc freed.
+		if (moved)
+			MetalCompositorResize(oldwidth, oldheight, GLBRIDGEDEPTH32, bridge->rowbytes, bridge->rowbytes, *bridge->present, bridge->rowbytes * oldheight);
 		return;
+	}
 	MetalCompositorResize(width, height, GLBRIDGEDEPTH32, bridge->rowbytes, bridge->rowbytes, *bridge->present, bridge->rowbytes * height);
 	dmc_request_mode_switch(&mode);
 	OsxGuestHostSuspendFrame(bridge->video, *bridge->present);

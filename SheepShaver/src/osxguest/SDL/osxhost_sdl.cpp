@@ -36,6 +36,11 @@
 // UIKit input stays live while the emulator owns the main thread on Catalyst.
 extern "C" void catalyst_pump_appkit_events(void);
 #endif
+#if TARGET_OS_IPHONE && SDL_VERSION_ATLEAST(3, 0, 0)
+// utils_ios.mm: shows a CPU frame in a UIImageView over SDL's view, the same
+// fallback classic mode uses when SDL3 has no window surface.
+extern "C" void PocketShaverPresentCPUFrame(const void *pixels, int w, int h, int pitch);
+#endif
 
 SDL_Surface *SDLSetVideoModeQuietly(int width, int height, int depth, Uint32 flags);
 #if SDL_VERSION_ATLEAST(2, 0, 0)
@@ -210,7 +215,7 @@ OsxHostVideo *OsxGuestHostOpen(int width, int height, OsxHostInput input, void *
 	// forcing "0" makes SDL_GetWindowSurface() fail with "Window framebuffer
 	// support not available"; let SDL fall back to its renderer-backed one.
 	SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0");
-#elif SDL_VERSION_ATLEAST(2, 0, 0) && defined(GFXACCEL_USE_OPENGL)
+#elif SDL_VERSION_ATLEAST(2, 0, 0) && defined(GFXACCEL_USE_OPENGL) && !defined(GFXACCEL_USE_SDLGPU)
 	// On macOS the window surface is backed by an SDL renderer, Metal by default.
 	// The Metal renderer recreates the window without SDL_WINDOW_OPENGL, after which
 	// the GL bridge's compositor cannot create its context ("The specified window
@@ -295,10 +300,22 @@ void OsxGuestHostClose(OsxHostVideo *video)
 uint8 *OsxGuestHostLock(OsxHostVideo *video, int *pitch, int *raw)
 {
 #if SDL_VERSION_ATLEAST(3, 0, 0)
+#if TARGET_OS_IPHONE
+	static int nowindowsurface;
+	video->window = NULL;
+	if (!nowindowsurface) {
+		video->window = SDL_GetWindowSurface(sdl_window);
+		if (!video->window) {
+			fprintf(stderr, "osxhost: no SDL window surface (%s); presenting CPU frames\n", SDL_GetError());
+			nowindowsurface = 1;
+		}
+	}
+#else
 	video->window = SDL_GetWindowSurface(sdl_window);
 	if (!video->window)
 		return NULL;
-	if (video->window->w == video->width && video->window->h == video->height)
+#endif
+	if (video->window && video->window->w == video->width && video->window->h == video->height)
 		video->screen = video->window;
 	else {
 		if (!video->staging)
@@ -341,6 +358,12 @@ int OsxGuestHostPresent(OsxHostVideo *video, const uint32 *runstart, const uint3
 	OsxGuestSdlRestoreContext();
 #endif
 #if SDL_VERSION_ATLEAST(3, 0, 0)
+#if TARGET_OS_IPHONE
+	if (!video->window) {
+		PocketShaverPresentCPUFrame(video->screen->pixels, video->screen->w, video->screen->h, video->screen->pitch);
+		return 1;
+	}
+#endif
 	if (video->window != video->screen)
 		return SDL_BlitSurfaceScaled(video->screen, NULL, video->window, NULL, SDL_SCALEMODE_LINEAR) &&
 		       SDL_UpdateWindowSurface(sdl_window);
