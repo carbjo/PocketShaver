@@ -28,6 +28,7 @@
 #include "osxglbridge.h"
 #if OSXGLBRIDGE
 #include "metal_compositor.h"
+#include "osxglprofile.h"
 #endif
 #if OSXHOSTX64
 #include <tmmintrin.h>
@@ -734,6 +735,9 @@ static void OsxGuestPresentFrame(OsxSession *session)
 	int presented;
 	int adopted;
 	int gpugamma;
+#if OSXGLBRIDGE
+	uint64_t profilestart;
+#endif
 	machine = session->machine;
 	rowbytes = machine->rowbytes;
 	rowsize = machine->width * machine->depth / 8;
@@ -747,9 +751,11 @@ static void OsxGuestPresentFrame(OsxSession *session)
 		if (adopted == OSXQUARTZADOPTSHOWN)
 			return;
 		if (adopted == OSXQUARTZADOPTNEW) {
+			profilestart = OsxGlProfStart();
 			OsxGl::OsxGuestEngineBeforePresent();
 			MetalCompositorPresentAdopted();
 			OsxGl::OsxGuestEngineAfterPresent();
+			OsxGlProfEnd(OSXGLPROFPRESENTGPU, profilestart, 0);
 			return;
 		}
 		if (adopted == OSXQUARTZADOPTENDED)
@@ -759,15 +765,21 @@ static void OsxGuestPresentFrame(OsxSession *session)
 				OsxGuestDisplayExpandPixels(session->glpresent + row * rowbytes, machine->vram + row * rowbytes, machine->width);
 		} else
 			memcpy(session->glpresent, machine->vram, rowbytes * machine->height);
+		profilestart = OsxGlProfStart();
 		OsxGuestQuartzComposeWindows(session->quartz, session->glpresent, machine->depth);
-		if (memcmp(session->glpresent, session->shadow, rowbytes * machine->height) == 0)
+		OsxGlProfEnd(OSXGLPROFCOMPOSE, profilestart, 0);
+		if (memcmp(session->glpresent, session->shadow, rowbytes * machine->height) == 0) {
+			OsxGlProfEnd(OSXGLPROFPRESENTSKIP, 0, 0);
 			return;
+		}
 		memcpy(session->shadow, session->glpresent, rowbytes * machine->height);
 		if (!gpugamma)
 			OsxGuestGammaPixels(session->glpresent, session->glpresent, rowbytes * machine->height / 4, machine->gamma);
+		profilestart = OsxGlProfStart();
 		OsxGl::OsxGuestEngineBeforePresent();
 		MetalCompositorPresentWithoutVBL();
 		OsxGl::OsxGuestEngineAfterPresent();
+		OsxGlProfEnd(OSXGLPROFPRESENTGPU, profilestart, 0);
 		return;
 	}
 #endif
@@ -1052,6 +1064,10 @@ static int OsxGuestSyscallObserver(OsxCpu *cpu, void *context, uint32 instructio
 	char text[160];
 	int index;
 	int change;
+#if OSXGLBRIDGE
+	int handled;
+	uint64_t profilestart;
+#endif
 #if OSXMSGTRACE
 	uint32 header[6];
 #endif
@@ -1086,12 +1102,23 @@ static int OsxGuestSyscallObserver(OsxCpu *cpu, void *context, uint32 instructio
 				session->machine->clip.functions[OSXCLIPMALLOC],
 				session->machine->clip.functions[OSXCLIPBZERO], session->machine->vram, session->machine->rowbytes, session->video, &session->glpresent, session->machine->quartzwindow,
 				OsxGuestQuartzProcess, session);
-		if (session->quartz && OsxGuestQuartzBridgeCall(session->quartz, cpu,
-			session->machine->quartztails, (instruction >> 8) & 1023, session->machine->depth, session->machine->log))
+		if (session->quartz) {
+			profilestart = OsxGlProfStart();
+			handled = OsxGuestQuartzBridgeCall(session->quartz, cpu,
+				session->machine->quartztails, (instruction >> 8) & 1023, session->machine->depth, session->machine->log);
+			OsxGlProfSlot((instruction >> 8) & 1023, profilestart);
+			OsxGlProfEnd(OSXGLPROFTRAP, profilestart, 0);
+			if (handled)
+				return 1;
+		}
+	}
+	if (session->quartz && (cpu->msr & OSXMSRPR)) {
+		profilestart = OsxGlProfStart();
+		handled = OsxGuestQuartzIdleGeometry(session->quartz, cpu, OsxGuestQuartzEventLoop, session);
+		OsxGlProfEnd(OSXGLPROFIDLEGEOMETRY, profilestart, 0);
+		if (handled)
 			return 1;
 	}
-	if (session->quartz && (cpu->msr & OSXMSRPR) && OsxGuestQuartzIdleGeometry(session->quartz, cpu, OsxGuestQuartzEventLoop, session))
-		return 1;
 #endif
 	if (OsxGuestClipSyscall(session->machine, cpu))
 		return 1;
@@ -1495,6 +1522,9 @@ static void OsxGuestRunMachine(OsxSession *session)
 	uint64 now;
 	uint64 nextframe;
 	int presentnow;
+#if OSXGLBRIDGE
+	uint64_t profilepresent;
+#endif
 	uint64 frameticks;
 	uint64 nextevent;
 	uint64 eventticks;
@@ -1654,7 +1684,14 @@ static void OsxGuestRunMachine(OsxSession *session)
 			OsxGuestReleaseDeadContexts(session);
 			OsxGuestUpdatePointerCapture(session);
 #endif
+#if OSXGLBRIDGE
+			profilepresent = OsxGlProfStart();
+#endif
 			OsxGuestPresentFrame(session);
+#if OSXGLBRIDGE
+			OsxGlProfEnd(OSXGLPROFPRESENTFRAME, profilepresent, 0);
+			OsxGlProfReport(machine->log, cpu->instructions);
+#endif
 		}
 		if (now >= nextstatus) {
 			OsxGuestInstallPointerHook(session);

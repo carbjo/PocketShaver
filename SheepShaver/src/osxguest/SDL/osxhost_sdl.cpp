@@ -202,6 +202,13 @@ OsxHostVideo *OsxGuestHostOpen(int width, int height, OsxHostInput input, void *
 	// forcing "0" makes SDL_GetWindowSurface() fail with "Window framebuffer
 	// support not available"; let SDL fall back to its renderer-backed one.
 	SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0");
+#elif SDL_VERSION_ATLEAST(2, 0, 0) && defined(GFXACCEL_USE_OPENGL)
+	// On macOS the window surface is backed by an SDL renderer, Metal by default.
+	// The Metal renderer recreates the window without SDL_WINDOW_OPENGL, after which
+	// the GL bridge's compositor cannot create its context ("The specified window
+	// isn't an OpenGL window") and guest OpenGL falls back to the guest's software
+	// renderer. Back the surface with the OpenGL renderer so the window stays GL.
+	SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "opengl");
 #endif
 	video->screen = SDLSetVideoModeQuietly(width, height, 32, OSXVIDEOFLAGS);
 	if (!video->screen) {

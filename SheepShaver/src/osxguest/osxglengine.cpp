@@ -19,6 +19,7 @@
  */
 #define OSXGLGUEST 1
 #include "sysdeps.h"
+#include "osxglprofile.h"
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
@@ -1461,29 +1462,46 @@ static int OsxGuestStateCall(GLContext *context, OsxCpu *cpu, uint32 sub)
 
 void OsxGuestEngineCall(void *engine, OsxCpu *cpu, uint32 sub)
 {
+	uint64_t profilestart;
+	profilestart = OsxGlProfStart();
 	OsxGuestEngineBind(engine, cpu);
-	if (OsxGuestEngineFastCall(cpu, sub))
+	if (OsxGuestEngineFastCall(cpu, sub)) {
+		OsxGlProfEnd(OSXGLPROFFASTCALL, profilestart, 0);
 		return;
+	}
 	OsxGuestForgetReadPages(OsxGuestStateOf(gl_current_context));
-	if (OsxGuestStateCall(gl_current_context, cpu, sub))
+	if (OsxGuestStateCall(gl_current_context, cpu, sub)) {
+		OsxGlProfEnd(OSXGLPROFENGINECALL, profilestart, 0);
 		return;
-	if (sub == GL_SUB_READ_PIXELS && cpu->gpr[8] == GL_DEPTH_COMPONENT && OsxGuestReadDepth(gl_current_context, cpu))
+	}
+	if (sub == GL_SUB_READ_PIXELS && cpu->gpr[8] == GL_DEPTH_COMPONENT && OsxGuestReadDepth(gl_current_context, cpu)) {
+		OsxGlProfEnd(OSXGLPROFENGINECALL, profilestart, 0);
 		return;
-	if (sub == GL_SUB_READ_PIXELS && OsxGuestReadPixels(gl_current_context, cpu))
+	}
+	if (sub == GL_SUB_READ_PIXELS && OsxGuestReadPixels(gl_current_context, cpu)) {
+		OsxGlProfEnd(OSXGLPROFENGINECALL, profilestart, 0);
 		return;
+	}
 	OsxGuestEngineDispatch(cpu, sub, 4);
+	OsxGlProfEnd(OSXGLPROFENGINECALL, profilestart, 0);
 }
 
 void OsxGuestEngineFlush(void *engine, OsxCpu *cpu)
 {
+	uint64_t profilestart;
+	profilestart = OsxGlProfStart();
 	OsxGuestEngineBind(engine, cpu);
 	GfxAccelHostTargetFlush();
+	OsxGlProfEnd(OSXGLPROFFLUSH, profilestart, 0);
 }
 
 void OsxGuestEngineReadPixels(void *engine, OsxCpu *cpu, uint32 width, uint32 height, void *pixels)
 {
+	uint64_t profilestart;
 	OsxGuestEngineFlush(engine, cpu);
+	profilestart = OsxGlProfStart();
 	GfxAccelHostTargetReadPixels((GLContext *)engine, width, height, pixels);
+	OsxGlProfEnd(OSXGLPROFREADPIXELS, profilestart, (uint64_t)width * height * 4);
 }
 
 int OsxGuestEngineAdoptFrame(void *engine, OsxCpu *cpu, uint32 width, uint32 height)
@@ -1809,6 +1827,8 @@ static void OsxGuestDrawAttributes(GLContext *context, uint32 mode, uint32 first
 	uint32 address;
 	int component;
 	int width;
+	uint64_t profilestart;
+	profilestart = OsxGlProfStart();
 	state = OsxGuestStateOf(context);
 	enabledcount = 0;
 	for (attribute = GUESTATTRIBUTES; attribute-- > 0;)
@@ -1847,6 +1867,7 @@ static void OsxGuestDrawAttributes(GLContext *context, uint32 mode, uint32 first
 	}
 	if (!state->guestfaultraised)
 		GfxAccelHostDrawAttributes(context, OsxGuestTargetOf(context), mode, count, enabled, enabledcount, vec_data(state->guestattributevalues));
+	OsxGlProfEnd(OSXGLPROFDRAWATTRIBUTES, profilestart, count);
 }
 
 int OsxGuestEngineAttributeCall(void *engine, OsxCpu *cpu, uint32 call)
@@ -2049,8 +2070,11 @@ void *OsxGuestSet(uint32 address, int value, size_t length)
 void *OsxGuestCopyIn(void *destination, uint32 source, size_t length)
 {
 	size_t index;
+	uint64_t profilestart;
+	profilestart = OsxGlProfStart();
 	for (index = 0; index < length; index++)
 		((uint8 *)destination)[index] = OsxGuestRead8(source + (uint32)index);
+	OsxGlProfEnd(OSXGLPROFCOPYIN, profilestart, length);
 	return destination;
 }
 

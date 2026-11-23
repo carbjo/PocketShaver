@@ -57,3 +57,20 @@ behavior); the Simulator shows everything.
   per-present) -> the `*_VLOG(...)` variant so it only appears with verbose on.
 - Genuine always-on errors -> `NQD_ERR(...)` / `COMPOSITOR_ERR(...)`.
 - Use plain `os_log` format specifiers; no trailing `\n`.
+
+## Mac OS X guest GL profiler
+
+The Mac OS X guest OpenGL bridge (`SheepShaver/src/osxguest/osxglbridge.cpp`) has its own
+timing counters in `osxglprofile.h`, independent of the flags above. Set the environment
+variable `OSXGLPROFILE=1` (Xcode: Edit Scheme > Run > Arguments > Environment Variables) and
+once a second the main loop prints a block of `GLPROF` lines to stderr (and the machine log):
+
+- `trap` - host time handling GL calls trapped from the guest; `top slots` breaks this down by
+  CGL dispatch slot (slot n = `GL_SUB` n-1 for slots 1..336, see `OsxGuestQuartzEngineSub`).
+- `readpixels` / `windowcapture` / `publish` / `offscreen` - synchronous GPU readbacks.
+- `compose` - CPU composition of windowed GL pixels over the guest framebuffer.
+- `presentframe` / `presentgpu` / `presentskip` - the host present step in the main loop.
+- `copyin` - byte-wise guest-to-host copies (texture and pixel uploads).
+
+The header line shows the guest MIPS for the second and the share of wall time spent in the
+host-side GL and present work, which all runs on the guest CPU thread.

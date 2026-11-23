@@ -27,6 +27,7 @@
 #include "metal_compositor.h"
 #include "display_mode_controller.h"
 #include "gfxaccel_resources.h"
+#include "osxglprofile.h"
 
 #define GLBRIDGEDEPTH32 0x85
 #define GLBRIDGEVIEWPORT 0x0ba2u
@@ -51,6 +52,8 @@ static void OsxGuestGlModeDescription(DMCModeDesc *mode, uint32 width, uint32 he
 static int OsxGuestGlStartHost(uint32 width, uint32 height, uint8 *vram, uint32 rowbytes, OsxHostVideo *video, uint8 **present)
 {
 	DMCModeDesc mode;
+	static int failures = 0;
+	int error;
 	if (MetalCompositorIsInitialized())
 		return 1;
 	*present = (uint8 *)malloc(rowbytes * height);
@@ -58,13 +61,20 @@ static int OsxGuestGlStartHost(uint32 width, uint32 height, uint8 *vram, uint32 
 		return 0;
 	memcpy(*present, vram, rowbytes * height);
 	OsxGuestGlModeDescription(&mode, width, height, rowbytes, *present);
-	if (dmc_create(&mode) != kDMCNoErr)
+	error = dmc_create(&mode);
+	if (error != kDMCNoErr) {
+		if (failures++ < 8)
+			fprintf(stderr, "osxglbridge: host start failed: dmc_create %dx%d rowbytes %u returned %d\n", width, height, rowbytes, error);
 		return 0;
+	}
 	if (MetalCompositorInit(width, height, GLBRIDGEDEPTH32, rowbytes, rowbytes, *present, rowbytes * height) != 0) {
+		if (failures++ < 8)
+			fprintf(stderr, "osxglbridge: host start failed: MetalCompositorInit %dx%d returned an error\n", width, height);
 		MetalCompositorShutdown();
 		dmc_shutdown();
 		return 0;
 	}
+	fprintf(stderr, "osxglbridge: host GL started %ux%u\n", width, height);
 	gfxaccel_resources_init();
 	OsxGuestHostSuspendFrame(video, *present);
 	return 1;
@@ -82,6 +92,8 @@ void OsxGuestGlShutdownHost(void)
 static void OsxGuestGlPublishFrame(void *gl, OsxCpu *cpu, uint8 *pixels, uint32 width, uint32 height, uint8 *vram, uint32 rowbytes, uint32 depth)
 {
 	uint32 row;
+	uint64_t profilestart;
+	profilestart = OsxGlProfStart();
 	OsxGl::OsxGuestEngineReadPixels(gl, cpu, width, height, pixels);
 	for (row = 0; row < height; row++) {
 		if (depth == OSXDEPTHTHOUSANDS)
@@ -89,6 +101,7 @@ static void OsxGuestGlPublishFrame(void *gl, OsxCpu *cpu, uint8 *pixels, uint32 
 		else
 			memcpy(vram + row * rowbytes, pixels + (height - row - 1) * width * 4, width * 4);
 	}
+	OsxGlProfEnd(OSXGLPROFPUBLISH, profilestart, (uint64_t)width * height * 4);
 }
 
 typedef struct OsxQuartzPbuffer {
@@ -653,13 +666,16 @@ int OsxGuestQuartzAdopting(OsxQuartzBridge *bridge)
 static void OsxGuestQuartzPresent(OsxQuartzBridge *bridge, OsxCpu *cpu, OsxQuartzContext *context, uint32 depth)
 {
 	uint8 *pixels;
+	uint64_t profilestart;
 	context->fullscreen = !context->pbuffer && OsxGuestQuartzCoversScreen(bridge, context);
 	if (!context->fullscreen) {
 		OsxGuestQuartzEndAdopt(bridge);
 		return;
 	}
 	OsxGuestQuartzEnsureTarget(bridge, cpu, context, bridge->width, bridge->height);
+	profilestart = OsxGlProfStart();
 	if (bridge->adoptallowed && OsxGl::OsxGuestEngineAdoptFrame(context->gl, cpu, bridge->width, bridge->height)) {
+		OsxGlProfEnd(OSXGLPROFADOPT, profilestart, 0);
 		bridge->adoptstate = OSXQUARTZADOPTNEW;
 		return;
 	}
@@ -738,12 +754,15 @@ static void OsxGuestQuartzWindowExtent(OsxQuartzBridge *bridge, OsxQuartzContext
 static void OsxGuestQuartzWindowCapture(OsxCpu *cpu, OsxQuartzContext *context)
 {
 	uint8 *pixels;
+	uint64_t profilestart;
 	if (!context->windowwanted)
 		return;
 	pixels = OsxGuestQuartzPixels(context, context->flushwidth * context->flushheight * 4);
 	if (!pixels)
 		return;
-OsxGl::OsxGuestEngineReadPixels(context->gl, cpu, context->flushwidth, context->flushheight, pixels);
+	profilestart = OsxGlProfStart();
+	OsxGl::OsxGuestEngineReadPixels(context->gl, cpu, context->flushwidth, context->flushheight, pixels);
+	OsxGlProfEnd(OSXGLPROFWINDOWCAPTURE, profilestart, (uint64_t)context->flushwidth * context->flushheight * 4);
 	context->presentwidth = context->flushwidth;
 	context->presentheight = context->flushheight;
 	context->windowwanted = 0;
@@ -764,6 +783,7 @@ static int OsxGuestQuartzWindowSettled(OsxQuartzContext *context)
 
 static void OsxGuestQuartzGeometryBegin(OsxQuartzBridge *bridge, OsxCpu *cpu, OsxQuartzContext *context)
 {
+	OsxGlProfEnd(OSXGLPROFGEOMETRYCHAIN, 0, 0);
 	cpu->gpr[3] = context->connection;
 	cpu->gpr[4] = context->windowid;
 	cpu->gpr[5] = context->flushstack + QUARTZFLUSHSCRATCH;
@@ -1184,16 +1204,19 @@ static void OsxGuestQuartzOffscreenStore(OsxCpu *cpu, OsxQuartzContext *context)
 	uint32 row;
 	uint32 length;
 	uint8 *pixels;
+	uint64_t profilestart;
 	length = context->offscreenwidth * 4;
 	pixels = OsxGuestQuartzPixels(context, length * context->offscreenheight);
 	if (!pixels)
 		return;
+	profilestart = OsxGlProfStart();
 	OsxGl::OsxGuestEngineReadPixels(context->gl, cpu, context->offscreenwidth, context->offscreenheight, pixels);
 	for (row = 0; row < context->offscreenheight; row++) {
 		if (!OsxGuestGlGuestStore(cpu, context->offscreenaddress + row * context->offscreenrowbytes,
 			pixels + (context->offscreenheight - row - 1) * length, length))
-			return;
+			break;
 	}
+	OsxGlProfEnd(OSXGLPROFOFFSCREEN, profilestart, (uint64_t)length * context->offscreenheight);
 }
 
 static void OsxGuestQuartzOffscreenFlush(OsxQuartzBridge *bridge, OsxCpu *cpu, OsxQuartzContext *context, uint32 entry)
@@ -1518,6 +1541,7 @@ int OsxGuestQuartzBridgeCall(OsxQuartzBridge *bridge, OsxCpu *cpu, const uint32 
 		return 1;
 	}
 	if (call == OSXQUARTZCALLFLUSHDRAWABLE) {
+		OsxGlProfEnd(OSXGLPROFAPPFLUSH, 0, 0);
 		cpu->gpr[0] = cpu->lr;
 		if (!OsxGuestCpuReadVirtual(cpu, cpu->gpr[3], &engine))
 			return 1;
@@ -1569,12 +1593,19 @@ int OsxGuestQuartzBridgeCall(OsxQuartzBridge *bridge, OsxCpu *cpu, const uint32 
 	if (!call || call == OSXQUARTZCALLGETPARAMETER) {
 		cpu->gpr[0] = cpu->lr;
 		address = cpu->gpr[3];
+		engine = 0;
+		value = 0;
 		base = bridge->library;
 		if (!call)
 			base = cpu->pc - tails[0];
 		if (!address || !OsxGuestCpuReadVirtual(cpu, address, &engine) || !engine ||
-			!OsxGuestCpuReadVirtual(cpu, base + tails[0], &value) || value != OSXQUARTZTRAP)
+			!OsxGuestCpuReadVirtual(cpu, base + tails[0], &value) || value != OSXQUARTZTRAP) {
+			static int skips = 0;
+			if (skips++ < 16)
+				fprintf(stderr, "osxglbridge: context skipped: call %u address %08x engine %08x base %08x trapword %08x\n",
+					call, address, engine, base, value);
 			return 1;
+		}
 		process = bridge->process(bridge->processowner, cpu);
 		OsxGuestQuartzDropStale(bridge, cpu->sr[0], process);
 		share = NULL;
@@ -1588,6 +1619,7 @@ int OsxGuestQuartzBridgeCall(OsxQuartzBridge *bridge, OsxCpu *cpu, const uint32 
 		if (!context) {
 			if (!OsxGuestQuartzStartHost(bridge))
 				return 1;
+			fprintf(stderr, "osxglbridge: context created address %08x engine %08x process %08x\n", address, engine, process);
 			context = (OsxQuartzContext *)calloc(1, sizeof(*context));
 			if (!context)
 				return 1;
@@ -1632,6 +1664,8 @@ int OsxGuestQuartzBridgeCall(OsxQuartzBridge *bridge, OsxCpu *cpu, const uint32 
 		return 1;
 	}
 	OsxGl::OsxGuestEngineBind(context->gl, cpu);
+	if (call == 90 || call == 91 || call == 591)
+		OsxGlProfEnd(OSXGLPROFAPPFLUSH, 0, 0);
 	if (call == QUARTZGETSTRING && OsxGuestQuartzHostString(bridge, cpu, context))
 		return 1;
 	if (!context->appviewport && !context->offscreenaddress && !context->pbuffer && OsxGuestQuartzCallDraws(call))
