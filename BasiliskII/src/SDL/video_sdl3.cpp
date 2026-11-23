@@ -903,10 +903,12 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
 		}
 	}
 
-#ifdef SDL_PLATFORM_MACOS
-	if (MetalIsAvailable()) window_flags |= SDL_WINDOW_METAL;
-#endif
 	window_flags |= SDLGfxAccelWindowFlags();
+#ifdef SDL_PLATFORM_MACOS
+	// SDL refuses a window that is both OpenGL and Metal; gfxaccel needs GL.
+	if (!(window_flags & SDL_WINDOW_OPENGL) && MetalIsAvailable())
+		window_flags |= SDL_WINDOW_METAL;
+#endif
 
 	if (!sdl_window) {
 		float m = get_mag_rate() * get_display_scale();

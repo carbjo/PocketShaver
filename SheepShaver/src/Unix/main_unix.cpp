@@ -371,14 +371,29 @@ static inline uint8 *vm_mac_acquire(uint32 size)
 	return (uint8 *)vm_acquire(size);
 }
 
+// Host address of the backing store for guest address ADDR. On desktop
+// macOS DIRECT_ADDRESSING, Mac2HostAddr() redirects guest 0x0000..0x3000 to
+// gZeroPage and the kernel-data windows to gKernelData (static arrays in this
+// binary), so mapping through it would try to map over our own data segment
+// (e.g. RAM at guest 0 -> "Cannot map RAM"). Backing mappings always live at
+// VMBaseDiff + ADDR; the redirected windows simply shadow parts of them.
+static inline uint8 *vm_mac_backing_addr(uint32 addr)
+{
+#if DIRECT_ADDRESSING && !defined(MEM_BULK)
+	return (uint8 *)(VMBaseDiff + addr);
+#else
+	return Mac2HostAddr(addr);
+#endif
+}
+
 static inline int vm_mac_acquire_fixed(uint32 addr, uint32 size)
 {
-	return vm_acquire_fixed(Mac2HostAddr(addr), size);
+	return vm_acquire_fixed(vm_mac_backing_addr(addr), size);
 }
 
 static inline int vm_mac_release(uint32 addr, uint32 size)
 {
-	return vm_release(Mac2HostAddr(addr), size);
+	return vm_release(vm_mac_backing_addr(addr), size);
 }
 
 
@@ -1166,7 +1181,7 @@ int main(int argc, char *argv[])
 			goto quit;
 		}
 		RAMBase = RAM_BASE;
-		RAMBaseHost = Mac2HostAddr(RAMBase);
+		RAMBaseHost = vm_mac_backing_addr(RAMBase);
 #endif
 	}
 #if !EMULATED_PPC
@@ -1203,11 +1218,17 @@ int main(int argc, char *argv[])
 	}
 #endif
 	rom_area_mapped = true;
+#ifndef MEM_BULK
+	// MEM_BULK (iOS / Mac Catalyst) only backs guest 0x00000000..0x5fffffff
+	// with the bulk block from vm_init(); 0xffff0000 lies outside it, so the
+	// protect-only vm_acquire_fixed() fails there (with errno 0). It would
+	// also push the bulk allocator cursor past the end of the block.
 	if (vm_mac_acquire_fixed(0xffff0000, 0x10000) < 0) {
 		sprintf(str, GetString(STR_RAM_MMAP_ERR), strerror(errno));
 		ErrorAlert(str);
 		goto quit;
 	}
+#endif
 	D(bug("ROM area at %p (%08x)\n", ROMBaseHost, ROMBase));
 	
 	if (RAMBase > ROMBase) {

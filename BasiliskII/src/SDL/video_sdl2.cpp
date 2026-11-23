@@ -877,10 +877,13 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, PrefsFindBool("scale_nearest") ? "nearest" : "linear");
 #endif
 
-#if defined(__MACOSX__) && SDL_VERSION_ATLEAST(2,0,14)
-	if (MetalIsAvailable()) window_flags |= SDL_WINDOW_METAL;
-#endif
 	window_flags |= SDLGfxAccelWindowFlags();
+#if defined(__MACOSX__) && SDL_VERSION_ATLEAST(2,0,14)
+	// SDL refuses a window that is both OpenGL and Metal ("Metal and OpenGL
+	// not supported on same window"); the OpenGL gfxaccel backend needs GL.
+	if (!(window_flags & SDL_WINDOW_OPENGL) && MetalIsAvailable())
+		window_flags |= SDL_WINDOW_METAL;
+#endif
 
 	if (!sdl_window) {
 		float m = get_mag_rate();
@@ -892,6 +895,7 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
 			m * window_height,
 			window_flags);
 		if (!sdl_window) {
+			fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
 			shutdown_sdl_video();
 			return NULL;
 		}

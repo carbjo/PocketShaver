@@ -474,6 +474,16 @@ function(macemu_link_sdl EMULATOR_EXECUTABLE)
 			if(EXISTS "${SDL_INCLUDE_INTERFACE}/SDL.h")
 				target_include_directories(${EMULATOR_EXECUTABLE} PRIVATE
 					"${SDL_INCLUDE_INTERFACE}")
+				# Also expose the parent so <SDL2/SDL.h> / <SDL3/SDL.h> resolve
+				# to this same SDL instead of a stray copy on the default
+				# search path (e.g. an x86_64 SDL2 left in /usr/local).
+				get_filename_component(SDL_INCLUDE_PARENT
+					"${SDL_INCLUDE_INTERFACE}" DIRECTORY)
+				if(EXISTS "${SDL_INCLUDE_PARENT}/SDL2/SDL.h" OR
+					 EXISTS "${SDL_INCLUDE_PARENT}/SDL3/SDL.h")
+					target_include_directories(${EMULATOR_EXECUTABLE} PRIVATE
+						"${SDL_INCLUDE_PARENT}")
+				endif()
 				message(STATUS "SDL final include: SDL.h")
 				break()
 			elseif(EXISTS "${SDL_INCLUDE_INTERFACE}/SDL2/SDL.h")

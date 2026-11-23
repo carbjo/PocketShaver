@@ -913,20 +913,28 @@ bool PatchROM(void)
 #define POWERPCBRANCHOFFSET 0x03fffffcu
 #define POWERPCBRANCHSIGN 0x02000000u
 
+// Set once MapEmulatorCode() has mapped the emulator code alias. Shutdown
+// calls UnmapEmulatorCode() even when startup failed before the ROM was
+// mapped, so it must not probe the ROM (HasNanoKernel2) to decide.
+static bool emulator_code_mapped = false;
+
 bool MapEmulatorCode(void)
 {
 	if (HasNanoKernel2())
 		return true;
 	if (vm_acquire_fixed(Mac2HostAddr(EMULATOR_CODE_BASE), EMULATOR_CODE_SIZE) < 0)
 		return false;
+	emulator_code_mapped = true;
 	memcpy(Mac2HostAddr(EMULATOR_CODE_BASE), ROMBaseHost + EMULATORCODECOPY, EMULATOR_CODE_SIZE);
 	return true;
 }
 
 void UnmapEmulatorCode(void)
 {
-	if (!HasNanoKernel2())
-		vm_release(Mac2HostAddr(EMULATOR_CODE_BASE), EMULATOR_CODE_SIZE);
+	if (!emulator_code_mapped)
+		return;
+	vm_release(Mac2HostAddr(EMULATOR_CODE_BASE), EMULATOR_CODE_SIZE);
+	emulator_code_mapped = false;
 }
 
 uint32 EmulatorCodeAlias(uint32 address)
