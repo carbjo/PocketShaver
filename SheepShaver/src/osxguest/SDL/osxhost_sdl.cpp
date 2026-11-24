@@ -217,6 +217,16 @@ static void OsxGuestHostLog(const char *format, ...)
 #define OSXEVENTKEYUP SDL_KEYUP
 #define OSXEVENTKEY(event) ((event).key.keysym.sym)
 #endif
+// ADB Command is 0x37 and Option 0x3a. Apple keyboards put Command next to
+// the space bar, so it maps straight across; on PC keyboards Alt sits there
+// instead and stands in for Command, as with SheepShaver's swap_opt_cmd.
+#ifdef __APPLE__
+#define OSXKEYALT 0x3a
+#define OSXKEYGUI 0x37
+#else
+#define OSXKEYALT 0x37
+#define OSXKEYGUI 0x3a
+#endif
 static int OsxGuestMapKey(int key)
 {
 	static const OsxKeyMapping mappings[] = {
@@ -231,8 +241,8 @@ static int OsxGuestMapKey(int key)
 		{ SDLK_SEMICOLON, 0x29 }, { SDLK_BACKSLASH, 0x2a }, { SDLK_COMMA, 0x2b }, { SDLK_SLASH, 0x2c },
 		{ 'n', 0x2d }, { 'm', 0x2e }, { SDLK_PERIOD, 0x2f }, { SDLK_TAB, 0x30 }, { SDLK_SPACE, 0x31 },
 		{ '`', 0x32 }, { SDLK_BACKSPACE, 0x33 }, { SDLK_ESCAPE, 0x35 }, { SDLK_LCTRL, 0x36 },
-		{ SDLK_RCTRL, 0x36 }, { SDLK_LALT, 0x37 }, { SDLK_RALT, 0x37 }, { SDLK_LSHIFT, 0x38 },
-		{ SDLK_RSHIFT, 0x38 }, { SDLK_CAPSLOCK, 0x39 }, { SDLK_LSUPER, 0x3a }, { SDLK_RSUPER, 0x3a },
+		{ SDLK_RCTRL, 0x36 }, { SDLK_LALT, OSXKEYALT }, { SDLK_RALT, OSXKEYALT }, { SDLK_LSHIFT, 0x38 },
+		{ SDLK_RSHIFT, 0x38 }, { SDLK_CAPSLOCK, 0x39 }, { SDLK_LSUPER, OSXKEYGUI }, { SDLK_RSUPER, OSXKEYGUI },
 		{ SDLK_LEFT, 0x3b }, { SDLK_RIGHT, 0x3c }, { SDLK_DOWN, 0x3d }, { SDLK_UP, 0x3e },
 		{ SDLK_KP_PERIOD, 0x41 }, { SDLK_KP_MULTIPLY, 0x43 }, { SDLK_KP_PLUS, 0x45 }, { SDLK_KP_DIVIDE, 0x4b },
 		{ SDLK_KP_ENTER, 0x4c }, { SDLK_KP_MINUS, 0x4e }, { SDLK_KP_EQUALS, 0x51 }, { SDLK_KP0, 0x52 },
