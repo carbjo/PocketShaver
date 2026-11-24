@@ -2579,7 +2579,7 @@
 					};
 				};
 			};
-			buildConfigurationList = 0856CCB114A99DE0000B1711 /* Build configuration list for PBXProject "PocketShaver SDLGPU" */;
+			buildConfigurationList = 0856CCB114A99DE0000B1711 /* Build configuration list for PBXProject "PocketShaverX" */;
 			compatibilityVersion = "Xcode 3.0";
 			developmentRegion = English;
 			hasScannedForEncodings = 0;
@@ -3839,7 +3839,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		0856CCB114A99DE0000B1711 /* Build configuration list for PBXProject "PocketShaver SDLGPU" */ = {
+		0856CCB114A99DE0000B1711 /* Build configuration list for PBXProject "PocketShaverX" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				0856CCAF14A99DE0000B1711 /* Debug */,

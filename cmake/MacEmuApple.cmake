@@ -9,7 +9,7 @@
 #		 && cmake --build build-catalyst --config Debug --target PocketShaver
 #	 Metal compositor (PocketShaver.xcodeproj: SDL2 + video_sdl2.cpp):
 #	   -DGFXACCEL_BACKEND=metal
-#	 SDL-GPU compositor ("PocketShaver SDLGPU.xcodeproj": SDL3 + video_sdl3.cpp):
+#	 SDL-GPU compositor ("PocketShaverX.xcodeproj": SDL3 + video_sdl3.cpp):
 #	   -DUSE_SDLGPU=ON  (default)
 #
 # iOS/Catalyst + Swift currently need CMake's Xcode *generator* (cmake -G Xcode).
@@ -163,7 +163,7 @@ endfunction()
 
 # ---------------------------------------------------------------------------
 # Vendored SDL2.xcframework (Metal / PocketShaver.xcodeproj) or
-# SDL3.xcframework (SDL-GPU / PocketShaver SDLGPU.xcodeproj)
+# SDL3.xcframework (SDL-GPU / PocketShaverX.xcodeproj)
 # ---------------------------------------------------------------------------
 function(macemu_apple_sdl_xcframework SDL_XCFRAMEWORK_OUT SDL_FRAMEWORK_NAME_OUT)
 	if(USE_SDL3)

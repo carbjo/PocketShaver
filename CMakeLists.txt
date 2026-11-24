@@ -19,7 +19,7 @@
 #	 cmake --build build-catalyst --config Debug --target PocketShaver
 #	 Metal compositor (PocketShaver.xcodeproj: SDL2 + video_sdl2.cpp):
 #	   -DGFXACCEL_BACKEND=metal
-#	 SDL-GPU compositor (PocketShaver SDLGPU.xcodeproj: SDL3 + video_sdl3.cpp):
+#	 SDL-GPU compositor (PocketShaverX.xcodeproj: SDL3 + video_sdl3.cpp):
 #	   -DUSE_SDLGPU=ON   (default)
 #
 cmake_minimum_required(VERSION 3.16)
@@ -122,7 +122,7 @@ option(ENABLE_EMULATOR_MONITOR
 	OFF)
 # GFXACCEL_BACKEND: auto | opengl | metal | sdlgpu
 #   metal  = PocketShaver.xcodeproj (SDL2 + video_sdl2.cpp + Metal compositor)
-#   sdlgpu = "PocketShaver SDLGPU.xcodeproj" (SDL3 + video_sdl3.cpp)
+#   sdlgpu = "PocketShaverX.xcodeproj" (SDL3 + video_sdl3.cpp)
 # auto = Metal on Apple when USE_SDLGPU is OFF, OpenGL elsewhere.
 # USE_SDLGPU=ON selects sdlgpu unless GFXACCEL_BACKEND is set to metal.
 set(GFXACCEL_BACKEND "auto" CACHE STRING "gfxaccel GPU backend (auto|opengl|metal|sdlgpu)")
