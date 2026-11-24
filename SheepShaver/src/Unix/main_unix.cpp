@@ -1255,7 +1255,9 @@ int main(int argc, char *argv[])
 			int result = OsxGuestMain();
 			if (result != 2) {
 				PrefsExit();
-				return result;
+				// SDL's UIKit backend keeps the app alive after SDL_main returns,
+				// so exit explicitly like the classic path does in Quit().
+				exit(result);
 			}
 			continue;
 		}
