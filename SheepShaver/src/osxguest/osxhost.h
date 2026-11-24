@@ -41,6 +41,9 @@ uint8 *OsxGuestHostLock(OsxHostVideo *video, int *pitch, int *raw);
 int OsxGuestHostPresent(OsxHostVideo *video, const uint32 *runstart, const uint32 *runend, int runs);
 void OsxGuestHostEvents(OsxHostVideo *video, const uint8 *vram);
 void OsxGuestHostSleep(uint32 milliseconds);
+// Host-specific display resolutions to offer the guest (up to max). Returns
+// the count; 0 means use the guest's built-in mode table.
+int OsxGuestHostDisplayModes(uint32 *widths, uint32 *heights, int max);
 
 struct OsxAudio;
 void OsxGuestAudioLockHost(OsxAudio *audio);

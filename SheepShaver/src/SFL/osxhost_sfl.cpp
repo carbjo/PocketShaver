@@ -127,6 +127,14 @@ void OsxGuestHostSleep(uint32 milliseconds)
 	WSThreadSleep(milliseconds);
 }
 
+int OsxGuestHostDisplayModes(uint32 *widths, uint32 *heights, int max)
+{
+	(void)widths;
+	(void)heights;
+	(void)max;
+	return 0;
+}
+
 #if OSXSMP || CLASSICSMP
 struct OsxSmpSignal {
 	WSSIGNAL signal;

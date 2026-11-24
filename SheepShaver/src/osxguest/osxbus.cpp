@@ -1776,7 +1776,7 @@ static const uint8 OsxDisplayDriverImage[] = {
 #include "../VideoDriverStub.i"
 };
 
-static const OsxDisplayMode OsxDisplayModes[] = {
+static const OsxDisplayMode OsxDisplayStandardModes[] = {
 	{ 640, 480, 150 },
 	{ 800, 600, 182 },
 	{ 1024, 768, 204 },
@@ -1786,7 +1786,17 @@ static const OsxDisplayMode OsxDisplayModes[] = {
 	{ 1600, 1200, 286 }
 };
 
-#define DISPLAYMODECOUNT (sizeof(OsxDisplayModes) / sizeof(OsxDisplayModes[0]))
+#define DISPLAYSTANDARDCOUNT (sizeof(OsxDisplayStandardModes) / sizeof(OsxDisplayStandardModes[0]))
+#define DISPLAYMODEMAX 64u
+#define DISPLAYMODEMINWIDTH 640u
+#define DISPLAYMODEMINHEIGHT 480u
+
+// Built by OsxGuestDisplayReset: the host's resolution list (iOS: the
+// Preferences device list) or the standard table, plus the boot size.
+static OsxDisplayMode OsxDisplayModes[DISPLAYMODEMAX];
+static uint32 OsxDisplayModeCount;
+
+#define DISPLAYMODECOUNT OsxDisplayModeCount
 
 static uint32 OsxGuestDisplayBig32(const uint8 *data)
 {
@@ -1896,11 +1906,91 @@ static uint32 OsxGuestDisplayDepthMode(OsxMachine *machine)
 	return DISPLAYDEPTHMILLIONS;
 }
 
+static void OsxGuestDisplayAddMode(uint32 width, uint32 height)
+{
+	uint32 index;
+	uint32 timing;
+	if (width < DISPLAYMODEMINWIDTH || height < DISPLAYMODEMINHEIGHT || (uint64)width * 4 * height > OSXVRAMSIZE ||
+		OsxDisplayModeCount >= DISPLAYMODEMAX)
+		return;
+	for (index = 0; index < OsxDisplayModeCount; index++)
+		if (OsxDisplayModes[index].width == width && OsxDisplayModes[index].height == height)
+			return;
+	timing = DISPLAYTIMINGUNKNOWN;
+	for (index = 0; index < DISPLAYSTANDARDCOUNT; index++)
+		if (OsxDisplayStandardModes[index].width == width && OsxDisplayStandardModes[index].height == height)
+			timing = OsxDisplayStandardModes[index].timing;
+	OsxDisplayModes[OsxDisplayModeCount].width = width;
+	OsxDisplayModes[OsxDisplayModeCount].height = height;
+	OsxDisplayModes[OsxDisplayModeCount].timing = timing;
+	OsxDisplayModeCount++;
+}
+
+static void OsxGuestDisplayBuildModes(OsxMachine *machine)
+{
+	uint32 widths[DISPLAYMODEMAX];
+	uint32 heights[DISPLAYMODEMAX];
+	uint32 index;
+	uint32 other;
+	uint32 largest;
+	OsxDisplayMode swap;
+	int count;
+	OsxDisplayModeCount = 0;
+	count = OsxGuestHostDisplayModes(widths, heights, (int)DISPLAYMODEMAX);
+	for (index = 0; (int)index < count; index++)
+		OsxGuestDisplayAddMode(widths[index], heights[index]);
+	if (OsxDisplayModeCount == 0)
+		for (index = 0; index < DISPLAYSTANDARDCOUNT; index++)
+			if (OsxDisplayStandardModes[index].width <= machine->width && OsxDisplayStandardModes[index].height <= machine->height)
+				OsxGuestDisplayAddMode(OsxDisplayStandardModes[index].width, OsxDisplayStandardModes[index].height);
+	OsxGuestDisplayAddMode(machine->width, machine->height);
+	// Every mode shares one stride (maxwidth * 4) in the fixed VRAM, so drop
+	// the largest other modes until the widest-by-tallest frame fits.
+	for (;;) {
+		machine->maxwidth = machine->width;
+		machine->maxheight = machine->height;
+		for (index = 0; index < OsxDisplayModeCount; index++) {
+			if (OsxDisplayModes[index].width > machine->maxwidth)
+				machine->maxwidth = OsxDisplayModes[index].width;
+			if (OsxDisplayModes[index].height > machine->maxheight)
+				machine->maxheight = OsxDisplayModes[index].height;
+		}
+		if ((uint64)machine->maxwidth * 4 * machine->maxheight <= OSXVRAMSIZE)
+			break;
+		largest = DISPLAYMODEMAX;
+		for (index = 0; index < OsxDisplayModeCount; index++) {
+			if (OsxDisplayModes[index].width == machine->width && OsxDisplayModes[index].height == machine->height)
+				continue;
+			if (largest == DISPLAYMODEMAX ||
+				(uint64)OsxDisplayModes[index].width * OsxDisplayModes[index].height >
+					(uint64)OsxDisplayModes[largest].width * OsxDisplayModes[largest].height)
+				largest = index;
+		}
+		if (largest == DISPLAYMODEMAX)
+			break;
+		OsxDisplayModes[largest] = OsxDisplayModes[--OsxDisplayModeCount];
+	}
+	// Smallest first, the order the Displays pane lists them in
+	for (index = 1; index < OsxDisplayModeCount; index++) {
+		swap = OsxDisplayModes[index];
+		for (other = index; other > 0 && (OsxDisplayModes[other - 1].width > swap.width ||
+			(OsxDisplayModes[other - 1].width == swap.width && OsxDisplayModes[other - 1].height > swap.height)); other--)
+			OsxDisplayModes[other] = OsxDisplayModes[other - 1];
+		OsxDisplayModes[other] = swap;
+	}
+	machine->rowbytes = machine->maxwidth * 4;
+	if (machine->log) {
+		fprintf(machine->log, "display modes %u (max %ux%u):", OsxDisplayModeCount, machine->maxwidth, machine->maxheight);
+		for (index = 0; index < OsxDisplayModeCount; index++)
+			fprintf(machine->log, " %ux%u", OsxDisplayModes[index].width, OsxDisplayModes[index].height);
+		fprintf(machine->log, "\n");
+	}
+}
+
 void OsxGuestDisplayReset(OsxMachine *machine)
 {
 	uint32 index;
-	machine->maxwidth = machine->width;
-	machine->maxheight = machine->height;
+	OsxGuestDisplayBuildModes(machine);
 	machine->displaycustom = 1;
 	machine->displaymode = DISPLAYMODEBASE + DISPLAYMODECOUNT;
 	for (index = 0; index < DISPLAYMODECOUNT; index++) {

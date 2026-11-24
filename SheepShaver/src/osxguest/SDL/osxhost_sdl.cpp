@@ -31,6 +31,11 @@
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #endif
+#if TARGET_OS_IPHONE
+#include <vector>
+#include "MonitorResolutionsObjC.h"
+#include "OverlayViewControllerObjC.h"
+#endif
 #if TARGET_OS_MACCATALYST
 // Defined in PreferencesViewControllerObjC.mm - drains AppKit's NSEvent queue so
 // UIKit input stays live while the emulator owns the main thread on Catalyst.
@@ -44,6 +49,16 @@ extern "C" void catalyst_pump_appkit_events(void);
 #define OSXHOSTCPUFRAME 1
 #else
 #define OSXHOSTCPUFRAME 0
+#endif
+// Mac Catalyst with SDL2: SDL's window surface follows the Catalyst window,
+// not the size asked for, so a guest frame that doesn't match it is drawn
+// into a staging surface and aspect-fit into the window (as SDL3 does).
+#if TARGET_OS_MACCATALYST && SDL_VERSION_ATLEAST(2, 0, 0) && !SDL_VERSION_ATLEAST(3, 0, 0)
+#define OSXHOSTSTAGING2 1
+#include <stdarg.h>
+#include "PreferencesViewControllerObjCCppHeader.h"
+#else
+#define OSXHOSTSTAGING2 0
 #endif
 #if TARGET_OS_IPHONE && (SDL_VERSION_ATLEAST(3, 0, 0) || OSXHOSTCPUFRAME)
 // utils_ios.mm: shows a CPU frame in a UIImageView over SDL's view, the same
@@ -79,11 +94,42 @@ struct OsxHostVideo {
 #ifdef ENABLE_EMULATOR_MONITOR
 	EmulatorMonitor *monitor;
 #endif
-#if SDL_VERSION_ATLEAST(3, 0, 0)
+#if SDL_VERSION_ATLEAST(3, 0, 0) || OSXHOSTSTAGING2
 	SDL_Surface *window;
 	SDL_Surface *staging;
 #endif
+#if SDL_VERSION_ATLEAST(3, 0, 0) || OSXHOSTSTAGING2
+	// Surface the last frame was drawn into; a different one starts without
+	// the frame, so the guest has to resend every row (OSXHOSTREDRAW).
+	SDL_Surface *target;
+	int targetwidth;
+	int targetheight;
+#endif
+#if OSXHOSTSTAGING2
+	SDL_Surface *lastwindow;
+	int windowwidth;
+	int windowheight;
+	int targetlogs;
+	int presentlogs;
+#endif
 };
+
+#if OSXHOSTSTAGING2
+// osxhost.log next to osxguest.log (the app's working directory)
+static void OsxGuestHostLog(const char *format, ...)
+{
+	static FILE *file;
+	va_list args;
+	if (!file)
+		file = fopen("osxhost.log", "w");
+	if (!file)
+		return;
+	va_start(args, format);
+	vfprintf(file, format, args);
+	va_end(args);
+	fflush(file);
+}
+#endif
 
 #if SDL_VERSION_ATLEAST(2, 0, 0) /* SDL2+ -> SDL1 names we use */
 	#define SDLK_KP0 SDLK_KP_0
@@ -235,6 +281,41 @@ static void OsxGuestHostMapPoint(OsxHostVideo *video, Sint32 *x, Sint32 *y)
 }
 #endif
 
+#if OSXHOSTSTAGING2
+// The guest frame aspect-fit and centred in a width x height area
+static void OsxGuestHostFitRect(OsxHostVideo *video, int width, int height, SDL_Rect *rect)
+{
+	rect->w = width;
+	rect->h = (int)((int64)video->height * width / video->width);
+	if (rect->h > height) {
+		rect->h = height;
+		rect->w = (int)((int64)video->width * height / video->height);
+	}
+	rect->x = (width - rect->w) / 2;
+	rect->y = (height - rect->h) / 2;
+}
+
+// Window points to guest pixels through the same fit the blit uses
+static void OsxGuestHostMapWindowPoint(OsxHostVideo *video, Sint32 *x, Sint32 *y)
+{
+	int width, height;
+	SDL_Rect rect;
+	SDL_GetWindowSize(sdl_window, &width, &height);
+	if (width <= 0 || height <= 0 || video->width <= 0 || video->height <= 0 ||
+		(width == video->width && height == video->height))
+		return;
+	OsxGuestHostFitRect(video, width, height, &rect);
+	if (rect.w <= 0 || rect.h <= 0)
+		return;
+	*x = (Sint32)((int64)(*x - rect.x) * video->width / rect.w);
+	*y = (Sint32)((int64)(*y - rect.y) * video->height / rect.h);
+	if (*x < 0) *x = 0;
+	if (*y < 0) *y = 0;
+	if (*x >= video->width) *x = video->width - 1;
+	if (*y >= video->height) *y = video->height - 1;
+}
+#endif
+
 OsxHostVideo *OsxGuestHostOpen(int width, int height, OsxHostInput input, void *context)
 {
 	OsxHostVideo *video;
@@ -295,6 +376,17 @@ OsxHostVideo *OsxGuestHostOpen(int width, int height, OsxHostInput input, void *
 		video->monitor = NULL;
 	}
 #endif
+#if OSXHOSTSTAGING2
+	OsxGuestHostLog("open %dx%d: surface %dx%d %s\n", width, height, video->screen->w, video->screen->h,
+		SDL_GetPixelFormatName(video->screen->format->format));
+	// Windowed: size the window's content to the guest (no-op in full screen)
+	objc_resize_catalyst_window_for_guest(width, height);
+#endif
+#if TARGET_OS_IPHONE
+	// Touch/ADB mapping and overlay offsets follow the guest size. The depth
+	// argument only flags 8/16-bit classic modes, which the OS X guest lacks.
+	objc_reportVideoSize((unsigned short)width, (unsigned short)height, 0);
+#endif
 	return video;
 }
 
@@ -329,12 +421,26 @@ void OsxGuestHostResize(OsxHostVideo *video, int width, int height)
 	if (video->staging)
 		SDL_DestroySurface(video->staging);
 	video->staging = NULL;
+	video->target = NULL;
 #elif OSXHOSTCPUFRAME
 	if (video->screen)
 		SDL_FreeSurface(video->screen);
 	video->screen = SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_RGB888);
+#elif OSXHOSTSTAGING2
+	// Keep the one SDL window; OsxGuestHostLock picks direct or staged drawing
+	if (video->staging)
+		SDL_FreeSurface(video->staging);
+	video->staging = NULL;
+	video->lastwindow = NULL;
+	video->target = NULL;
+	video->targetlogs = 0;
+	OsxGuestHostLog("resize %dx%d\n", width, height);
+	objc_resize_catalyst_window_for_guest(width, height);
 #else
 	video->screen = SDLSetVideoModeQuietly(width, height, 32, OSXVIDEOFLAGS);
+#endif
+#if TARGET_OS_IPHONE
+	objc_reportVideoSize((unsigned short)width, (unsigned short)height, 0);
 #endif
 }
 
@@ -349,6 +455,9 @@ void OsxGuestHostClose(OsxHostVideo *video)
 #elif OSXHOSTCPUFRAME
 	if (video->screen)
 		SDL_FreeSurface(video->screen);
+#elif OSXHOSTSTAGING2
+	if (video->staging)
+		SDL_FreeSurface(video->staging);
 #endif
 	SDL_Quit();
 	delete video;
@@ -378,6 +487,43 @@ uint8 *OsxGuestHostLock(OsxHostVideo *video, int *pitch, int *raw)
 		if (!video->staging)
 			video->staging = SDL_CreateSurface(video->width, video->height, SDL_PIXELFORMAT_XRGB8888);
 		video->screen = video->staging;
+	}
+#elif OSXHOSTSTAGING2
+	// Fetched every frame: SDL2 replaces the window surface when the
+	// Catalyst window resizes (full screen toggle, auto-resize to the guest).
+	video->window = SDL_GetWindowSurface(sdl_window);
+	if (!video->window)
+		return NULL;
+	if (video->window->w == video->width && video->window->h == video->height)
+		video->screen = video->window;
+	else {
+		if (!video->staging) {
+			video->staging = SDL_CreateRGBSurfaceWithFormat(0, video->width, video->height, 32, video->window->format->format);
+			// The guest leaves the alpha byte at 0; with an alpha format SDL
+			// would blend that fully transparent frame onto the black bars.
+			if (video->staging)
+				SDL_SetSurfaceBlendMode(video->staging, SDL_BLENDMODE_NONE);
+		}
+		video->screen = video->staging;
+	}
+#endif
+#if SDL_VERSION_ATLEAST(3, 0, 0) || OSXHOSTSTAGING2
+	if (video->screen && (video->screen != video->target || video->screen->w != video->targetwidth || video->screen->h != video->targetheight)) {
+#if OSXHOSTSTAGING2
+		if (video->targetlogs < 16) {
+			int pointswidth, pointsheight;
+			SDL_GetWindowSize(sdl_window, &pointswidth, &pointsheight);
+			OsxGuestHostLog("guest %dx%d, window %dx%d points, surface %dx%d %s, %s\n",
+				video->width, video->height, pointswidth, pointsheight, video->window->w, video->window->h,
+				SDL_GetPixelFormatName(video->window->format->format), video->screen == video->window ? "direct" : "scaled");
+			video->targetlogs++;
+			video->presentlogs = 0;
+		}
+#endif
+		video->target = video->screen;
+		video->targetwidth = video->screen->w;
+		video->targetheight = video->screen->h;
+		video->input(video->context, OSXHOSTREDRAW, 0, 0);
 	}
 #endif
 	if (!video->screen || video->screen->w < video->width || video->screen->h < video->height ||
@@ -428,6 +574,26 @@ int OsxGuestHostPresent(OsxHostVideo *video, const uint32 *runstart, const uint3
 	if (video->window != video->screen)
 		return SDL_BlitSurfaceScaled(video->screen, NULL, video->window, NULL, SDL_SCALEMODE_LINEAR) &&
 		       SDL_UpdateWindowSurface(sdl_window);
+#elif OSXHOSTSTAGING2
+	if (video->window != video->screen) {
+		SDL_Rect fit;
+		// Clear the letterbox bars whenever the window surface changes size
+		if (video->window != video->lastwindow || video->window->w != video->windowwidth || video->window->h != video->windowheight) {
+			SDL_FillRect(video->window, NULL, SDL_MapRGB(video->window->format, 0, 0, 0));
+			video->lastwindow = video->window;
+			video->windowwidth = video->window->w;
+			video->windowheight = video->window->h;
+		}
+		OsxGuestHostFitRect(video, video->window->w, video->window->h, &fit);
+		int blit = SDL_BlitScaled(video->screen, NULL, video->window, &fit);
+		int update = SDL_UpdateWindowSurface(sdl_window);
+		if (video->presentlogs < 4) {
+			OsxGuestHostLog("present scaled into %d,%d %dx%d: blit %d update %d %s\n",
+				fit.x, fit.y, fit.w, fit.h, blit, update, (blit || update) ? SDL_GetError() : "");
+			video->presentlogs++;
+		}
+		return blit == OSXSDLSUCCESS && update == OSXSDLSUCCESS;
+	}
 #endif
 #if SDL_VERSION_ATLEAST(2, 0, 0)
 	for (index = 0; index < runs; index++) {
@@ -436,6 +602,16 @@ int OsxGuestHostPresent(OsxHostVideo *video, const uint32 *runstart, const uint3
 		rects[index].w = video->width;
 		rects[index].h = (int)(runend[index] - runstart[index] + 1);
 	}
+#if OSXHOSTSTAGING2
+	{
+		int update = SDL_UpdateWindowSurfaceRects(sdl_window, rects, runs);
+		if (video->presentlogs < 4) {
+			OsxGuestHostLog("present direct %d runs: update %d %s\n", runs, update, update ? SDL_GetError() : "");
+			video->presentlogs++;
+		}
+		return update == OSXSDLSUCCESS;
+	}
+#endif
 	return SDL_UpdateWindowSurfaceRects(sdl_window, rects, runs) == OSXSDLSUCCESS;
 #else
 	for (index = 0; index < runs; index++)
@@ -447,6 +623,28 @@ int OsxGuestHostPresent(OsxHostVideo *video, const uint32 *runstart, const uint3
 void OsxGuestHostSleep(uint32 milliseconds)
 {
 	SDL_Delay(milliseconds);
+}
+
+int OsxGuestHostDisplayModes(uint32 *widths, uint32 *heights, int max)
+{
+#if TARGET_OS_IPHONE
+	// The device resolution list from Preferences, as classic mode advertises
+	std::vector<MonitorResolution> resolutions = objc_getAllMonitorResolutions();
+	int count = 0;
+	for (size_t index = 0; index < resolutions.size() && count < max; index++) {
+		if (resolutions[index].width <= 0 || resolutions[index].height <= 0)
+			continue;
+		widths[count] = (uint32)resolutions[index].width;
+		heights[count] = (uint32)resolutions[index].height;
+		count++;
+	}
+	return count;
+#else
+	(void)widths;
+	(void)heights;
+	(void)max;
+	return 0;
+#endif
 }
 
 #if OSXSMP || CLASSICSMP
@@ -619,6 +817,8 @@ void OsxGuestHostEvents(OsxHostVideo *video, const uint8 *vram)
 			event.motion.y = event.motion.y * video->height / height;
 #elif OSXHOSTCPUFRAME
 			OsxGuestHostMapPoint(video, &event.motion.x, &event.motion.y);
+#elif OSXHOSTSTAGING2
+			OsxGuestHostMapWindowPoint(video, &event.motion.x, &event.motion.y);
 #endif
 			input(context, OSXHOSTMOUSE, (int)event.motion.x, (int)event.motion.y);
 			break;

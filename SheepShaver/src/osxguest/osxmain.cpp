@@ -873,12 +873,14 @@ static void OsxGuestParseScreen(OsxMachine *machine)
 	machine->width = 1024;
 	machine->height = 768;
 	screen = PrefsFindString("screen");
-	if (screen && sscanf(screen, "win/%d/%d", &width, &height) == 2 && width >= 640 && height >= 480 && width <= 1920 && height <= 1200) {
+	// iOS Preferences write "dga/W/H" (a size from the device resolution list)
+	if (screen && (sscanf(screen, "win/%d/%d", &width, &height) == 2 || sscanf(screen, "dga/%d/%d", &width, &height) == 2) &&
+		width >= 640 && height >= 480 && (int64)width * 4 * height <= OSXVRAMSIZE) {
 		machine->width = (uint32)width;
 		machine->height = (uint32)height;
 	}
 	machine->depth = 32;
-	machine->rowbytes = machine->width * 4;
+	// Sets rowbytes and maxwidth/maxheight from the mode list
 	OsxGuestDisplayReset(machine);
 }
 
@@ -2030,10 +2032,10 @@ static int OsxGuestRunSession(OsxSession *session)
 #if OSXHOSTX64
 	session->pixelshuffle = OsxGuestHostFeature(OSXFEATURESSSE3);
 #endif
-	session->shadow = (uint8 *)malloc(machine->rowbytes * machine->height);
+	session->shadow = (uint8 *)malloc(machine->rowbytes * machine->maxheight);
 	if (session->shadow == NULL)
 		return 1;
-	memset(session->shadow, 0xff, machine->rowbytes * machine->height);
+	memset(session->shadow, 0xff, machine->rowbytes * machine->maxheight);
 #if OSXPROFILE
 	session->tmpsamplefile = OsxGuestOpenLog("osxsamples.bin", "wb");
 #endif

@@ -55,6 +55,8 @@
 #endif
 #if TARGET_OS_IPHONE
 #include "utils_ios.h"
+#include "MonitorResolutionsObjC.h"
+#include "OverlayViewControllerObjC.h"
 #include "PreferencesViewControllerObjCCppHeader.h"
 #include "MiscellaneousSettingsObjCCppHeader.h"
 #endif
@@ -1888,15 +1890,23 @@ bool VideoInit(bool classic)
 		default_height = 480;
 	}
 	display_type = DISPLAY_WINDOW;
+#if TARGET_OS_IPHONE
+	// "dga/W/H" from PreferencesManager: advertise the device resolution
+	// list (objc_getAllMonitorResolutions), as video_sdl2 does for DGA.
+	bool use_device_resolutions = false;
+#endif
 	if (mode_str) {
 		if (sscanf(mode_str, "win/%d/%d", &default_width, &default_height) == 2)
 			display_type = DISPLAY_WINDOW;
 		else if (sscanf(mode_str, "dga/%d/%d", &default_width, &default_height) == 2)
 #if TARGET_OS_IPHONE
+		{
 			/* UIKit/AppKit owns fullscreen (catalystfullscreen). SDL DGA
 			 * would CreateWindow(FULLSCREEN) and later DestroyWindow from
 			 * the redraw thread on focus loss. */
 			display_type = DISPLAY_WINDOW;
+			use_device_resolutions = !classic;
+		}
 #else
 			display_type = DISPLAY_SCREEN;
 #endif
@@ -1910,12 +1920,21 @@ bool VideoInit(bool classic)
 	}
 	if (default_width <= 0)
 		default_width = sdl_display_width();
-	else if (default_width > sdl_display_width())
-		default_width = sdl_display_width();
 	if (default_height <= 0)
 		default_height = sdl_display_height();
-	else if (default_height > sdl_display_height())
-		default_height = sdl_display_height();
+#if TARGET_OS_IPHONE
+	// No clamp when the mode comes from the validated device resolution
+	// list: SDL reports the panel in PORTRAIT on iOS / Catalyst, so clamping
+	// would shrink the width, miss the exact VMode match and fall back to
+	// VideoModes[0] (see the matching note in video_sdl2.cpp).
+	if (!use_device_resolutions)
+#endif
+	{
+		if (default_width > sdl_display_width())
+			default_width = sdl_display_width();
+		if (default_height > sdl_display_height())
+			default_height = sdl_display_height();
+	}
 
 	// Mac screen depth follows X depth
 	screen_depth = 32;
@@ -1960,6 +1979,19 @@ bool VideoInit(bool classic)
 	video_modes[0].h = default_height;
 
 	// Construct list of supported modes
+#if TARGET_OS_IPHONE
+	if (use_device_resolutions) {
+		/* Classic PCI-driver depth set (256 / Thousands / Millions), same as
+		 * video_sdl2's DGA path. */
+		std::vector<MonitorResolution> ios_resolutions = objc_getAllMonitorResolutions();
+		for (size_t r = 0; r < ios_resolutions.size(); r++) {
+			const MonitorResolution &resolution = ios_resolutions[r];
+			for (int d = VIDEO_DEPTH_8BIT; d <= default_depth; d++)
+				add_mode(display_type, resolution.width, resolution.height, resolution.index,
+					TrivialBytesPerRow(resolution.width, (video_depth)d), d);
+		}
+	} else
+#endif
 	if (display_type == DISPLAY_WINDOW) {
 		if (classic)
 			add_mode(display_type, 512, 342, 0x80, 64, VIDEO_DEPTH_1BIT);
@@ -2042,6 +2074,9 @@ bool VideoInit(bool classic)
 	}
 #endif
 
+#if TARGET_OS_IPHONE
+	objc_reportVideoSize(VideoModes[cur_mode].viXsize, VideoModes[cur_mode].viYsize, VideoModes[cur_mode].viAppleMode);
+#endif
 	int color_depth = get_customized_color_depth(default_depth);
 
 	D(bug("Return get_customized_color_depth %d\n", color_depth));
@@ -2619,6 +2654,11 @@ void SDL_monitor_desc::switch_to_current_mode(void)
 		ErrorAlert(STR_OPEN_WINDOW_ERR);
 		QuitEmulator();
 	}
+
+#if TARGET_OS_IPHONE
+	const VIDEO_MODE &mode = get_current_mode();
+	objc_reportVideoSize(VIDEO_MODE_X, VIDEO_MODE_Y, VIDEO_MODE_DEPTH);
+#endif
 }
 
 
