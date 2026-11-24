@@ -11,7 +11,6 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 		case display
 		case frameRateSetting
 		case monitorResolutions
-		case graphicsAcceleration
 		case rendering
 		case gammaRampSetting
 	}
@@ -28,13 +27,6 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 		// monitorResolutions
 		case monitorResolutions(PreferencesGraphicsModel.MonitorResolutionsState)
 		case monitorResolutionsInformation(Bool)
-
-		// graphicsAcceleration
-		case graphicsAccelerationNqdToggle
-		case graphicsAccelerationRaveToggle
-		case graphicsAccelerationGlToggle
-		case graphicsAccelerationDspToggle
-		case graphicsAccelerationInfo
 
 		// rendering
 		case renderingFilterMode
@@ -165,41 +157,6 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 				return PreferencesInformationCell(
 					text: text
 				)
-			case .graphicsAccelerationNqdToggle:
-				return PreferencesEnabledSettingCell(
-					title: "QuickDraw 2D",
-					isOn: model.nqdAccelEnabled
-				) { [weak self] isOn in
-					self?.model.nqdAccelEnabled = isOn
-				}
-			case .graphicsAccelerationRaveToggle:
-				return PreferencesEnabledSettingCell(
-					title: "QuickDraw 3D + RAVE",
-					isOn: model.raveAccelEnabled
-				) { [weak self] isOn in
-					self?.model.raveAccelEnabled = isOn
-				}
-			case .graphicsAccelerationGlToggle:
-				return PreferencesEnabledSettingCell(
-					title: "OpenGL",
-					isOn: model.glAccelEnabled
-				) { [weak self] isOn in
-					self?.model.glAccelEnabled = isOn
-				}
-			case .graphicsAccelerationDspToggle:
-				return PreferencesEnabledSettingCell(
-					title: "DrawSprocket",
-					isOn: model.dspAccelEnabled
-				) { [weak self] isOn in
-					guard let self else { return }
-					model.dspAccelEnabled = isOn
-					reloadRows([.graphicsAccelerationInfo])
-				}
-			case .graphicsAccelerationInfo:
-				let dspWarningPrefix = model.shouldShowDspAccelWarning ? "DrawSprocket acceleration can cause touch input misalignment in certain game titles. Try disabling if experiencing cursor misalignment issues.\n\n" : ""
-				return PreferencesCardInformationCell(
-					text: dspWarningPrefix + "Each accelerator is independent — mix and match per app to find what runs best."
-				)
 			case .displayMode:
 				return PreferencesGraphicsDisplayModeCell(
 					initialDisplayMode: model.displayMode
@@ -247,8 +204,6 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 				return "Frame rate setting"
 			case .monitorResolutions:
 				return "Monitor resolutions"
-			case .graphicsAcceleration:
-				return "Graphics acceleration (experimental)"
 			case .rendering:
 				return "Rendering filter"
 			case .gammaRampSetting:
@@ -287,15 +242,6 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 		snapshot.appendItems([
 			.monitorResolutions(model.monitorResolutionsState),
 			.monitorResolutionsInformation(model.monitorResolutionsState.willBootFromCD)
-		])
-
-		snapshot.appendSections([.graphicsAcceleration])
-		snapshot.appendItems([
-			.graphicsAccelerationNqdToggle,
-			.graphicsAccelerationRaveToggle,
-			.graphicsAccelerationGlToggle,
-			.graphicsAccelerationDspToggle,
-			.graphicsAccelerationInfo
 		])
 
 		snapshot.appendSections([.rendering])

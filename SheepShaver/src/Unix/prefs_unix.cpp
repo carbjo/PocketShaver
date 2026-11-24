@@ -137,6 +137,14 @@ void LoadPrefs(const char *vmdir)
 	// deliberate overrides.
 	if (PrefsFindInt32("cpuclock") == 0)
 		PrefsReplaceInt32("cpuclock", 466);
+
+	// The per-accelerator toggles are no longer exposed in Preferences, so
+	// force them on; otherwise a value saved off by an older build would
+	// stick with no way to change it.
+	PrefsReplaceBool("nqdaccel", true);
+	PrefsReplaceBool("raveaccel", true);
+	PrefsReplaceBool("glaccel", true);
+	PrefsReplaceBool("dspaccel", true);
 #endif
 }
 

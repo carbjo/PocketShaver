@@ -84,58 +84,6 @@ class PreferencesGraphicsModel {
 		}
 	}
 
-	// MARK: - Graphics Acceleration
-
-	var nqdAccelEnabled: Bool {
-		get {
-			objc_findBool("nqdaccel")
-		}
-		set {
-			objc_replaceBool("nqdaccel", newValue)
-			changeSubject.send(.changeRequiringRestartAfterBootMade)
-		}
-	}
-
-	var raveAccelEnabled: Bool {
-		get {
-			objc_findBool("raveaccel")
-		}
-		set {
-			objc_replaceBool("raveaccel", newValue)
-			changeSubject.send(.changeRequiringRestartAfterBootMade)
-		}
-	}
-
-	var glAccelEnabled: Bool {
-		get {
-			objc_findBool("glaccel")
-		}
-		set {
-			objc_replaceBool("glaccel", newValue)
-			changeSubject.send(.changeRequiringRestartAfterBootMade)
-		}
-	}
-
-	var dspAccelEnabled: Bool {
-		get {
-			objc_findBool("dspaccel")
-		}
-		set {
-			objc_replaceBool("dspaccel", newValue)
-			changeSubject.send(.changeRequiringRestartAfterBootMade)
-		}
-	}
-
-	@MainActor
-	var shouldShowDspAccelWarning: Bool {
-		guard UIDevice.deviceType != .mac,
-			  !MiscellaneousSettings.current.iPadMousePassthrough else {
-			return false // Only affects touch input
-		}
-
-		return dspAccelEnabled
-	}
-
 	// MARK: - Rendering Filter Mode
 
 	var renderingFilterMode: RenderingFilterMode {
