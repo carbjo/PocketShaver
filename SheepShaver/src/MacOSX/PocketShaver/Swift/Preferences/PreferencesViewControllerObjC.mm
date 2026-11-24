@@ -353,6 +353,14 @@ void objc_apply_catalyst_emulation_fullscreen(void) {
 }
 
 void objc_displayPreferencesDuringEmulationOnMain(void) {
+	// The OS X guest pumps SDL events on the main thread, where a dispatch_sync
+	// to the main queue would deadlock; post it to run outside the event pump
+	if ([NSThread isMainThread]) {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[LocalNotificationObjCProxy sendDisplayPreferencesRequested];
+		});
+		return;
+	}
 	dispatch_sync(dispatch_get_main_queue(), ^{
 		[LocalNotificationObjCProxy sendDisplayPreferencesRequested];
 	});

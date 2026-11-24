@@ -39,6 +39,7 @@ extern "C" void PocketShaverRemoveSDLPinchGestures(void);
 #include "MonitorResolutionsObjC.h"
 #include "OverlayViewControllerObjC.h"
 #include "MiscellaneousSettingsObjCCppHeader.h"
+#include "PreferencesViewControllerObjCCppHeader.h"
 #include "adb.h"
 #include "prefs.h"
 // clip_ios.mm: host clipboard through PocketShaver's clipboard sharing, which
@@ -53,9 +54,8 @@ void OsxGuestClipFetched(void);
 // Defined in PreferencesViewControllerObjC.mm - drains AppKit's NSEvent queue so
 // UIKit input stays live while the emulator owns the main thread on Catalyst.
 extern "C" void catalyst_pump_appkit_events(void);
-// objc_apply_catalyst_emulation_fullscreen: the "catalystfullscreen" pref,
-// which classic mode applies from VideoInit (video_sdl3.cpp)
-#include "PreferencesViewControllerObjCCppHeader.h"
+// objc_apply_catalyst_emulation_fullscreen (PreferencesViewControllerObjCCppHeader.h):
+// the "catalystfullscreen" pref, which classic mode applies from VideoInit (video_sdl3.cpp)
 extern "C" void PocketShaverRunOnMainSync(void (*fn)(void *), void *arg);
 static void OsxGuestHostApplyFullScreen(void *)
 {
@@ -239,6 +239,7 @@ static void OsxGuestHostLog(const char *format, ...)
 #define OSXEVENTKEYDOWN SDL_EVENT_KEY_DOWN
 #define OSXEVENTKEYUP SDL_EVENT_KEY_UP
 #define OSXEVENTKEY(event) ((event).key.key)
+#define OSXKMODALT SDL_KMOD_ALT
 #else
 #define OSXSDLSUCCESS 0
 #define OSXEVENTQUIT SDL_QUIT
@@ -250,6 +251,7 @@ static void OsxGuestHostLog(const char *format, ...)
 #define OSXEVENTKEYDOWN SDL_KEYDOWN
 #define OSXEVENTKEYUP SDL_KEYUP
 #define OSXEVENTKEY(event) ((event).key.keysym.sym)
+#define OSXKMODALT KMOD_ALT
 #endif
 // ADB Command is 0x37 and Option 0x3a. Apple keyboards put Command next to
 // the space bar, so it maps straight across; on PC keyboards Alt sits there
@@ -293,6 +295,33 @@ static int OsxGuestMapKey(int key)
 			return mappings[index].adbcode;
 	return -1;
 }
+
+#if TARGET_OS_IPHONE
+// Opt-F5 toggles relative mouse mode and Opt-F6 opens the preferences, as
+// classic's on_sdl_event_generated (video_sdl2.cpp) does. Both edges of the
+// F-key are kept from the guest, so it never sees a lone F5/F6 press; the
+// action runs on release, posted to the main queue to leave the event pump.
+static bool OsxGuestHostHotkey(int key, bool down)
+{
+	static int held;	// hotkey whose press was kept from the guest
+	if (key != (int)SDLK_F5 && key != (int)SDLK_F6)
+		return false;
+	if (down) {
+		if (held != key && !(SDL_GetModState() & OSXKMODALT))
+			return false;
+		held = key;
+		return true;
+	}
+	if (held != key)
+		return false;
+	held = 0;
+	if (key == (int)SDLK_F5)
+		cpp_toggle_relative_mouse_on_main();
+	else
+		objc_displayPreferencesDuringEmulationOnMain();
+	return true;
+}
+#endif
 
 static int OsxGuestHostButton(int button)
 {
@@ -1294,11 +1323,19 @@ void OsxGuestHostEvents(OsxHostVideo *video, const uint8 *vram)
 			break;
 		#endif
 		case OSXEVENTKEYDOWN:
+#if TARGET_OS_IPHONE
+			if (OsxGuestHostHotkey((int)OSXEVENTKEY(event), true))
+				break;
+#endif
 			code = OsxGuestMapKey(OSXEVENTKEY(event));
 			if (code >= 0)
 				input(context, OSXHOSTKEY, code, 1);
 			break;
 		case OSXEVENTKEYUP:
+#if TARGET_OS_IPHONE
+			if (OsxGuestHostHotkey((int)OSXEVENTKEY(event), false))
+				break;
+#endif
 			code = OsxGuestMapKey(OSXEVENTKEY(event));
 			if (code >= 0)
 				input(context, OSXHOSTKEY, code, 0);
