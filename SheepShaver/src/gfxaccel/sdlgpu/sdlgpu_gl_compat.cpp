@@ -549,6 +549,16 @@ static SDL_GPUTransferBuffer *s_vertex_transfer = NULL;
 static SDL_GPUTransferBuffer *s_texture_transfer = NULL;
 static Uint32 s_vertex_capacity = 4 * 1024 * 1024;
 static Uint32 s_texture_transfer_capacity = 4 * 1024 * 1024;
+/* The vertex buffer/transfer and texture transfer are used as rings: each flush or
+ * upload takes the next free region, and only a wrap cycles the buffer. Cycling a
+ * buffer that the unsubmitted deferred command still references makes SDL allocate
+ * a new backing buffer, so cycling on every flush/upload balloons memory within a
+ * frame until Metal on iOS fails with "Could not create buffer". */
+#define SDLGPURINGALIGNMENT 256u
+#define SDLGPUCYCLEBUDGET (32u * 1024u * 1024u)
+static Uint32 s_vertex_ring_offset = 0;
+static Uint32 s_texture_transfer_offset = 0;
+static Uint32 s_cycled_bytes = 0;
 static SDL_GPUCommandBuffer *s_deferred_command = NULL;
 static SDL_GPUTexture *s_default_color = NULL;
 static SDL_GPUTexture *s_default_depth = NULL;
@@ -789,6 +799,31 @@ static void SDLGPUCancelDeferredCommand()
 	SDL_GPUCommandBuffer *command = s_deferred_command;
 	s_deferred_command = NULL;
 	SDL_CancelGPUCommandBuffer(command);
+}
+
+static Uint32 SDLGPUAlignRing(Uint32 offset)
+{
+	return (offset + (SDLGPURINGALIGNMENT - 1)) & ~(SDLGPURINGALIGNMENT - 1);
+}
+
+/* Called only where no pass is open on the deferred command. If too much buffer
+ * memory has been cycled since the last present, let the GPU drain so SDL can reuse
+ * the buffers it already has instead of allocating more. */
+static void SDLGPUThrottleCycledBuffers()
+{
+	if (!s_device || s_cycled_bytes < SDLGPUCYCLEBUDGET)
+		return;
+	SDLGPUSubmitDeferredCommand();
+	SDL_WaitForGPUIdle(s_device);
+	s_cycled_bytes = 0;
+}
+
+static void SDLGPUNoteCycledBuffer(Uint32 bytes)
+{
+	if (s_cycled_bytes > UINT32_MAX - bytes)
+		s_cycled_bytes = UINT32_MAX;
+	else
+		s_cycled_bytes += bytes;
 }
 
 static void SDLGPUReleaseTextureResource(SDL_GPUTexture *texture)
@@ -1247,6 +1282,7 @@ static bool SDLGPUEnsureTextureTransferCapacity(Uint32 size)
 	transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
 	transfer_info.size = capacity;
 	s_texture_transfer = SDL_CreateGPUTransferBuffer(s_device, &transfer_info);
+	s_texture_transfer_offset = 0;
 	if (!s_texture_transfer)
 		return false;
 	s_texture_transfer_capacity = capacity;
@@ -1326,6 +1362,7 @@ static bool SDLGPUUploadTextureRegion(TextureObject *object, int level, int x, i
 		return false;
 	if (!SDLGPUFlushPendingDraws())
 		return false;
+	SDLGPUThrottleCycledBuffers();
 	Uint32 pixel_bytes = 4;
 	if (object->color_format == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT)
 		pixel_bytes = 8;
@@ -1340,7 +1377,15 @@ static bool SDLGPUUploadTextureRegion(TextureObject *object, int level, int x, i
 		return false;
 #endif
 	}
-	void *mapped = SDL_MapGPUTransferBuffer(s_device, s_texture_transfer, true);
+	Uint32 transfer_offset = SDLGPUAlignRing(s_texture_transfer_offset);
+	bool cycle = false;
+	if (s_texture_transfer_offset == 0 || transfer_offset >= s_texture_transfer_capacity ||
+		size > s_texture_transfer_capacity - transfer_offset) {
+		transfer_offset = 0;
+		cycle = true;
+		SDLGPUNoteCycledBuffer(s_texture_transfer_capacity);
+	}
+	void *mapped = SDL_MapGPUTransferBuffer(s_device, s_texture_transfer, cycle);
 	if (!mapped) {
 #if SDLGPU_TRANSITION_LOGGING_ENABLED
 		return SDLGPUProfileTextureUploadResult(false, profile_start_tick, size);
@@ -1348,13 +1393,15 @@ static bool SDLGPUUploadTextureRegion(TextureObject *object, int level, int x, i
 		return false;
 #endif
 	}
+	unsigned char *destination_bytes = static_cast<unsigned char *>(mapped) + transfer_offset;
 	if (pixel_bytes == 8)
-		std::memcpy(mapped, pixels, size);
+		std::memcpy(destination_bytes, pixels, size);
 	else
-		SDLGPUCopyTexturePixels(static_cast<unsigned char *>(mapped), pixels, width,
+		SDLGPUCopyTexturePixels(destination_bytes, pixels, width,
 			height, depth, format, type, alignment, internal_format,
 			object->presentation_y_flip);
 	SDL_UnmapGPUTransferBuffer(s_device, s_texture_transfer);
+	s_texture_transfer_offset = transfer_offset + size;
 	SDL_GPUCommandBuffer *command = SDLGPUAcquireDeferredCommand();
 	if (!command) {
 #if SDLGPU_TRANSITION_LOGGING_ENABLED
@@ -1377,6 +1424,7 @@ static bool SDLGPUUploadTextureRegion(TextureObject *object, int level, int x, i
 	std::memset(&source, 0, sizeof(source));
 	std::memset(&destination, 0, sizeof(destination));
 	source.transfer_buffer = s_texture_transfer;
+	source.offset = transfer_offset;
 	source.pixels_per_row = (Uint32)width;
 	source.rows_per_layer = (Uint32)height;
 	int destination_y = y;
@@ -2002,6 +2050,9 @@ static void SDLGPUReleaseAllResources()
 	s_vertex_transfer = NULL;
 	s_texture_transfer = NULL;
 	s_texture_transfer_capacity = s_vertex_capacity;
+	s_texture_transfer_offset = 0;
+	s_vertex_ring_offset = 0;
+	s_cycled_bytes = 0;
 	s_vertex_shader = NULL;
 	s_fragment_shader = NULL;
 	s_white_2d = NULL;
@@ -2158,6 +2209,9 @@ static bool SDLGPUInitializeDevice(SDL_Window *window)
 	transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
 	transfer_info.size = s_vertex_capacity;
 	s_texture_transfer_capacity = s_vertex_capacity;
+	s_texture_transfer_offset = 0;
+	s_vertex_ring_offset = 0;
+	s_cycled_bytes = 0;
 #if SDLGPU_TRANSITION_LOGGING_ENABLED
 	buffer_start_tick = SDLGPUProfileNow();
 #endif
@@ -2586,14 +2640,22 @@ static TextureObject *SDLGPUGetSelectedTexture(int unit, bool texture_3d)
 	return object;
 }
 
-static bool SDLGPUUploadPendingVertices(SDL_GPUCommandBuffer *command)
+static bool SDLGPUUploadPendingVertices(SDL_GPUCommandBuffer *command, Uint32 *base_offset)
 {
 	if (s_pending_vertex_bytes == 0 || s_pending_vertex_bytes > s_vertex_capacity)
 		return false;
-	void *mapped = SDL_MapGPUTransferBuffer(s_device, s_vertex_transfer, true);
+	Uint32 base = SDLGPUAlignRing(s_vertex_ring_offset);
+	bool cycle = false;
+	if (s_vertex_ring_offset == 0 || base >= s_vertex_capacity ||
+		s_pending_vertex_bytes > s_vertex_capacity - base) {
+		base = 0;
+		cycle = true;
+		SDLGPUNoteCycledBuffer(s_vertex_capacity * 2);
+	}
+	void *mapped = SDL_MapGPUTransferBuffer(s_device, s_vertex_transfer, cycle);
 	if (!mapped)
 		return false;
-	unsigned char *destination_bytes = static_cast<unsigned char *>(mapped);
+	unsigned char *destination_bytes = static_cast<unsigned char *>(mapped) + base;
 	for (size_t index = 0; index < s_pending_draws.size(); index++) {
 		const PendingDraw &draw = s_pending_draws[index];
 		Uint32 size = (Uint32)(draw.vertices.size() * sizeof(CompatVertex));
@@ -2608,10 +2670,14 @@ static bool SDLGPUUploadPendingVertices(SDL_GPUCommandBuffer *command)
 	std::memset(&source, 0, sizeof(source));
 	std::memset(&destination, 0, sizeof(destination));
 	source.transfer_buffer = s_vertex_transfer;
+	source.offset = base;
 	destination.buffer = s_vertex_buffer;
+	destination.offset = base;
 	destination.size = s_pending_vertex_bytes;
-	SDL_UploadToGPUBuffer(copy, &source, &destination, true);
+	SDL_UploadToGPUBuffer(copy, &source, &destination, cycle);
 	SDL_EndGPUCopyPass(copy);
+	s_vertex_ring_offset = base + s_pending_vertex_bytes;
+	*base_offset = base;
 	return true;
 }
 
@@ -2630,6 +2696,7 @@ static bool SDLGPUFlushPendingDraws()
 		s_transition_profile.draw_vertices +=
 			(Uint64)s_pending_draws[profile_index].vertices.size();
 #endif
+	SDLGPUThrottleCycledBuffers();
 	SDL_GPUCommandBuffer *command = SDLGPUAcquireDeferredCommand();
 	if (!command) {
 #if SDLGPU_TRANSITION_LOGGING_ENABLED
@@ -2638,7 +2705,8 @@ static bool SDLGPUFlushPendingDraws()
 #endif
 		return false;
 	}
-	if (!SDLGPUUploadPendingVertices(command)) {
+	Uint32 vertex_base = 0;
+	if (!SDLGPUUploadPendingVertices(command, &vertex_base)) {
 		SDLGPUCancelDeferredCommand();
 		s_pending_draws.clear();
 		s_pending_vertex_bytes = 0;
@@ -2699,7 +2767,7 @@ static bool SDLGPUFlushPendingDraws()
 			SDL_BindGPUGraphicsPipeline(pass, draw.pipeline);
 			SDL_GPUBufferBinding vertex_binding;
 			vertex_binding.buffer = s_vertex_buffer;
-			vertex_binding.offset = draw.vertex_offset;
+			vertex_binding.offset = vertex_base + draw.vertex_offset;
 			SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
 			SDL_GPUTextureSamplerBinding bindings[3];
 			for (int unit = 0; unit < 3; unit++) {
@@ -3762,6 +3830,9 @@ extern "C" bool SDLGPUSwapWindow(SDL_Window *window)
 	Uint64 submit_start_tick = SDLGPUProfileNow();
 #endif
 	bool submitted = SDLGPUSubmitDeferredCommand();
+	/* The swapchain wait above bounds frames in flight, so buffers cycled in
+	 * earlier frames get recycled by SDL; only count cycling within a frame. */
+	s_cycled_bytes = 0;
 #if SDLGPU_TRANSITION_LOGGING_ENABLED
 	s_transition_profile.swapchain_submit_ticks +=
 		SDLGPUProfileNow() - submit_start_tick;

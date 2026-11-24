@@ -3578,7 +3578,6 @@
 				CODE_SIGN_ENTITLEMENTS = SheepShaver.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "PocketShaver-Catalyst.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
-				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 3;
@@ -3670,6 +3669,7 @@
 				PRECOMPS_INCLUDE_HEADERS_FROM_BUILT_PRODUCTS_DIR = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = com.carbjo.pocketshaver;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphone*]" = com.carbjo.pocketshaverx;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.carbjo.pocketshaverx;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = iphoneos;
@@ -3722,7 +3722,6 @@
 				CODE_SIGN_ENTITLEMENTS = SheepShaver.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "PocketShaver-Catalyst.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
-				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 3;
@@ -3813,6 +3812,7 @@
 				PRECOMPS_INCLUDE_HEADERS_FROM_BUILT_PRODUCTS_DIR = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = com.carbjo.pocketshaver;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphone*]" = com.carbjo.pocketshaverx;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.carbjo.pocketshaverx;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = iphoneos;
