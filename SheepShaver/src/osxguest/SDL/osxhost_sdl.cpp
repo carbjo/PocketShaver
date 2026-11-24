@@ -57,6 +57,8 @@ extern "C" void catalyst_pump_appkit_events(void);
 #define OSXHOSTSTAGING2 1
 #include <stdarg.h>
 #include "PreferencesViewControllerObjCCppHeader.h"
+// utils_ios.mm: safe-area top of SDL's UIWindow, in points
+extern "C" double PocketShaverSDLWindowInsetTop(void);
 #else
 #define OSXHOSTSTAGING2 0
 #endif
@@ -111,6 +113,12 @@ struct OsxHostVideo {
 	int windowheight;
 	int targetlogs;
 	int presentlogs;
+	// Safe-area top (the title bar when windowed), read per window surface
+	SDL_Surface *insetwindow;
+	int insetwidth;
+	int insetheight;
+	int insetpoints;
+	int insettop;
 #endif
 };
 
@@ -282,9 +290,13 @@ static void OsxGuestHostMapPoint(OsxHostVideo *video, Sint32 *x, Sint32 *y)
 #endif
 
 #if OSXHOSTSTAGING2
-// The guest frame aspect-fit and centred in a width x height area
-static void OsxGuestHostFitRect(OsxHostVideo *video, int width, int height, SDL_Rect *rect)
+// The guest frame aspect-fit and centred in a width x height area, below
+// the top rows the title bar covers
+static void OsxGuestHostFitRect(OsxHostVideo *video, int width, int height, int top, SDL_Rect *rect)
 {
+	if (top < 0 || top >= height)
+		top = 0;
+	height -= top;
 	rect->w = width;
 	rect->h = (int)((int64)video->height * width / video->width);
 	if (rect->h > height) {
@@ -292,7 +304,7 @@ static void OsxGuestHostFitRect(OsxHostVideo *video, int width, int height, SDL_
 		rect->w = (int)((int64)video->width * height / video->height);
 	}
 	rect->x = (width - rect->w) / 2;
-	rect->y = (height - rect->h) / 2;
+	rect->y = top + (height - rect->h) / 2;
 }
 
 // Window points to guest pixels through the same fit the blit uses
@@ -304,7 +316,7 @@ static void OsxGuestHostMapWindowPoint(OsxHostVideo *video, Sint32 *x, Sint32 *y
 	if (width <= 0 || height <= 0 || video->width <= 0 || video->height <= 0 ||
 		(width == video->width && height == video->height))
 		return;
-	OsxGuestHostFitRect(video, width, height, &rect);
+	OsxGuestHostFitRect(video, width, height, video->insetpoints, &rect);
 	if (rect.w <= 0 || rect.h <= 0)
 		return;
 	*x = (Sint32)((int64)(*x - rect.x) * video->width / rect.w);
@@ -433,6 +445,7 @@ void OsxGuestHostResize(OsxHostVideo *video, int width, int height)
 	video->staging = NULL;
 	video->lastwindow = NULL;
 	video->target = NULL;
+	video->insetwindow = NULL;
 	video->targetlogs = 0;
 	OsxGuestHostLog("resize %dx%d\n", width, height);
 	objc_resize_catalyst_window_for_guest(width, height);
@@ -494,7 +507,20 @@ uint8 *OsxGuestHostLock(OsxHostVideo *video, int *pitch, int *raw)
 	video->window = SDL_GetWindowSurface(sdl_window);
 	if (!video->window)
 		return NULL;
-	if (video->window->w == video->width && video->window->h == video->height)
+	if (video->window != video->insetwindow || video->window->w != video->insetwidth || video->window->h != video->insetheight) {
+		// New surface (window resized or full screen toggled): re-read the
+		// safe area, and convert it from points to surface pixels
+		int pointswidth, pointsheight;
+		SDL_GetWindowSize(sdl_window, &pointswidth, &pointsheight);
+		video->insetwindow = video->window;
+		video->insetwidth = video->window->w;
+		video->insetheight = video->window->h;
+		video->insetpoints = (int)(PocketShaverSDLWindowInsetTop() + 0.5);
+		video->insettop = 0;
+		if (pointsheight > 0)
+			video->insettop = (int)((int64)video->insetpoints * video->window->h / pointsheight);
+	}
+	if (video->window->w == video->width && video->window->h == video->height && video->insettop == 0)
 		video->screen = video->window;
 	else {
 		if (!video->staging) {
@@ -513,9 +539,9 @@ uint8 *OsxGuestHostLock(OsxHostVideo *video, int *pitch, int *raw)
 		if (video->targetlogs < 16) {
 			int pointswidth, pointsheight;
 			SDL_GetWindowSize(sdl_window, &pointswidth, &pointsheight);
-			OsxGuestHostLog("guest %dx%d, window %dx%d points, surface %dx%d %s, %s\n",
+			OsxGuestHostLog("guest %dx%d, window %dx%d points, surface %dx%d %s, inset top %d, %s\n",
 				video->width, video->height, pointswidth, pointsheight, video->window->w, video->window->h,
-				SDL_GetPixelFormatName(video->window->format->format), video->screen == video->window ? "direct" : "scaled");
+				SDL_GetPixelFormatName(video->window->format->format), video->insettop, video->screen == video->window ? "direct" : "scaled");
 			video->targetlogs++;
 			video->presentlogs = 0;
 		}
@@ -584,7 +610,7 @@ int OsxGuestHostPresent(OsxHostVideo *video, const uint32 *runstart, const uint3
 			video->windowwidth = video->window->w;
 			video->windowheight = video->window->h;
 		}
-		OsxGuestHostFitRect(video, video->window->w, video->window->h, &fit);
+		OsxGuestHostFitRect(video, video->window->w, video->window->h, video->insettop, &fit);
 		int blit = SDL_BlitScaled(video->screen, NULL, video->window, &fit);
 		int update = SDL_UpdateWindowSurface(sdl_window);
 		if (video->presentlogs < 4) {

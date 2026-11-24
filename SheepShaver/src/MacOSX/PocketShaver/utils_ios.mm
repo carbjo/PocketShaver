@@ -595,6 +595,21 @@ extern "C" double MetalCompositorWindowedContentInsetTop(void)
 #endif
 }
 
+// Unlike MetalCompositorWindowedContentInsetTop this needs no compositor
+// content view: the OS X guest host draws through SDL's window surface,
+// which covers the whole window including the title bar.
+extern "C" double PocketShaverSDLWindowInsetTop(void)
+{
+#if TARGET_OS_MACCATALYST
+	UIWindow *window = (__bridge UIWindow *)PocketShaverGetSDLUIWindow();
+	if (!window)
+		return 0.0;
+	return (double)window.safeAreaInsets.top;
+#else
+	return 0.0;
+#endif
+}
+
 extern "C" void MetalCompositorReapplyWindowPinning(void)
 {
 #if TARGET_OS_MACCATALYST
