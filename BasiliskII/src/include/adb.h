@@ -68,4 +68,21 @@ extern void ADBAnimateMove(int x, int y);
 extern void ADBEndAnimation();
 extern void ADBSetHoverGestureDragging(bool is_on);
 
+// For a host that runs a guest other than the classic Mac OS (the OS X guest).
+// The entry points above still filter and queue input (touch tolerance, hover
+// offsets, overlay clicks and keys); the host reads the result back with these
+// instead of ADBInterrupt delivering it to a classic guest.
+extern void ADBHostAttach(void);
+extern void ADBHostDetach(void);
+// Absolute cursor position, or (returns true) motion accumulated in relative mode
+extern bool ADBHostReadPointer(int *x, int *y);
+// Next queued key or button edge, oldest first across both queues (a right
+// click is modifier down, click, modifier up). For ADB_HOST_BUTTON, x/y is the
+// cursor position the button was queued at; for ADB_HOST_KEY, code is a Mac key code.
+enum { ADB_HOST_KEY = 0, ADB_HOST_BUTTON = 1 };
+extern bool ADBHostReadEdge(int *kind, int *code, bool *down, int *x, int *y);
+// Window-point cursor moves from the iOS gesture views (hover steering) go here
+// while set, instead of to the classic video driver.
+extern void (*ADBHostWindowPointHandler)(double winX, double winY);
+
 #endif

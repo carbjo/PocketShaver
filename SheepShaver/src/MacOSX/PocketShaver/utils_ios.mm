@@ -325,8 +325,26 @@ static void PocketShaverPresentCPUFrameWithInfo(const void *pixels, int w, int h
 			((uint64_t)(uint32_t)lround(inWindow.size.width) << 32) |
 			(uint32_t)lround(inWindow.size.height), memory_order_relaxed);
 	}
-	if (s_cpu_frame_view.superview)
-		[s_cpu_frame_view.superview bringSubviewToFront:s_cpu_frame_view];
+	if (s_cpu_frame_view.superview) {
+		// Stay above SDL's content but below embedded child controllers' views
+		// (the overlay), which would otherwise be covered on every frame.
+		NSMutableSet<UIView *> *childViews = [NSMutableSet set];
+		for (UIViewController *child in uiWindow.rootViewController.childViewControllers) {
+			if (child.isViewLoaded)
+				[childViews addObject:child.view];
+		}
+		UIView *firstChildView = nil;
+		for (UIView *subview in root.subviews) {
+			if ([childViews containsObject:subview]) {
+				firstChildView = subview;
+				break;
+			}
+		}
+		if (firstChildView)
+			[root insertSubview:s_cpu_frame_view belowSubview:firstChildView];
+		else
+			[s_cpu_frame_view.superview bringSubviewToFront:s_cpu_frame_view];
+	}
 	s_cpu_frame_view.layer.contents = (__bridge id)img;
 	CGImageRelease(img);
 }

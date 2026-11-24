@@ -48,6 +48,11 @@ void objc_ADBMouseMoved(NSInteger x, NSInteger y) {
 extern "C" void VideoMapWindowPointToGuestAndMove(double winX, double winY);
 
 void objc_ADBMouseMovedFromWindowPoint(CGFloat winX, CGFloat winY) {
+	// The OS X guest maps window points itself; the classic driver is not open
+	if (ADBHostWindowPointHandler) {
+		ADBHostWindowPointHandler((double)winX, (double)winY);
+		return;
+	}
 	VideoMapWindowPointToGuestAndMove((double)winX, (double)winY);
 }
 

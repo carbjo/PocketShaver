@@ -71,6 +71,10 @@ static bool hover_gesture_start_side_determination_requested = false;
 static bool hover_gesture_start_was_left_side = false;
 static bool is_animating = false;
 static bool is_hover_gesture_dragging = false;
+// A host reads the queues itself (ADBHostAttach) instead of ADBInterrupt
+static bool host_drained = false;
+// Order stamps shared by the key and button queues, for ADBHostReadEdge
+static uint32 input_seq = 0;
 
 static uint8 key_states[16];				// Key states (Mac keycodes)
 #define MATRIX(code) (key_states[code >> 3] & (1 << (~code & 7)))
@@ -78,12 +82,14 @@ static uint8 key_states[16];				// Key states (Mac keycodes)
 // Keyboard event buffer (Mac keycodes with up/down flag)
 const int KEY_BUFFER_SIZE = 16;
 static uint8 key_buffer[KEY_BUFFER_SIZE];
+static uint32 key_seq[KEY_BUFFER_SIZE];
 static unsigned int key_read_ptr = 0, key_write_ptr = 0;
 
 // O2S: Button event buffer (Mac button with up/down flag) -> avoid to loose tap on a trackpad
 const int BUTTON_BUFFER_SIZE = 32;
 static uint8 button_buffer[BUTTON_BUFFER_SIZE];
 static int button_h[BUTTON_BUFFER_SIZE], button_v[BUTTON_BUFFER_SIZE];
+static uint32 button_seq[BUTTON_BUFFER_SIZE];
 static unsigned int button_read_ptr = 0, button_write_ptr = 0;
 static uint32 edge_ticks = 0;
 
@@ -1988,6 +1994,7 @@ static void ADBQueueButton(int button)
 	button_h[button_write_ptr] = mouse_x;
 	button_v[button_write_ptr] = mouse_y;
 	B2_unlock_mutex(mouse_lock);
+	button_seq[button_write_ptr] = ++input_seq;
 	button_buffer[button_write_ptr] = button;
 	button_write_ptr = (button_write_ptr + 1) % BUTTON_BUFFER_SIZE;
 }
@@ -2038,7 +2045,9 @@ void ADBMouseDown(int button)
 		objc_mousedownHapticFeedback();
 	#endif
 
-	if (touch_input)
+	// A host drain reads each button with the position it was queued at, and
+	// runs on the guest's own loop, which this would stall
+	if (touch_input && !host_drained)
 		Delay_usec(20000); // To eliminate the simultanious "move mouse and click" race condition
 
 	if (touch_input && relative_mouse) {
@@ -2080,7 +2089,9 @@ void ADBMouseUp(int button)
 	}
 	#endif
 
-	if (touch_input)
+	// A host drain reads each button with the position it was queued at, and
+	// runs on the guest's own loop, which this would stall
+	if (touch_input && !host_drained)
 		Delay_usec(20000); // To eliminate the simultanious "move mouse and click" race condition
 
 	#if TARGET_OS_IPHONE
@@ -2196,6 +2207,7 @@ bool ADBHoverGestureStartWasLeftSide() {
 void ADBKeyDown(int code)
 {
 	// Add keycode to buffer
+	key_seq[key_write_ptr] = ++input_seq;
 	key_buffer[key_write_ptr] = code;
 	key_write_ptr = (key_write_ptr + 1) % KEY_BUFFER_SIZE;
 
@@ -2215,6 +2227,7 @@ void ADBKeyDown(int code)
 void ADBKeyUp(int code)
 {
 	// Add keycode to buffer
+	key_seq[key_write_ptr] = ++input_seq;
 	key_buffer[key_write_ptr] = code | 0x80;	// Key-up flag
 	key_write_ptr = (key_write_ptr + 1) % KEY_BUFFER_SIZE;
 
@@ -2252,6 +2265,80 @@ void ADBEndAnimation() {
 
 void ADBSetHoverGestureDragging(bool is_on) {
 	is_hover_gesture_dragging = is_on;
+}
+
+/*
+ *  Host drain, for a guest that is not the classic Mac OS (see adb.h)
+ */
+
+void (*ADBHostWindowPointHandler)(double winX, double winY) = NULL;
+
+void ADBHostAttach(void)
+{
+	// ADBInit is part of the classic InitAll, which such a session never runs
+	if (!mouse_lock)
+		mouse_lock = B2_create_mutex();
+	host_drained = true;
+	// Nothing queued for, or measured by, an earlier session carries over
+	key_read_ptr = key_write_ptr;
+	button_read_ptr = button_write_ptr;
+	relative_mouse = false;
+	hover_mode = false;
+	offset_x = offset_y = 0;
+	mouse_down = false;
+	is_animating = false;
+	is_hover_gesture_dragging = false;
+}
+
+void ADBHostDetach(void)
+{
+	ADBHostWindowPointHandler = NULL;
+	host_drained = false;
+	key_read_ptr = key_write_ptr;
+	button_read_ptr = button_write_ptr;
+	if (mouse_lock) {
+		B2_delete_mutex(mouse_lock);
+		mouse_lock = NULL;
+	}
+}
+
+bool ADBHostReadPointer(int *x, int *y)
+{
+	bool relative;
+	B2_lock_mutex(mouse_lock);
+	relative = relative_mouse;
+	*x = mouse_x;
+	*y = mouse_y;
+	if (relative)
+		mouse_x = mouse_y = 0;
+	B2_unlock_mutex(mouse_lock);
+	return relative;
+}
+
+bool ADBHostReadEdge(int *kind, int *code, bool *down, int *x, int *y)
+{
+	bool haskey = key_read_ptr != key_write_ptr;
+	bool hasbutton = button_read_ptr != button_write_ptr;
+	if (!haskey && !hasbutton)
+		return false;
+	// Signed difference, so the order survives the counter wrapping
+	if (hasbutton && (!haskey || (int32)(button_seq[button_read_ptr] - key_seq[key_read_ptr]) < 0)) {
+		uint8 button = button_buffer[button_read_ptr];
+		*kind = ADB_HOST_BUTTON;
+		*code = button & 0x3;
+		*down = (button & 0x80) == 0;
+		*x = button_h[button_read_ptr];
+		*y = button_v[button_read_ptr];
+		button_read_ptr = (button_read_ptr + 1) % BUTTON_BUFFER_SIZE;
+		return true;
+	}
+	uint8 keycode = key_buffer[key_read_ptr];
+	key_read_ptr = (key_read_ptr + 1) % KEY_BUFFER_SIZE;
+	*kind = ADB_HOST_KEY;
+	*code = keycode & 0x7f;
+	*down = (keycode & 0x80) == 0;
+	*x = *y = 0;
+	return true;
 }
 
 /*

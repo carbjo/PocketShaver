@@ -35,6 +35,7 @@
 #include <vector>
 #include "MonitorResolutionsObjC.h"
 #include "OverlayViewControllerObjC.h"
+#include "adb.h"
 #endif
 #if TARGET_OS_MACCATALYST
 // Defined in PreferencesViewControllerObjC.mm - drains AppKit's NSEvent queue so
@@ -93,6 +94,11 @@ struct OsxHostVideo {
 	OsxHostInput input;
 	void *context;
 	uint8 *capture;
+#if TARGET_OS_IPHONE
+	// Cursor position last sent to the guest from ADB's state
+	int adbx;
+	int adby;
+#endif
 #ifdef ENABLE_EMULATOR_MONITOR
 	EmulatorMonitor *monitor;
 #endif
@@ -264,7 +270,7 @@ static void OsxGuestMonitorInput(void *context, int operation, int first, int se
 
 #if OSXHOSTCPUFRAME
 // Window points to guest pixels through the aspect-fit frame view
-static void OsxGuestHostMapPoint(OsxHostVideo *video, Sint32 *x, Sint32 *y)
+static void OsxGuestHostMapPoint(OsxHostVideo *video, Sint32 *x, Sint32 *y, int clamp)
 {
 	int left, top, width, height;
 	MetalCompositorGetPresentRect(&left, &top, &width, &height);
@@ -282,6 +288,8 @@ static void OsxGuestHostMapPoint(OsxHostVideo *video, Sint32 *x, Sint32 *y)
 	}
 	*x = (Sint32)((int64)(*x - left) * video->width / width);
 	*y = (Sint32)((int64)(*y - top) * video->height / height);
+	if (!clamp)
+		return;
 	if (*x < 0) *x = 0;
 	if (*y < 0) *y = 0;
 	if (*x >= video->width) *x = video->width - 1;
@@ -308,7 +316,7 @@ static void OsxGuestHostFitRect(OsxHostVideo *video, int width, int height, int 
 }
 
 // Window points to guest pixels through the same fit the blit uses
-static void OsxGuestHostMapWindowPoint(OsxHostVideo *video, Sint32 *x, Sint32 *y)
+static void OsxGuestHostMapWindowPoint(OsxHostVideo *video, Sint32 *x, Sint32 *y, int clamp)
 {
 	int width, height;
 	SDL_Rect rect;
@@ -321,10 +329,91 @@ static void OsxGuestHostMapWindowPoint(OsxHostVideo *video, Sint32 *x, Sint32 *y
 		return;
 	*x = (Sint32)((int64)(*x - rect.x) * video->width / rect.w);
 	*y = (Sint32)((int64)(*y - rect.y) * video->height / rect.h);
+	if (!clamp)
+		return;
 	if (*x < 0) *x = 0;
 	if (*y < 0) *y = 0;
 	if (*x >= video->width) *x = video->width - 1;
 	if (*y >= video->height) *y = video->height - 1;
+}
+#endif
+
+#if TARGET_OS_IPHONE
+// On iOS the pointer goes through ADB as it does for the classic guest, so
+// the touch filtering, hover offsets and overlay buttons/keys all apply; the
+// result is read back each event pump (OsxGuestHostDrainAdb).
+static OsxHostVideo *osx_adb_video;
+
+// A point in SDL window space (UIWindow points on iOS) to guest pixels
+static void OsxGuestHostWindowToGuest(OsxHostVideo *video, double wx, double wy, int clamp, int *gx, int *gy)
+{
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+	int width, height;
+	SDL_GetWindowSize(sdl_window, &width, &height);
+	*gx = (int)wx;
+	*gy = (int)wy;
+	if (width > 0 && height > 0) {
+		*gx = (int)(wx * video->width / width);
+		*gy = (int)(wy * video->height / height);
+	}
+	if (clamp) {
+		if (*gx < 0) *gx = 0;
+		if (*gy < 0) *gy = 0;
+		if (*gx >= video->width) *gx = video->width - 1;
+		if (*gy >= video->height) *gy = video->height - 1;
+	}
+#else
+	Sint32 x = (Sint32)wx, y = (Sint32)wy;
+#if OSXHOSTCPUFRAME
+	OsxGuestHostMapPoint(video, &x, &y, clamp);
+#elif OSXHOSTSTAGING2
+	OsxGuestHostMapWindowPoint(video, &x, &y, clamp);
+#endif
+	*gx = (int)x;
+	*gy = (int)y;
+#endif
+}
+
+// GestureInputView's steering finger while hover mode owns the cursor; outside
+// it SDL's own motion drives the cursor, as in video_sdl2.cpp. Unclamped: the
+// hover offset is added after this and ADBMouseMoved pins the final position.
+static void OsxGuestHostWindowPoint(double winX, double winY)
+{
+	int x, y;
+	if (!osx_adb_video || !ADBIsHoverModeActive())
+		return;
+	OsxGuestHostWindowToGuest(osx_adb_video, winX, winY, 0, &x, &y);
+	ADBMouseMoved(x, y);
+}
+
+static void OsxGuestHostSendPointer(OsxHostVideo *video, int x, int y)
+{
+	if (x == video->adbx && y == video->adby)
+		return;
+	video->adbx = x;
+	video->adby = y;
+	video->input(video->context, OSXHOSTMOUSE, x, y);
+}
+
+static void OsxGuestHostDrainAdb(OsxHostVideo *video)
+{
+	int kind, code, x, y;
+	bool down;
+	while (ADBHostReadEdge(&kind, &code, &down, &x, &y)) {
+		if (kind == ADB_HOST_KEY) {
+			video->input(video->context, OSXHOSTKEY, code, down ? 1 : 0);
+			continue;
+		}
+		// A captured pointer moves by SDL's relative motion alone
+		if (!video->captured)
+			OsxGuestHostSendPointer(video, x, y);
+		video->input(video->context, OSXHOSTBUTTON, code, down ? 1 : 0);
+	}
+	if (ADBHostReadPointer(&x, &y)) {
+		if (x || y)
+			video->input(video->context, OSXHOSTMOTION, x, y);
+	} else if (!video->captured)
+		OsxGuestHostSendPointer(video, x, y);
 }
 #endif
 
@@ -395,6 +484,13 @@ OsxHostVideo *OsxGuestHostOpen(int width, int height, OsxHostInput input, void *
 	objc_resize_catalyst_window_for_guest(width, height);
 #endif
 #if TARGET_OS_IPHONE
+	// The classic path injects the overlay in ClassicSessionStart, which the
+	// OS X guest never runs. SDL's view controller exists now that the window
+	// is open; a session restart finds the overlay already embedded.
+	ADBHostAttach();
+	osx_adb_video = video;
+	ADBHostWindowPointHandler = OsxGuestHostWindowPoint;
+	objc_initOverlayViewController();
 	// Touch/ADB mapping and overlay offsets follow the guest size. The depth
 	// argument only flags 8/16-bit classic modes, which the OS X guest lacks.
 	objc_reportVideoSize((unsigned short)width, (unsigned short)height, 0);
@@ -459,6 +555,12 @@ void OsxGuestHostResize(OsxHostVideo *video, int width, int height)
 
 void OsxGuestHostClose(OsxHostVideo *video)
 {
+#if TARGET_OS_IPHONE
+	if (osx_adb_video == video) {
+		osx_adb_video = NULL;
+		ADBHostDetach();
+	}
+#endif
 #ifdef ENABLE_EMULATOR_MONITOR
 	delete video->monitor;
 #endif
@@ -795,7 +897,7 @@ void OsxGuestHostEvents(OsxHostVideo *video, const uint8 *vram)
 	void *context = video->context;
 	SDL_Event event;
 	int code;
-#if SDL_VERSION_ATLEAST(3, 0, 0)
+#if SDL_VERSION_ATLEAST(3, 0, 0) && !TARGET_OS_IPHONE
 	int width;
 	int height;
 #endif
@@ -837,22 +939,52 @@ void OsxGuestHostEvents(OsxHostVideo *video, const uint8 *vram)
 				input(context, OSXHOSTMOTION, (int)event.motion.xrel, (int)event.motion.yrel);
 				break;
 			}
+#if TARGET_OS_IPHONE
+			// Hover mode: SDL synthesizes a cursor from every finger, while
+			// the steering finger arrives through OsxGuestHostWindowPoint
+			if (!ADBIsHoverModeActive()) {
+				int x, y;
+				OsxGuestHostWindowToGuest(video, event.motion.x, event.motion.y, 1, &x, &y);
+				ADBMouseMoved(x, y);
+			}
+			break;
+#else
 #if SDL_VERSION_ATLEAST(3, 0, 0)
 			SDL_GetWindowSize(sdl_window, &width, &height);
 			event.motion.x = event.motion.x * video->width / width;
 			event.motion.y = event.motion.y * video->height / height;
 #elif OSXHOSTCPUFRAME
-			OsxGuestHostMapPoint(video, &event.motion.x, &event.motion.y);
+			OsxGuestHostMapPoint(video, &event.motion.x, &event.motion.y, 1);
 #elif OSXHOSTSTAGING2
-			OsxGuestHostMapWindowPoint(video, &event.motion.x, &event.motion.y);
+			OsxGuestHostMapWindowPoint(video, &event.motion.x, &event.motion.y, 1);
 #endif
 			input(context, OSXHOSTMOUSE, (int)event.motion.x, (int)event.motion.y);
 			break;
+#endif
 		case OSXEVENTBUTTONDOWN:
+#if TARGET_OS_IPHONE
+			code = OsxGuestHostButton(event.button.button);
+			// The left button takes ADB's touch path (tolerance, hover, tap to
+			// click); the guest has native right/middle buttons, so those skip
+			// the classic ctrl-click emulation in ADBMouseUp
+			if (code == 0)
+				ADBMouseDown(0);
+			else if (code > 0)
+				ADBWriteMouseDown(code);
+#else
 			input(context, OSXHOSTBUTTON, OsxGuestHostButton(event.button.button), 1);
+#endif
 			break;
 		case OSXEVENTBUTTONUP:
+#if TARGET_OS_IPHONE
+			code = OsxGuestHostButton(event.button.button);
+			if (code == 0)
+				ADBMouseUp(0);
+			else if (code > 0)
+				ADBWriteMouseUp(code);
+#else
 			input(context, OSXHOSTBUTTON, OsxGuestHostButton(event.button.button), 0);
+#endif
 			break;
 		#if SDL_VERSION_ATLEAST(2, 0, 0)
 		case OSXEVENTWHEEL:
@@ -881,6 +1013,10 @@ void OsxGuestHostEvents(OsxHostVideo *video, const uint8 *vram)
 			break;
 		}
 	}
+#if TARGET_OS_IPHONE
+	// Overlay gestures and buttons run inside SDL's event pump above
+	OsxGuestHostDrainAdb(video);
+#endif
 }
 
 void *EtherSlirpOpen(void);
