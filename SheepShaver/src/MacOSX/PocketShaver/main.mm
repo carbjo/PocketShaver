@@ -83,31 +83,82 @@ static void install_window_scene_adoption(void)
 @end
 
 @implementation PocketShaverSceneDelegate
+#if USE_SDL3
+{
+	// SDL 3 starts SDL_main from its own scene delegate, SDLUIKitSceneDelegate,
+	// which only new scene sessions get (SDL's app delegate names it in
+	// application:configurationForConnectingSceneSession:). A session restored
+	// from an earlier launch, e.g. one saved by the SDL2 build, comes back with
+	// this Info.plist class instead, and SDL_main would never run: a black
+	// screen with no output. So this class wraps SDL's and forwards to it.
+	id<UIWindowSceneDelegate> _sdl;
+}
+
+- (instancetype)init
+{
+	if ((self = [super init])) {
+		Class cls = NSClassFromString(@"SDLUIKitSceneDelegate");
+		if (cls)
+			_sdl = [[cls alloc] init];
+		else
+			fprintf(stderr, "main: SDLUIKitSceneDelegate missing; SDL_main may not start\n");
+	}
+	return self;
+}
+
+- (BOOL)respondsToSelector:(SEL)selector
+{
+	return [super respondsToSelector:selector] || [_sdl respondsToSelector:selector];
+}
+
+- (id)forwardingTargetForSelector:(SEL)selector
+{
+	if ([_sdl respondsToSelector:selector])
+		return _sdl;
+	return [super forwardingTargetForSelector:selector];
+}
+#endif
 
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)connectionOptions
 {
-	if (![scene isKindOfClass:[UIWindowScene class]])
+	if ([scene isKindOfClass:[UIWindowScene class]]) {
+		g_window_scene = (UIWindowScene *)scene;
+		for (UIWindow *window in g_sceneless_windows.allObjects)
+			adopt_window(window);
+		[g_sceneless_windows removeAllObjects];
+	}
+#if USE_SDL3
+	if ([_sdl respondsToSelector:_cmd]) {
+		[_sdl scene:scene willConnectToSession:session options:connectionOptions];
 		return;
-	g_window_scene = (UIWindowScene *)scene;
-	for (UIWindow *window in g_sceneless_windows.allObjects)
-		adopt_window(window);
-	[g_sceneless_windows removeAllObjects];
+	}
+#endif
 	[self forwardURLContexts:connectionOptions.URLContexts];
 }
 
 - (void)sceneDidDisconnect:(UIScene *)scene
 {
-	if (scene != g_window_scene)
-		return;
-	g_window_scene = nil;
-	// Keep the windows so a reconnected scene picks them back up.
-	for (UIWindow *window in ((UIWindowScene *)scene).windows)
-		if (is_app_window(window))
-			[g_sceneless_windows addObject:window];
+	if (scene == g_window_scene) {
+		g_window_scene = nil;
+		// Keep the windows so a reconnected scene picks them back up.
+		for (UIWindow *window in ((UIWindowScene *)scene).windows)
+			if (is_app_window(window))
+				[g_sceneless_windows addObject:window];
+	}
+#if USE_SDL3
+	if ([_sdl respondsToSelector:_cmd])
+		[_sdl sceneDidDisconnect:scene];
+#endif
 }
 
 - (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)URLContexts
 {
+#if USE_SDL3
+	if ([_sdl respondsToSelector:_cmd]) {
+		[_sdl scene:scene openURLContexts:URLContexts];
+		return;
+	}
+#endif
 	[self forwardURLContexts:URLContexts];
 }
 
@@ -170,11 +221,42 @@ int SDL_main(int argc, char * argv[]) {
 #undef main
 #endif
 
+#if USE_SDL3
+// New scene sessions get PocketShaverSceneDelegate too (it forwards to SDL's),
+// so the scene adoption above sees every connected scene.
+static UISceneConfiguration *scene_configuration(id self, SEL _cmd, UIApplication *application,
+	UISceneSession *session, UISceneConnectionOptions *options)
+{
+	UISceneConfiguration *configuration = [[UISceneConfiguration alloc] initWithName:@"Default Configuration"
+		sessionRole:session.role];
+	configuration.delegateClass = [PocketShaverSceneDelegate class];
+	return configuration;
+}
+
+static void install_scene_configuration(void)
+{
+	// SDL 3.5's app delegate is SDLUIKitSceneDelegate (older SDL 3: SDLUIKitDelegate)
+	SEL selector = @selector(application:configurationForConnectingSceneSession:options:);
+	int installed = 0;
+	for (NSString *name in @[@"SDLUIKitSceneDelegate", @"SDLUIKitDelegate"]) {
+		Class cls = NSClassFromString(name);
+		Method method = cls ? class_getInstanceMethod(cls, selector) : NULL;
+		if (method) {
+			method_setImplementation(method, (IMP)scene_configuration);
+			installed = 1;
+		}
+	}
+	if (!installed)
+		fprintf(stderr, "main: no SDL scene configuration to redirect\n");
+}
+#endif
+
 int
 main(int argc, char *argv[])
 {
 	install_window_scene_adoption();
 #if USE_SDL3
+	install_scene_configuration();
 	return SDL_RunApp(argc, argv, SDL_main, NULL);
 #else
 	return SDL_UIKitRunApp(argc, argv, SDL_main);

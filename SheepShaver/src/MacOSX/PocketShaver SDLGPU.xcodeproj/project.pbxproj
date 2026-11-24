@@ -7,42 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		8FEBCE8F6706A767386AF130 /* MultipleChoiceButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EC546A9C84F1DFD8C7EF47A /* MultipleChoiceButton.swift */; };
-		B15B0960D50C69075EE1A5EE /* SelectionWheelButtonAssigmentBrowserViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00697565B1949AC6C64BB34D /* SelectionWheelButtonAssigmentBrowserViewController.swift */; };
-		9CB4C77215B5E748A9ECDF1C /* SelectionWheelButtonCreationCells.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17525480A53E4D1FD3E848D1 /* SelectionWheelButtonCreationCells.swift */; };
-		CF27D9149E0976C4D7A5B1F1 /* SelectionWheelButtonCreationModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 790B23708DEF2F83C98E2B21 /* SelectionWheelButtonCreationModel.swift */; };
-		A3B103CFA4B347C99D405467 /* SelectionWheelButtonCreationViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 958CC098F04D84E329619949 /* SelectionWheelButtonCreationViewController.swift */; };
-		57B6AC6420C1EABBC8A4AA55 /* GamepadSelectionWheelButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26EB03F39A0EBCBED831575F /* GamepadSelectionWheelButton.swift */; };
-		6D5B98AE38078EFD7BB18B31 /* nativejitarm64.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0E713B4EAEFD3489B101BBCF /* nativejitarm64.cpp */; };
-		281025210FF22F3ABC7834D5 /* ppc-nativejit.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 137422B10E5364E93142CAC4 /* ppc-nativejit.cpp */; };
-		1B127FA2A144B2D03BB1526A /* chd.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0D778BBF476D0DFCD815FD35 /* chd.cpp */; };
-		A057D229A909825B65D5E355 /* imageio.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A50A4CCAFC85D16708C5E252 /* imageio.cpp */; };
-		15AD7FC8886BB6C95812B2C3 /* pdfgen.c in Sources */ = {isa = PBXBuildFile; fileRef = AF5A79345ECEC6E4EA33409D /* pdfgen.c */; };
-		A590DE392ED48A6EF9CB71F3 /* pictpdf.c in Sources */ = {isa = PBXBuildFile; fileRef = FB9BDA8C7E2E10D1C9F3F04E /* pictpdf.c */; };
-		BC02190B1905EC4DA6D986E6 /* printing.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7F83A5B57E450A615099A956 /* printing.cpp */; };
-		AD5BE71AAF2FCC367C493AEC /* qcow.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C07DEADFAF8A2E4D875D3183 /* qcow.cpp */; };
 		030F566B3EB174127FA3E898 /* gfxaccelhost.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0DDEA81B8AB77650F46E2C35 /* gfxaccelhost.cpp */; };
-		DB5AF6FC571266A46ADA1424 /* osxhost_sdl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 81AB807E995E2191282E0EAF /* osxhost_sdl.cpp */; };
-		74B6E8B82F9DE297058A6BA8 /* osxata.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C081018D731651A2017719D2 /* osxata.cpp */; };
-		EDFB855D1E8A46559ED06137 /* osxboot.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F1BFE873CC068C96E83D9815 /* osxboot.cpp */; };
-		2A4D00CEA6CF06F271607C5F /* osxbus.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1D13B1FAC121F44D9CBDEA4F /* osxbus.cpp */; };
-		D1CA9BB8045987FFBF2F807D /* osxclip.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 11397947DA7FCD0F2BF59A5C /* osxclip.cpp */; };
-		8D94B93520B2BDF806745E93 /* osxcpu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 3F292D13124536EA224C8041 /* osxcpu.cpp */; };
-		2450E1134BFB21656F66DD20 /* osxcpu970.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 11E985384176EB3D294EBB07 /* osxcpu970.cpp */; };
-		E0EF84EE1703B2D744CD8FFE /* osxcuda.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A8103172C032D0EC52D1A91F /* osxcuda.cpp */; };
-		C7B49EED5CDD061CA41E0FD5 /* osxg5.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AA79588ADB0DFF4ADF97A9AF /* osxg5.cpp */; };
-		290A90386B0E1C560B8B32FF /* osxglbridge.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6E3A1413BE9C45EDC38C52D6 /* osxglbridge.cpp */; };
-		72E7075DF02E0854DA6ECB25 /* osxglengine.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84FBF6E4DF75F25514F8C8D5 /* osxglengine.cpp */; };
-		3F495473380AE124455A3566 /* osxjit.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D3B433110A87836E4E6467A0 /* osxjit.cpp */; };
-		37B9CE06F405A7CAB9D3C3F5 /* osxmain.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AE7574B9F1C27B94A2C7BF5A /* osxmain.cpp */; };
-		3377FB6BFC9822B7B354A05C /* osxpointer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D13B0F4E92A5F506891DA142 /* osxpointer.cpp */; };
-		E3515F6D82F88916DD6B612C /* osxsmp.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4F3AA23A8B58C28AF22EB7AD /* osxsmp.cpp */; };
-		66E048473FB140843E14686E /* osxtest.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8F998D9C866ACA84F9E2B1FB /* osxtest.cpp */; };
-		9C1F84EA59320F18A50CF108 /* pcibridge.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 369344E34CEC3899B3CC4739 /* pcibridge.cpp */; };
-		9817F8861C1C18AE572FB67E /* shears.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F52ED426DCAB4491684887E6 /* shears.cpp */; };
-		56F95AC36E4FDDA678B02C3E /* soundinput.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 52161B8A58A74C7406168590 /* soundinput.cpp */; };
-		EA6CBC6AEB226A33660BAD0F /* usbuim.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4F4847FCBD814B3318A83C2C /* usbuim.cpp */; };
-		5A27AAD24029BA9F34D0C8AC /* sbkernels.c in Sources */ = {isa = PBXBuildFile; fileRef = 2204D306B0EB1155FA8F7DE9 /* sbkernels.c */; };
 		08003F8C1E0624D100A3ADAB /* basic-dyngen-ops-x86_32.hpp in Headers */ = {isa = PBXBuildFile; fileRef = 08003F851E0624D100A3ADAB /* basic-dyngen-ops-x86_32.hpp */; };
 		08003F8E1E0624D100A3ADAB /* basic-dyngen-ops.hpp in Headers */ = {isa = PBXBuildFile; fileRef = 08003F871E0624D100A3ADAB /* basic-dyngen-ops.hpp */; };
 		08003F8F1E0624D100A3ADAB /* ppc-dyngen-ops-x86_32.hpp in Headers */ = {isa = PBXBuildFile; fileRef = 08003F881E0624D100A3ADAB /* ppc-dyngen-ops-x86_32.hpp */; };
@@ -111,15 +76,42 @@
 		087B91C01B780FFC00825F7F /* vm_alloc.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 087B91BC1B780FFC00825F7F /* vm_alloc.cpp */; };
 		08CD42DC14B7B85B009CA2A2 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 08CD42DB14B7B85B009CA2A2 /* Cocoa.framework */; };
 		08CD42E814B7B8AA009CA2A2 /* Carbon.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 08CD42E714B7B8AA009CA2A2 /* Carbon.framework */; };
+		15AD7FC8886BB6C95812B2C3 /* pdfgen.c in Sources */ = {isa = PBXBuildFile; fileRef = AF5A79345ECEC6E4EA33409D /* pdfgen.c */; };
+		1B127FA2A144B2D03BB1526A /* chd.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0D778BBF476D0DFCD815FD35 /* chd.cpp */; };
+		2450E1134BFB21656F66DD20 /* osxcpu970.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 11E985384176EB3D294EBB07 /* osxcpu970.cpp */; };
+		281025210FF22F3ABC7834D5 /* ppc-nativejit.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 137422B10E5364E93142CAC4 /* ppc-nativejit.cpp */; };
+		290A90386B0E1C560B8B32FF /* osxglbridge.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6E3A1413BE9C45EDC38C52D6 /* osxglbridge.cpp */; };
+		2A4D00CEA6CF06F271607C5F /* osxbus.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1D13B1FAC121F44D9CBDEA4F /* osxbus.cpp */; };
+		3377FB6BFC9822B7B354A05C /* osxpointer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D13B0F4E92A5F506891DA142 /* osxpointer.cpp */; };
+		37B9CE06F405A7CAB9D3C3F5 /* osxmain.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AE7574B9F1C27B94A2C7BF5A /* osxmain.cpp */; };
 		3D2C25B5221092BA00B635DE /* SheepVM.icns in Resources */ = {isa = PBXBuildFile; fileRef = 3D2C25B4221092BA00B635DE /* SheepVM.icns */; };
+		3F495473380AE124455A3566 /* osxjit.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D3B433110A87836E4E6467A0 /* osxjit.cpp */; };
+		56F95AC36E4FDDA678B02C3E /* soundinput.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 52161B8A58A74C7406168590 /* soundinput.cpp */; };
+		57B6AC6420C1EABBC8A4AA55 /* GamepadSelectionWheelButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26EB03F39A0EBCBED831575F /* GamepadSelectionWheelButton.swift */; };
+		5A27AAD24029BA9F34D0C8AC /* sbkernels.c in Sources */ = {isa = PBXBuildFile; fileRef = 2204D306B0EB1155FA8F7DE9 /* sbkernels.c */; };
 		5D2143D524B2DD90008BB372 /* bincue.h in Headers */ = {isa = PBXBuildFile; fileRef = 5D2143D424B2DD90008BB372 /* bincue.h */; };
 		5D35961124B8F5FB0081EC8A /* bincue.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5D35961024B8F5FA0081EC8A /* bincue.cpp */; };
 		5D55CB40225584D000FF8E81 /* cdrom.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5D55CB3F225584D000FF8E81 /* cdrom.cpp */; };
 		5DE93B46247C71F200B2C821 /* adb.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5D3967BF2328D315003925D6 /* adb.cpp */; };
 		5DF4CB7F22B5BD5D00512A86 /* audio.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5DF4CB7E22B5BD5D00512A86 /* audio.cpp */; };
+		66E048473FB140843E14686E /* osxtest.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8F998D9C866ACA84F9E2B1FB /* osxtest.cpp */; };
+		6D5B98AE38078EFD7BB18B31 /* nativejitarm64.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0E713B4EAEFD3489B101BBCF /* nativejitarm64.cpp */; };
+		72E7075DF02E0854DA6ECB25 /* osxglengine.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84FBF6E4DF75F25514F8C8D5 /* osxglengine.cpp */; };
+		74B6E8B82F9DE297058A6BA8 /* osxata.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C081018D731651A2017719D2 /* osxata.cpp */; };
+		8D94B93520B2BDF806745E93 /* osxcpu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 3F292D13124536EA224C8041 /* osxcpu.cpp */; };
+		8FEBCE8F6706A767386AF130 /* MultipleChoiceButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EC546A9C84F1DFD8C7EF47A /* MultipleChoiceButton.swift */; };
+		9817F8861C1C18AE572FB67E /* shears.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F52ED426DCAB4491684887E6 /* shears.cpp */; };
+		9C1F84EA59320F18A50CF108 /* pcibridge.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 369344E34CEC3899B3CC4739 /* pcibridge.cpp */; };
+		9CB4C77215B5E748A9ECDF1C /* SelectionWheelButtonCreationCells.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17525480A53E4D1FD3E848D1 /* SelectionWheelButtonCreationCells.swift */; };
+		A057D229A909825B65D5E355 /* imageio.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A50A4CCAFC85D16708C5E252 /* imageio.cpp */; };
+		A3B103CFA4B347C99D405467 /* SelectionWheelButtonCreationViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 958CC098F04D84E329619949 /* SelectionWheelButtonCreationViewController.swift */; };
 		A3B72E9F1C8D450E9F2A7B01 /* rave_engine.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7D4F1A3E82C60D9B1E5F3C02 /* rave_engine.cpp */; };
+		A590DE392ED48A6EF9CB71F3 /* pictpdf.c in Sources */ = {isa = PBXBuildFile; fileRef = FB9BDA8C7E2E10D1C9F3F04E /* pictpdf.c */; };
 		A7B1921418C35D4700791D8D /* DiskType.m in Sources */ = {isa = PBXBuildFile; fileRef = A7B1921318C35D4700791D8D /* DiskType.m */; };
+		AD5BE71AAF2FCC367C493AEC /* qcow.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C07DEADFAF8A2E4D875D3183 /* qcow.cpp */; };
+		B15B0960D50C69075EE1A5EE /* SelectionWheelButtonAssigmentBrowserViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00697565B1949AC6C64BB34D /* SelectionWheelButtonAssigmentBrowserViewController.swift */; };
 		B5C83D7A2E9F560C4A1B8D03 /* rave_engine.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7D4F1A3E82C60D9B1E5F3C02 /* rave_engine.cpp */; };
+		BC02190B1905EC4DA6D986E6 /* printing.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7F83A5B57E450A615099A956 /* printing.cpp */; };
 		C4A043F21D1EAD0AE1C1948A /* GamepadThumbnailCacheKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3BF14D18649E473C145B7A7 /* GamepadThumbnailCacheKey.swift */; };
 		C701C1AB2F29127800CC26E5 /* GamepadButtonSize.swift in Sources */ = {isa = PBXBuildFile; fileRef = C701C1AA2F29127200CC26E5 /* GamepadButtonSize.swift */; };
 		C707D03F2F24DBCD007BFE66 /* InformationConsumption.swift in Sources */ = {isa = PBXBuildFile; fileRef = C707D03E2F24DBC9007BFE66 /* InformationConsumption.swift */; };
@@ -218,6 +210,7 @@
 		C7B04B902F77B6F900A36842 /* MemoryDumpObjC.mm in Sources */ = {isa = PBXBuildFile; fileRef = C7B04B8F2F77B6EF00A36842 /* MemoryDumpObjC.mm */; };
 		C7B23CC32F58122100B784E7 /* TableViewDiffableDataSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B23CC22F58121C00B784E7 /* TableViewDiffableDataSource.swift */; };
 		C7B23CC62F5C772B00B784E7 /* PreferencesTwoFingerSteeringDetailsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B23CC52F5C771C00B784E7 /* PreferencesTwoFingerSteeringDetailsViewController.swift */; };
+		C7B49EED5CDD061CA41E0FD5 /* osxg5.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AA79588ADB0DFF4ADF97A9AF /* osxg5.cpp */; };
 		C7B4E21A2F33962400246FBE /* Fonts.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B4E2192F33962200246FBE /* Fonts.swift */; };
 		C7B4E21E2F33982800246FBE /* Fonts.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C7B4E21D2F33982800246FBE /* Fonts.xcassets */; };
 		C7BC1A622E25779B006F95CB /* HiddenInputFieldDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7BC1A612E257794006F95CB /* HiddenInputFieldDelegate.swift */; };
@@ -328,9 +321,13 @@
 		CEACF401302CCCD400F53B01 /* dsp_flatten_restore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CEACF3FF302CCCD400F53B01 /* dsp_flatten_restore.cpp */; };
 		CEACF403302CCCE200F53B01 /* dsp_alt_buffer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CEACF402302CCCE200F53B01 /* dsp_alt_buffer.cpp */; };
 		CEACF404302CCCE200F53B01 /* dsp_alt_buffer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CEACF402302CCCE200F53B01 /* dsp_alt_buffer.cpp */; };
+		CF27D9149E0976C4D7A5B1F1 /* SelectionWheelButtonCreationModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 790B23708DEF2F83C98E2B21 /* SelectionWheelButtonCreationModel.swift */; };
+		D1CA9BB8045987FFBF2F807D /* osxclip.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 11397947DA7FCD0F2BF59A5C /* osxclip.cpp */; };
 		D71765974E20350B2DEB6001 /* rave_thunks.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1E29650A76D40B3E857985D3 /* rave_thunks.cpp */; };
+		DB5AF6FC571266A46ADA1424 /* osxhost_sdl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 81AB807E995E2191282E0EAF /* osxhost_sdl.cpp */; };
 		DMC10A1B2C3D4E5F60101 /* display_mode_controller.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DMC10A1B2C3D4E5F60001 /* display_mode_controller.cpp */; };
 		DMC10A1B2C3D4E5F60201 /* display_mode_controller.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DMC10A1B2C3D4E5F60001 /* display_mode_controller.cpp */; };
+		E0EF84EE1703B2D744CD8FFE /* osxcuda.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A8103172C032D0EC52D1A91F /* osxcuda.cpp */; };
 		E204B90228BC3B640081FDCA /* ppc-dyngen-ops-x86_32.hpp in Headers */ = {isa = PBXBuildFile; fileRef = 08003F881E0624D100A3ADAB /* ppc-dyngen-ops-x86_32.hpp */; };
 		E204B90328BC3B640081FDCA /* basic-dyngen-ops.hpp in Headers */ = {isa = PBXBuildFile; fileRef = 08003F871E0624D100A3ADAB /* basic-dyngen-ops.hpp */; };
 		E204B90428BC3B640081FDCA /* basic-dyngen-ops-x86_64_macos.hpp in Headers */ = {isa = PBXBuildFile; fileRef = E4C9A03D1FD55CDC00CABBF9 /* basic-dyngen-ops-x86_64_macos.hpp */; };
@@ -441,6 +438,7 @@
 		E2A5819828CAC275005C7373 /* Readme iOS build.rtf in Resources */ = {isa = PBXBuildFile; fileRef = E2A5819728CAC275005C7373 /* Readme iOS build.rtf */; };
 		E2C78D3F28CEF0390043DE91 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E2C78D3E28CEF0380043DE91 /* UIKit.framework */; };
 		E2F38C2328C470CC00FB98B4 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = E2F38C2228C470CC00FB98B4 /* Localizable.strings */; };
+		E3515F6D82F88916DD6B612C /* osxsmp.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4F3AA23A8B58C28AF22EB7AD /* osxsmp.cpp */; };
 		E413A40320CF7E6D00FBE967 /* video_sdl2.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E413A40220CF7E6D00FBE967 /* video_sdl2.cpp */; };
 		E41936C420CFE64D003A7654 /* SDLMain.m in Sources */ = {isa = PBXBuildFile; fileRef = E41936C320CFE64D003A7654 /* SDLMain.m */; };
 		E4202603241250EE000508DF /* runtool.c in Sources */ = {isa = PBXBuildFile; fileRef = E4202602241250EE000508DF /* runtool.c */; };
@@ -474,6 +472,8 @@
 		E4C9A0401FD55CE700CABBF9 /* ppc-dyngen-ops-x86_64_macos.hpp in Headers */ = {isa = PBXBuildFile; fileRef = E4C9A03F1FD55CE700CABBF9 /* ppc-dyngen-ops-x86_64_macos.hpp */; };
 		E4CBF46120CFC451009F40CC /* video_sdl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E4CBF46020CFC451009F40CC /* video_sdl.cpp */; };
 		E70F85489609C42E8CA78DB9 /* rave_thunks.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1E29650A76D40B3E857985D3 /* rave_thunks.cpp */; };
+		EA6CBC6AEB226A33660BAD0F /* usbuim.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4F4847FCBD814B3318A83C2C /* usbuim.cpp */; };
+		EDFB855D1E8A46559ED06137 /* osxboot.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F1BFE873CC068C96E83D9815 /* osxboot.cpp */; };
 		GFXA10A1B2C3D4E5F60101 /* MemoryWarningObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = GFXA10A1B2C3D4E5F60001 /* MemoryWarningObserver.swift */; };
 		GFXH10A1B2C3D4E5F60101 /* gfxaccel_resources_heap.cpp in Sources */ = {isa = PBXBuildFile; fileRef = GFXH10A1B2C3D4E5F60001 /* gfxaccel_resources_heap.cpp */; };
 		GFXH10A1B2C3D4E5F60201 /* gfxaccel_resources_heap.cpp in Sources */ = {isa = PBXBuildFile; fileRef = GFXH10A1B2C3D4E5F60001 /* gfxaccel_resources_heap.cpp */; };
@@ -539,42 +539,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		1EC546A9C84F1DFD8C7EF47A /* MultipleChoiceButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MultipleChoiceButton.swift; path = "./PocketShaver/Swift/Models and Persistence/Gamepad/MultipleChoiceButton.swift"; sourceTree = SOURCE_ROOT; };
 		00697565B1949AC6C64BB34D /* SelectionWheelButtonAssigmentBrowserViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SelectionWheelButtonAssigmentBrowserViewController.swift; path = "./PocketShaver/Swift/Overlay/Gamepad Layer/Assign Button/Selection wheel button creation/SelectionWheelButtonAssigmentBrowserViewController.swift"; sourceTree = SOURCE_ROOT; };
-		17525480A53E4D1FD3E848D1 /* SelectionWheelButtonCreationCells.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SelectionWheelButtonCreationCells.swift; path = "./PocketShaver/Swift/Overlay/Gamepad Layer/Assign Button/Selection wheel button creation/SelectionWheelButtonCreationCells.swift"; sourceTree = SOURCE_ROOT; };
-		790B23708DEF2F83C98E2B21 /* SelectionWheelButtonCreationModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SelectionWheelButtonCreationModel.swift; path = "./PocketShaver/Swift/Overlay/Gamepad Layer/Assign Button/Selection wheel button creation/SelectionWheelButtonCreationModel.swift"; sourceTree = SOURCE_ROOT; };
-		958CC098F04D84E329619949 /* SelectionWheelButtonCreationViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SelectionWheelButtonCreationViewController.swift; path = "./PocketShaver/Swift/Overlay/Gamepad Layer/Assign Button/Selection wheel button creation/SelectionWheelButtonCreationViewController.swift"; sourceTree = SOURCE_ROOT; };
-		26EB03F39A0EBCBED831575F /* GamepadSelectionWheelButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GamepadSelectionWheelButton.swift; path = "./PocketShaver/Swift/Overlay/Gamepad Layer/GamepadSelectionWheelButton.swift"; sourceTree = SOURCE_ROOT; };
-		0E713B4EAEFD3489B101BBCF /* nativejitarm64.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = nativejitarm64.cpp; path = ../kpx_cpu/src/cpu/jit/arm64/nativejitarm64.cpp; sourceTree = SOURCE_ROOT; };
-		137422B10E5364E93142CAC4 /* ppc-nativejit.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = ppc-nativejit.cpp; path = ../kpx_cpu/src/cpu/ppc/ppc-nativejit.cpp; sourceTree = SOURCE_ROOT; };
-		0D778BBF476D0DFCD815FD35 /* chd.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = chd.cpp; path = ../../../BasiliskII/src/chd.cpp; sourceTree = SOURCE_ROOT; };
-		A50A4CCAFC85D16708C5E252 /* imageio.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = imageio.cpp; path = ../../../BasiliskII/src/imageio.cpp; sourceTree = SOURCE_ROOT; };
-		AF5A79345ECEC6E4EA33409D /* pdfgen.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = pdfgen.c; path = ../../../BasiliskII/src/pdfgen.c; sourceTree = SOURCE_ROOT; };
-		FB9BDA8C7E2E10D1C9F3F04E /* pictpdf.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = pictpdf.c; path = ../../../BasiliskII/src/pictpdf.c; sourceTree = SOURCE_ROOT; };
-		7F83A5B57E450A615099A956 /* printing.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = printing.cpp; path = ../../../BasiliskII/src/printing.cpp; sourceTree = SOURCE_ROOT; };
-		C07DEADFAF8A2E4D875D3183 /* qcow.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = qcow.cpp; path = ../../../BasiliskII/src/qcow.cpp; sourceTree = SOURCE_ROOT; };
-		0DDEA81B8AB77650F46E2C35 /* gfxaccelhost.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = gfxaccelhost.cpp; path = ../gfxaccel/gfxaccelhost.cpp; sourceTree = SOURCE_ROOT; };
-		81AB807E995E2191282E0EAF /* osxhost_sdl.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxhost_sdl.cpp; path = ../osxguest/SDL/osxhost_sdl.cpp; sourceTree = SOURCE_ROOT; };
-		C081018D731651A2017719D2 /* osxata.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxata.cpp; path = ../osxguest/osxata.cpp; sourceTree = SOURCE_ROOT; };
-		F1BFE873CC068C96E83D9815 /* osxboot.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxboot.cpp; path = ../osxguest/osxboot.cpp; sourceTree = SOURCE_ROOT; };
-		1D13B1FAC121F44D9CBDEA4F /* osxbus.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxbus.cpp; path = ../osxguest/osxbus.cpp; sourceTree = SOURCE_ROOT; };
-		11397947DA7FCD0F2BF59A5C /* osxclip.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxclip.cpp; path = ../osxguest/osxclip.cpp; sourceTree = SOURCE_ROOT; };
-		3F292D13124536EA224C8041 /* osxcpu.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxcpu.cpp; path = ../osxguest/osxcpu.cpp; sourceTree = SOURCE_ROOT; };
-		11E985384176EB3D294EBB07 /* osxcpu970.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxcpu970.cpp; path = ../osxguest/osxcpu970.cpp; sourceTree = SOURCE_ROOT; };
-		A8103172C032D0EC52D1A91F /* osxcuda.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxcuda.cpp; path = ../osxguest/osxcuda.cpp; sourceTree = SOURCE_ROOT; };
-		AA79588ADB0DFF4ADF97A9AF /* osxg5.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxg5.cpp; path = ../osxguest/osxg5.cpp; sourceTree = SOURCE_ROOT; };
-		6E3A1413BE9C45EDC38C52D6 /* osxglbridge.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxglbridge.cpp; path = ../osxguest/osxglbridge.cpp; sourceTree = SOURCE_ROOT; };
-		84FBF6E4DF75F25514F8C8D5 /* osxglengine.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxglengine.cpp; path = ../osxguest/osxglengine.cpp; sourceTree = SOURCE_ROOT; };
-		D3B433110A87836E4E6467A0 /* osxjit.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxjit.cpp; path = ../osxguest/osxjit.cpp; sourceTree = SOURCE_ROOT; };
-		AE7574B9F1C27B94A2C7BF5A /* osxmain.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxmain.cpp; path = ../osxguest/osxmain.cpp; sourceTree = SOURCE_ROOT; };
-		D13B0F4E92A5F506891DA142 /* osxpointer.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxpointer.cpp; path = ../osxguest/osxpointer.cpp; sourceTree = SOURCE_ROOT; };
-		4F3AA23A8B58C28AF22EB7AD /* osxsmp.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxsmp.cpp; path = ../osxguest/osxsmp.cpp; sourceTree = SOURCE_ROOT; };
-		8F998D9C866ACA84F9E2B1FB /* osxtest.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxtest.cpp; path = ../osxguest/osxtest.cpp; sourceTree = SOURCE_ROOT; };
-		369344E34CEC3899B3CC4739 /* pcibridge.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = pcibridge.cpp; path = ../pcibridge.cpp; sourceTree = SOURCE_ROOT; };
-		F52ED426DCAB4491684887E6 /* shears.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = shears.cpp; path = ../shears.cpp; sourceTree = SOURCE_ROOT; };
-		52161B8A58A74C7406168590 /* soundinput.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = soundinput.cpp; path = ../soundinput.cpp; sourceTree = SOURCE_ROOT; };
-		4F4847FCBD814B3318A83C2C /* usbuim.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = usbuim.cpp; path = ../usbuim.cpp; sourceTree = SOURCE_ROOT; };
-		2204D306B0EB1155FA8F7DE9 /* sbkernels.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = sbkernels.c; path = ../../../guest/sheepbench/sbkernels.c; sourceTree = SOURCE_ROOT; };
 		08003F851E0624D100A3ADAB /* basic-dyngen-ops-x86_32.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; name = "basic-dyngen-ops-x86_32.hpp"; path = "dyngen_precompiled/basic-dyngen-ops-x86_32.hpp"; sourceTree = "<group>"; };
 		08003F871E0624D100A3ADAB /* basic-dyngen-ops.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; name = "basic-dyngen-ops.hpp"; path = "dyngen_precompiled/basic-dyngen-ops.hpp"; sourceTree = "<group>"; };
 		08003F881E0624D100A3ADAB /* ppc-dyngen-ops-x86_32.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; name = "ppc-dyngen-ops-x86_32.hpp"; path = "dyngen_precompiled/ppc-dyngen-ops-x86_32.hpp"; sourceTree = "<group>"; };
@@ -755,9 +720,25 @@
 		087B91BD1B780FFC00825F7F /* vm_alloc.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = vm_alloc.h; path = ../CrossPlatform/vm_alloc.h; sourceTree = SOURCE_ROOT; };
 		08CD42DB14B7B85B009CA2A2 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = /System/Library/Frameworks/Cocoa.framework; sourceTree = "<absolute>"; };
 		08CD42E714B7B8AA009CA2A2 /* Carbon.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Carbon.framework; path = /System/Library/Frameworks/Carbon.framework; sourceTree = "<absolute>"; };
+		0D778BBF476D0DFCD815FD35 /* chd.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = chd.cpp; path = ../../../BasiliskII/src/chd.cpp; sourceTree = SOURCE_ROOT; };
+		0DDEA81B8AB77650F46E2C35 /* gfxaccelhost.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = gfxaccelhost.cpp; path = ../gfxaccel/gfxaccelhost.cpp; sourceTree = SOURCE_ROOT; };
+		0E713B4EAEFD3489B101BBCF /* nativejitarm64.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = nativejitarm64.cpp; path = ../kpx_cpu/src/cpu/jit/arm64/nativejitarm64.cpp; sourceTree = SOURCE_ROOT; };
+		11397947DA7FCD0F2BF59A5C /* osxclip.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxclip.cpp; path = ../osxguest/osxclip.cpp; sourceTree = SOURCE_ROOT; };
+		11E985384176EB3D294EBB07 /* osxcpu970.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxcpu970.cpp; path = ../osxguest/osxcpu970.cpp; sourceTree = SOURCE_ROOT; };
+		137422B10E5364E93142CAC4 /* ppc-nativejit.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = "ppc-nativejit.cpp"; path = "../kpx_cpu/src/cpu/ppc/ppc-nativejit.cpp"; sourceTree = SOURCE_ROOT; };
+		17525480A53E4D1FD3E848D1 /* SelectionWheelButtonCreationCells.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SelectionWheelButtonCreationCells.swift; path = "./PocketShaver/Swift/Overlay/Gamepad Layer/Assign Button/Selection wheel button creation/SelectionWheelButtonCreationCells.swift"; sourceTree = SOURCE_ROOT; };
+		1D13B1FAC121F44D9CBDEA4F /* osxbus.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxbus.cpp; path = ../osxguest/osxbus.cpp; sourceTree = SOURCE_ROOT; };
 		1E29650A76D40B3E857985D3 /* rave_thunks.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = rave_thunks.cpp; path = ../gfxaccel/rave_thunks.cpp; sourceTree = SOURCE_ROOT; };
+		1EC546A9C84F1DFD8C7EF47A /* MultipleChoiceButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MultipleChoiceButton.swift; path = "./PocketShaver/Swift/Models and Persistence/Gamepad/MultipleChoiceButton.swift"; sourceTree = SOURCE_ROOT; };
+		2204D306B0EB1155FA8F7DE9 /* sbkernels.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = sbkernels.c; path = ../../../guest/sheepbench/sbkernels.c; sourceTree = SOURCE_ROOT; };
+		26EB03F39A0EBCBED831575F /* GamepadSelectionWheelButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GamepadSelectionWheelButton.swift; path = "./PocketShaver/Swift/Overlay/Gamepad Layer/GamepadSelectionWheelButton.swift"; sourceTree = SOURCE_ROOT; };
+		369344E34CEC3899B3CC4739 /* pcibridge.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = pcibridge.cpp; path = ../pcibridge.cpp; sourceTree = SOURCE_ROOT; };
 		3D2C25B4221092BA00B635DE /* SheepVM.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = SheepVM.icns; sourceTree = "<group>"; };
+		3F292D13124536EA224C8041 /* osxcpu.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxcpu.cpp; path = ../osxguest/osxcpu.cpp; sourceTree = SOURCE_ROOT; };
 		42EDD1F85FDA3C858253DA00 /* rave_engine.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = rave_engine.h; sourceTree = "<group>"; };
+		4F3AA23A8B58C28AF22EB7AD /* osxsmp.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxsmp.cpp; path = ../osxguest/osxsmp.cpp; sourceTree = SOURCE_ROOT; };
+		4F4847FCBD814B3318A83C2C /* usbuim.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = usbuim.cpp; path = ../usbuim.cpp; sourceTree = SOURCE_ROOT; };
+		52161B8A58A74C7406168590 /* soundinput.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = soundinput.cpp; path = ../soundinput.cpp; sourceTree = SOURCE_ROOT; };
 		5D2143D424B2DD90008BB372 /* bincue.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = bincue.h; sourceTree = "<group>"; };
 		5D35961024B8F5FA0081EC8A /* bincue.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = bincue.cpp; path = ../../../BasiliskII/src/bincue.cpp; sourceTree = "<group>"; };
 		5D3967BF2328D315003925D6 /* adb.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = adb.cpp; path = ../../../BasiliskII/src/adb.cpp; sourceTree = "<group>"; };
@@ -771,11 +752,25 @@
 		5DDE950D2255C8B3004D0E79 /* audio_defs_macosx.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = audio_defs_macosx.h; path = ../../../BasiliskII/src/MacOSX/audio_defs_macosx.h; sourceTree = "<group>"; };
 		5DDE950E2255C8B3004D0E79 /* audio_macosx.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = audio_macosx.cpp; path = ../../../BasiliskII/src/MacOSX/audio_macosx.cpp; sourceTree = "<group>"; };
 		5DF4CB7E22B5BD5D00512A86 /* audio.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = audio.cpp; path = ../../../BasiliskII/src/audio.cpp; sourceTree = "<group>"; };
+		6E3A1413BE9C45EDC38C52D6 /* osxglbridge.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxglbridge.cpp; path = ../osxguest/osxglbridge.cpp; sourceTree = SOURCE_ROOT; };
+		790B23708DEF2F83C98E2B21 /* SelectionWheelButtonCreationModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SelectionWheelButtonCreationModel.swift; path = "./PocketShaver/Swift/Overlay/Gamepad Layer/Assign Button/Selection wheel button creation/SelectionWheelButtonCreationModel.swift"; sourceTree = SOURCE_ROOT; };
 		7D4F1A3E82C60D9B1E5F3C02 /* rave_engine.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = rave_engine.cpp; path = ../gfxaccel/rave_engine.cpp; sourceTree = SOURCE_ROOT; };
+		7F83A5B57E450A615099A956 /* printing.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = printing.cpp; path = ../../../BasiliskII/src/printing.cpp; sourceTree = SOURCE_ROOT; };
+		81AB807E995E2191282E0EAF /* osxhost_sdl.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxhost_sdl.cpp; path = ../osxguest/SDL/osxhost_sdl.cpp; sourceTree = SOURCE_ROOT; };
+		84FBF6E4DF75F25514F8C8D5 /* osxglengine.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxglengine.cpp; path = ../osxguest/osxglengine.cpp; sourceTree = SOURCE_ROOT; };
+		8F998D9C866ACA84F9E2B1FB /* osxtest.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxtest.cpp; path = ../osxguest/osxtest.cpp; sourceTree = SOURCE_ROOT; };
+		958CC098F04D84E329619949 /* SelectionWheelButtonCreationViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SelectionWheelButtonCreationViewController.swift; path = "./PocketShaver/Swift/Overlay/Gamepad Layer/Assign Button/Selection wheel button creation/SelectionWheelButtonCreationViewController.swift"; sourceTree = SOURCE_ROOT; };
 		A1B2C3D4E5F6A7B80002 /* rave_metal_renderer.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = rave_metal_renderer.h; sourceTree = "<group>"; };
+		A50A4CCAFC85D16708C5E252 /* imageio.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = imageio.cpp; path = ../../../BasiliskII/src/imageio.cpp; sourceTree = SOURCE_ROOT; };
 		A7B1921218C35D4700791D8D /* DiskType.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = DiskType.h; sourceTree = "<group>"; };
 		A7B1921318C35D4700791D8D /* DiskType.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = DiskType.m; sourceTree = "<group>"; };
+		A8103172C032D0EC52D1A91F /* osxcuda.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxcuda.cpp; path = ../osxguest/osxcuda.cpp; sourceTree = SOURCE_ROOT; };
+		AA79588ADB0DFF4ADF97A9AF /* osxg5.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxg5.cpp; path = ../osxguest/osxg5.cpp; sourceTree = SOURCE_ROOT; };
+		AE7574B9F1C27B94A2C7BF5A /* osxmain.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxmain.cpp; path = ../osxguest/osxmain.cpp; sourceTree = SOURCE_ROOT; };
+		AF5A79345ECEC6E4EA33409D /* pdfgen.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = pdfgen.c; path = ../../../BasiliskII/src/pdfgen.c; sourceTree = SOURCE_ROOT; };
 		B3BF14D18649E473C145B7A7 /* GamepadThumbnailCacheKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamepadThumbnailCacheKey.swift; sourceTree = "<group>"; };
+		C07DEADFAF8A2E4D875D3183 /* qcow.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = qcow.cpp; path = ../../../BasiliskII/src/qcow.cpp; sourceTree = SOURCE_ROOT; };
+		C081018D731651A2017719D2 /* osxata.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxata.cpp; path = ../osxguest/osxata.cpp; sourceTree = SOURCE_ROOT; };
 		C701C1AA2F29127200CC26E5 /* GamepadButtonSize.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamepadButtonSize.swift; sourceTree = "<group>"; };
 		C707D03E2F24DBC9007BFE66 /* InformationConsumption.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InformationConsumption.swift; sourceTree = "<group>"; };
 		C707D0412F26176A007BFE66 /* AttributedString.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttributedString.swift; sourceTree = "<group>"; };
@@ -1011,6 +1006,8 @@
 		CEACF402302CCCE200F53B01 /* dsp_alt_buffer.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = dsp_alt_buffer.cpp; path = ../gfxaccel/dsp_alt_buffer.cpp; sourceTree = SOURCE_ROOT; };
 		CEACF406302CCD5600F53B01 /* joymanager.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = joymanager.h; path = ../../../BasiliskII/src/include/joymanager.h; sourceTree = SOURCE_ROOT; };
 		COMP10A1B2C3D4E5F60003 /* metal_compositor.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = metal_compositor.h; sourceTree = "<group>"; };
+		D13B0F4E92A5F506891DA142 /* osxpointer.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxpointer.cpp; path = ../osxguest/osxpointer.cpp; sourceTree = SOURCE_ROOT; };
+		D3B433110A87836E4E6467A0 /* osxjit.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxjit.cpp; path = ../osxguest/osxjit.cpp; sourceTree = SOURCE_ROOT; };
 		DMC10A1B2C3D4E5F60001 /* display_mode_controller.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = display_mode_controller.cpp; path = ../gfxaccel/display_mode_controller.cpp; sourceTree = SOURCE_ROOT; };
 		DMC10A1B2C3D4E5F60002 /* display_mode_controller.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = display_mode_controller.h; sourceTree = "<group>"; };
 		E204B91C28BC3B640081FDCA /* libkpx_cpu_ios.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libkpx_cpu_ios.a; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -1093,6 +1090,9 @@
 		E4C9A03D1FD55CDC00CABBF9 /* basic-dyngen-ops-x86_64_macos.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; name = "basic-dyngen-ops-x86_64_macos.hpp"; path = "dyngen_precompiled/basic-dyngen-ops-x86_64_macos.hpp"; sourceTree = "<group>"; };
 		E4C9A03F1FD55CE700CABBF9 /* ppc-dyngen-ops-x86_64_macos.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; name = "ppc-dyngen-ops-x86_64_macos.hpp"; path = "dyngen_precompiled/ppc-dyngen-ops-x86_64_macos.hpp"; sourceTree = "<group>"; };
 		E4CBF46020CFC451009F40CC /* video_sdl.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = video_sdl.cpp; path = ../../../BasiliskII/src/SDL/video_sdl.cpp; sourceTree = "<group>"; };
+		F1BFE873CC068C96E83D9815 /* osxboot.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxboot.cpp; path = ../osxguest/osxboot.cpp; sourceTree = SOURCE_ROOT; };
+		F52ED426DCAB4491684887E6 /* shears.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = shears.cpp; path = ../shears.cpp; sourceTree = SOURCE_ROOT; };
+		FB9BDA8C7E2E10D1C9F3F04E /* pictpdf.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = pictpdf.c; path = ../../../BasiliskII/src/pictpdf.c; sourceTree = SOURCE_ROOT; };
 		GFXA10A1B2C3D4E5F60001 /* MemoryWarningObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryWarningObserver.swift; sourceTree = "<group>"; };
 		GFXH10A1B2C3D4E5F60001 /* gfxaccel_resources_heap.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = gfxaccel_resources_heap.cpp; path = ../gfxaccel/gfxaccel_resources_heap.cpp; sourceTree = SOURCE_ROOT; };
 		GFXH10A1B2C3D4E5F60003 /* gfxaccel_resources_heap.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = gfxaccel_resources_heap.h; sourceTree = "<group>"; };
@@ -3458,7 +3458,7 @@
 					./PocketShaver/Swift/Overlay/ADB,
 					./PocketShaver/Swift/Preferences,
 					./PocketShaver/Swift/Services/Bonjour,
-					./impluse-hfs,
+					"./impluse-hfs",
 					./Bonjour,
 					.,
 				);
@@ -3527,7 +3527,7 @@
 					./PocketShaver/Swift/Overlay/ADB,
 					./PocketShaver/Swift/Preferences,
 					./PocketShaver/Swift/Services/Bonjour,
-					./impluse-hfs,
+					"./impluse-hfs",
 					./Bonjour,
 					.,
 				);
@@ -3583,7 +3583,7 @@
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 3;
 				DEAD_CODE_STRIPPING = NO;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = 7K4RY698N6;
 				ENABLE_TESTABILITY = YES;
 				EXCLUDED_RECURSIVE_SEARCH_PATH_SUBDIRECTORIES = "*.nib *.lproj *.gch *.xcode* *.xcassets (*) .DS_Store CVS .svn .git .hg *.pbproj *.pbxproj *.framework";
 				FRAMEWORK_SEARCH_PATHS = (
@@ -3647,7 +3647,7 @@
 					./PocketShaver/Swift/Overlay/ADB,
 					./PocketShaver/Swift/Preferences,
 					./PocketShaver/Swift/Services/Bonjour,
-					./impluse-hfs,
+					"./impluse-hfs",
 					./Bonjour,
 				);
 				INFOPLIST_FILE = PocketShaver/Info.plist;
@@ -3669,6 +3669,7 @@
 				OTHER_LDFLAGS = "-lresolv";
 				PRECOMPS_INCLUDE_HEADERS_FROM_BUILT_PRODUCTS_DIR = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = com.carbjo.pocketshaver;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphone*]" = com.carbjo.pocketshaverx;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = iphoneos;
@@ -3726,7 +3727,7 @@
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 3;
 				DEAD_CODE_STRIPPING = NO;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = 7K4RY698N6;
 				ENABLE_TESTABILITY = NO;
 				EXCLUDED_RECURSIVE_SEARCH_PATH_SUBDIRECTORIES = "*.nib *.lproj *.gch *.xcode* *.xcassets (*) .DS_Store CVS .svn .git .hg *.pbproj *.pbxproj *.framework";
 				FRAMEWORK_SEARCH_PATHS = (
@@ -3788,7 +3789,7 @@
 					./PocketShaver/Swift/Overlay/ADB,
 					./PocketShaver/Swift/Preferences,
 					./PocketShaver/Swift/Services/Bonjour,
-					./impluse-hfs,
+					"./impluse-hfs",
 					./Bonjour,
 				);
 				INFOPLIST_EXPAND_BUILD_SETTINGS = YES;
@@ -3811,6 +3812,7 @@
 				OTHER_LDFLAGS = "-lresolv";
 				PRECOMPS_INCLUDE_HEADERS_FROM_BUILT_PRODUCTS_DIR = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = com.carbjo.pocketshaver;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphone*]" = com.carbjo.pocketshaverx;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = iphoneos;

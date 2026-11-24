@@ -345,8 +345,59 @@ static void PocketShaverPresentCPUFrameWithInfo(const void *pixels, int w, int h
 		else
 			[s_cpu_frame_view.superview bringSubviewToFront:s_cpu_frame_view];
 	}
+	s_cpu_frame_view.hidden = NO;
 	s_cpu_frame_view.layer.contents = (__bridge id)img;
 	CGImageRelease(img);
+}
+
+static void HideCPUFrameOnMain(void *)
+{
+	if (s_cpu_frame_view && !s_cpu_frame_view.hidden) {
+		s_cpu_frame_view.hidden = YES;
+		fprintf(stderr, "[video] CPU fallback view hidden; GPU compositor presents\n");
+	}
+}
+
+// The GPU compositor took over presenting (OS X guest GL bridge); the CPU
+// frame view would cover its output. The next CPU frame shows it again.
+void PocketShaverHideCPUFrame(void)
+{
+	PocketShaverRunOnMainSync(HideCPUFrameOnMain, NULL);
+}
+
+static void RemoveSDLPinchGestures(UIView *view, int *removed)
+{
+	if ([NSStringFromClass([view class]) hasPrefix:@"SDL"]) {
+		for (UIGestureRecognizer *recognizer in [view.gestureRecognizers copy]) {
+			if ([recognizer isKindOfClass:[UIPinchGestureRecognizer class]]) {
+				[view removeGestureRecognizer:recognizer];
+				(*removed)++;
+			}
+		}
+	}
+	for (UIView *subview in view.subviews)
+		RemoveSDLPinchGestures(subview, removed);
+}
+
+static void RemoveSDLPinchGesturesOnMain(void *)
+{
+	UIWindow *window = (__bridge UIWindow *)PocketShaverGetSDLUIWindow();
+	int removed = 0;
+	if (window)
+		RemoveSDLPinchGestures(window, &removed);
+	if (removed)
+		fprintf(stderr, "[video] removed %d SDL pinch recognizer(s)\n", removed);
+}
+
+// SDL 3.4+ puts a UIPinchGestureRecognizer on each of its views for
+// SDL_EVENT_PINCH_*. The overlay is a subview of SDL's view, so that recognizer
+// also claims two-finger steering touches (cancelling them in the overlay),
+// and when SDL swaps in its Metal view for the GPU mid-gesture, the cancelled
+// recognizer's handler throws (locationOfTouch:inView: with no touches). The
+// OS X host never reads pinch events.
+void PocketShaverRemoveSDLPinchGestures(void)
+{
+	PocketShaverRunOnMainSync(RemoveSDLPinchGesturesOnMain, NULL);
 }
 
 void PocketShaverPresentCPUFrame(const void *pixels, int w, int h, int pitch)

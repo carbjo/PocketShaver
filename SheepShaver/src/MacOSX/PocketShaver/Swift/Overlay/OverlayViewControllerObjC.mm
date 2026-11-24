@@ -14,10 +14,12 @@
 #import "MiscellaneousSettingsObjC.h"
 #import "MouseHapticFeedbackObjC.h"
 #import "ADBObjC.h"
+#include "utils_ios.h"
 
 void objc_initOverlayViewController(void) {
 	@autoreleasepool {
-		[OverlayViewController injectOverlayViewController];
+		UIWindow *window = (__bridge UIWindow *)PocketShaverGetSDLUIWindow();
+		[OverlayViewController injectOverlayViewControllerIn:window];
 	}
 }
 

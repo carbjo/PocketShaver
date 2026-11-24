@@ -3629,8 +3629,16 @@ bool video_get_framebuffer_drawable_rect(int *out_x, int *out_y,
 		const VIDEO_MODE &mode = drv->mode;
 		guest_w = VIDEO_MODE_X;
 		guest_h = VIDEO_MODE_Y;
+	} else {
+		/* No classic video driver (the Mac OS X guest's GL bridge): the
+		 * compositor's frame is the guest screen. */
+		int depth = 0;
+		if (!MetalCompositorCurrentMode(&guest_w, &guest_h, &depth)) {
+			guest_w = 0;
+			guest_h = 0;
+		}
 	}
-	if ((guest_w <= 0 || guest_h <= 0) &&
+	if ((guest_w <= 0 || guest_h <= 0) && drv != NULL &&
 		cur_mode >= 0 && cur_mode < 64 &&
 		VModes[cur_mode].viType != DIS_INVALID) {
 		guest_w = VModes[cur_mode].viXsize;

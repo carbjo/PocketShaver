@@ -863,14 +863,31 @@ extension OverlayViewController {
 	// superclass method, hence a plain @objc func without 'override'.
 	@objc public func terminate(_ sender: Any?) {}
 
+	/// `sdlWindow` is SDL's UIWindow. SDL 3's app delegate has no `window`
+	/// property, so the app delegate lookup only finds it with SDL 2.
 	@objc
-	public static func injectOverlayViewController() {
-		guard let window = UIApplication.shared.delegate?.window,
-		let sdlVC = window?.rootViewController else {
+	public static func injectOverlayViewController(in sdlWindow: UIWindow?) {
+		guard let window = sdlWindow ?? UIApplication.shared.delegate?.window ?? nil,
+		let sdlVC = window.rootViewController else {
 			return
 		}
 
-		guard !sdlVC.children.contains(where: { $0 is OverlayViewController }) else {
+		if let overlay = sdlVC.children.first(where: { $0 is OverlayViewController }) {
+			// SDL replaces its view controller's view when the window is
+			// claimed for Metal/GPU rendering; the overlay stays a child but
+			// its view is left on the old one
+			if overlay.view.superview !== sdlVC.view {
+				overlay.view.removeFromSuperview()
+				overlay.view.translatesAutoresizingMaskIntoConstraints = false
+				sdlVC.view.addSubview(overlay.view)
+				NSLayoutConstraint.activate([
+					overlay.view.leadingAnchor.constraint(equalTo: sdlVC.view.leadingAnchor),
+					overlay.view.topAnchor.constraint(equalTo: sdlVC.view.topAnchor),
+					overlay.view.trailingAnchor.constraint(equalTo: sdlVC.view.trailingAnchor),
+					overlay.view.bottomAnchor.constraint(equalTo: sdlVC.view.bottomAnchor)
+				])
+			}
+			sdlVC.view.bringSubviewToFront(overlay.view)
 			return
 		}
 

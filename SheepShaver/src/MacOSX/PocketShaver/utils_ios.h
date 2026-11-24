@@ -63,6 +63,8 @@ extern "C" {
 void PocketShaverRunOnMainSync(void (*fn)(void *), void *arg);
 void PocketShaverPresentCPUSurface(void *sdl_surface);
 void PocketShaverPresentCPUFrame(const void *pixels, int w, int h, int pitch);
+void PocketShaverHideCPUFrame(void);
+void PocketShaverRemoveSDLPinchGestures(void);
 void VideoPresentFallback(void);
 /* Native UIWindow backing the SDL window (UIWindow *), or NULL. */
 void *PocketShaverGetSDLUIWindow(void);

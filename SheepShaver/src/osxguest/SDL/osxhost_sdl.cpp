@@ -32,6 +32,9 @@
 #include <TargetConditionals.h>
 #endif
 #if TARGET_OS_IPHONE
+// utils_ios.mm: drops SDL 3's pinch recognizers, which take two-finger touches
+// from the overlay and throw when SDL replaces its view during a pinch
+extern "C" void PocketShaverRemoveSDLPinchGestures(void);
 #include <vector>
 #include "MonitorResolutionsObjC.h"
 #include "OverlayViewControllerObjC.h"
@@ -43,12 +46,20 @@
 // UIKit input stays live while the emulator owns the main thread on Catalyst.
 extern "C" void catalyst_pump_appkit_events(void);
 #endif
-// iOS devices with SDL2: classic mode presents through the Metal compositor,
-// never through SDL's window surface, and that surface does not reach the
-// screen there. Frames go to a private XRGB8888 surface shown by the same
-// UIImageView fallback the SDL3 build uses.
-#if TARGET_OS_IPHONE && !TARGET_OS_MACCATALYST && !SDL_VERSION_ATLEAST(3, 0, 0)
+// iOS devices: frames go to a private XRGB8888 surface shown by a UIImageView
+// that aspect-fits it into SDL's window (utils_ios.mm), never through SDL's
+// window surface. With SDL2 that surface does not reach the screen; with SDL3
+// it is stretched over the whole window, and the renderer behind it would
+// hold the window the GL bridge's compositor claims for the GPU.
+#if TARGET_OS_IPHONE && !TARGET_OS_MACCATALYST
 #define OSXHOSTCPUFRAME 1
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+#define OsxGuestHostCreateFrame(width, height) SDL_CreateSurface(width, height, SDL_PIXELFORMAT_XRGB8888)
+#define OsxGuestHostFreeFrame SDL_DestroySurface
+#else
+#define OsxGuestHostCreateFrame(width, height) SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_RGB888)
+#define OsxGuestHostFreeFrame SDL_FreeSurface
+#endif
 #else
 #define OSXHOSTCPUFRAME 0
 #endif
@@ -68,6 +79,8 @@ extern "C" double PocketShaverSDLWindowInsetTop(void);
 // utils_ios.mm: shows a CPU frame in a UIImageView over SDL's view, the same
 // fallback classic mode uses when SDL3 has no window surface.
 extern "C" void PocketShaverPresentCPUFrame(const void *pixels, int w, int h, int pitch);
+// utils_ios.mm: hides that view until the next CPU frame
+extern "C" void PocketShaverHideCPUFrame(void);
 #endif
 #if OSXHOSTCPUFRAME
 // utils_ios.mm: where the CPU frame view sits, in window points
@@ -129,14 +142,30 @@ struct OsxHostVideo {
 #endif
 };
 
-#if OSXHOSTSTAGING2
-// osxhost.log next to osxguest.log (the app's working directory)
+#if OSXHOSTSTAGING2 || TARGET_OS_IPHONE
+#define OSXHOSTLOG 1
+#include <stdarg.h>
+const char *document_directory();
+// osxhost.log next to osxguest.log: the app's working directory, or Documents
+// where that is read-only (iOS devices run from inside the app bundle's folder)
 static void OsxGuestHostLog(const char *format, ...)
 {
 	static FILE *file;
+	static int failed;
 	va_list args;
-	if (!file)
+	if (!file && !failed) {
 		file = fopen("osxhost.log", "w");
+		if (!file) {
+			const char *documents = document_directory();
+			char path[1024];
+			if (documents && documents[0]) {
+				snprintf(path, sizeof(path), "%s/osxhost.log", documents);
+				file = fopen(path, "w");
+			}
+		}
+		if (!file)
+			failed = 1;
+	}
 	if (!file)
 		return;
 	va_start(args, format);
@@ -348,7 +377,7 @@ static OsxHostVideo *osx_adb_video;
 // A point in SDL window space (UIWindow points on iOS) to guest pixels
 static void OsxGuestHostWindowToGuest(OsxHostVideo *video, double wx, double wy, int clamp, int *gx, int *gy)
 {
-#if SDL_VERSION_ATLEAST(3, 0, 0)
+#if SDL_VERSION_ATLEAST(3, 0, 0) && !OSXHOSTCPUFRAME
 	int width, height;
 	SDL_GetWindowSize(sdl_window, &width, &height);
 	*gx = (int)wx;
@@ -502,12 +531,22 @@ OsxHostVideo *OsxGuestHostOpen(int width, int height, OsxHostInput input, void *
 #endif
 #if OSXHOSTCPUFRAME
 	// The window is still needed for input; its surface is not
-	SDLSetVideoModeQuietly(width, height, 32, OSXVIDEOFLAGS);
-	if (!sdl_window) {
-		OsxGuestHostClose(video);
-		return NULL;
+	{
+		SDL_Surface *surface = SDLSetVideoModeQuietly(width, height, 32, OSXVIDEOFLAGS);
+		if (!sdl_window) {
+			OsxGuestHostClose(video);
+			return NULL;
+		}
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+		// A plain surface when the window has none (the usual case on a
+		// Retina screen); SDL owns a window surface
+		if (surface && !SDL_WindowHasSurface(sdl_window))
+			SDL_DestroySurface(surface);
+#else
+		(void)surface;
+#endif
 	}
-	video->screen = SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_RGB888);
+	video->screen = OsxGuestHostCreateFrame(width, height);
 #else
 	video->screen = SDLSetVideoModeQuietly(width, height, 32, OSXVIDEOFLAGS);
 #endif
@@ -519,8 +558,10 @@ OsxHostVideo *OsxGuestHostOpen(int width, int height, OsxHostInput input, void *
 	SDL_SetWindowTitle(sdl_window, "SheepShaver - Mac OS X");
 #endif
 #if SDL_VERSION_ATLEAST(3, 0, 0)
+#if !OSXHOSTCPUFRAME
 	if (video->screen != SDL_GetWindowSurface(sdl_window))
 		video->staging = video->screen;
+#endif
 	SDL_HideCursor();
 #else
 	SDL_ShowCursor(SDL_DISABLE);
@@ -549,9 +590,18 @@ OsxHostVideo *OsxGuestHostOpen(int width, int height, OsxHostInput input, void *
 	ADBHostWindowPointHandler = OsxGuestHostWindowPoint;
 	ADBHostRelativeMouseHandler = OsxGuestHostRelativeMouse;
 	objc_initOverlayViewController();
+	PocketShaverRemoveSDLPinchGestures();
 	// Touch/ADB mapping and overlay offsets follow the guest size. The depth
 	// argument only flags 8/16-bit classic modes, which the OS X guest lacks.
 	objc_reportVideoSize((unsigned short)width, (unsigned short)height, 0);
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+	{
+		int windowwidth = 0, windowheight = 0;
+		SDL_GetWindowSize(sdl_window, &windowwidth, &windowheight);
+		OsxGuestHostLog("open %dx%d (SDL %d.%d): window %dx%d points\n", width, height,
+			SDL_MAJOR_VERSION, SDL_MINOR_VERSION, windowwidth, windowheight);
+	}
+#endif
 #endif
 	return video;
 }
@@ -559,6 +609,20 @@ OsxHostVideo *OsxGuestHostOpen(int width, int height, OsxHostInput input, void *
 void OsxGuestHostSuspendFrame(OsxHostVideo *video, uint8 *present)
 {
 	video->capture = present;
+#if TARGET_OS_IPHONE && (SDL_VERSION_ATLEAST(3, 0, 0) || OSXHOSTCPUFRAME)
+	// The GL bridge's compositor now presents every frame through the SDL
+	// window's GPU swapchain; the CPU frame view sits above that and would
+	// keep showing the last desktop frame.
+	if (present) {
+		OsxGuestHostLog("GL bridge started: compositor presents, hiding CPU frame view\n");
+		PocketShaverHideCPUFrame();
+		// Claiming the window for the GPU made SDL's Metal view the root view
+		// controller's view, which drops the overlay's view (and with it touch
+		// input in hover mode); put it back on the new view
+		objc_initOverlayViewController();
+		PocketShaverRemoveSDLPinchGestures();
+	}
+#endif
 }
 
 void OsxGuestHostCapturePointer(OsxHostVideo *video, int capture)
@@ -586,15 +650,15 @@ void OsxGuestHostResize(OsxHostVideo *video, int width, int height)
 {
 	video->width = width;
 	video->height = height;
-#if SDL_VERSION_ATLEAST(3, 0, 0)
+#if OSXHOSTCPUFRAME
+	if (video->screen)
+		OsxGuestHostFreeFrame(video->screen);
+	video->screen = OsxGuestHostCreateFrame(width, height);
+#elif SDL_VERSION_ATLEAST(3, 0, 0)
 	if (video->staging)
 		SDL_DestroySurface(video->staging);
 	video->staging = NULL;
 	video->target = NULL;
-#elif OSXHOSTCPUFRAME
-	if (video->screen)
-		SDL_FreeSurface(video->screen);
-	video->screen = SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_RGB888);
 #elif OSXHOSTSTAGING2
 	// Keep the one SDL window; OsxGuestHostLock picks direct or staged drawing
 	if (video->staging)
@@ -625,12 +689,12 @@ void OsxGuestHostClose(OsxHostVideo *video)
 #ifdef ENABLE_EMULATOR_MONITOR
 	delete video->monitor;
 #endif
-#if SDL_VERSION_ATLEAST(3, 0, 0)
+#if OSXHOSTCPUFRAME
+	if (video->screen)
+		OsxGuestHostFreeFrame(video->screen);
+#elif SDL_VERSION_ATLEAST(3, 0, 0)
 	if (video->staging)
 		SDL_DestroySurface(video->staging);
-#elif OSXHOSTCPUFRAME
-	if (video->screen)
-		SDL_FreeSurface(video->screen);
 #elif OSXHOSTSTAGING2
 	if (video->staging)
 		SDL_FreeSurface(video->staging);
@@ -641,7 +705,9 @@ void OsxGuestHostClose(OsxHostVideo *video)
 
 uint8 *OsxGuestHostLock(OsxHostVideo *video, int *pitch, int *raw)
 {
-#if SDL_VERSION_ATLEAST(3, 0, 0)
+#if OSXHOSTCPUFRAME
+	// video->screen is the frame surface, owned here
+#elif SDL_VERSION_ATLEAST(3, 0, 0)
 #if TARGET_OS_IPHONE
 	static int nowindowsurface;
 	video->window = NULL;
@@ -649,6 +715,7 @@ uint8 *OsxGuestHostLock(OsxHostVideo *video, int *pitch, int *raw)
 		video->window = SDL_GetWindowSurface(sdl_window);
 		if (!video->window) {
 			fprintf(stderr, "osxhost: no SDL window surface (%s); presenting CPU frames\n", SDL_GetError());
+			OsxGuestHostLog("no SDL window surface (%s); presenting CPU frames\n", SDL_GetError());
 			nowindowsurface = 1;
 		}
 	}
@@ -696,7 +763,7 @@ uint8 *OsxGuestHostLock(OsxHostVideo *video, int *pitch, int *raw)
 		video->screen = video->staging;
 	}
 #endif
-#if SDL_VERSION_ATLEAST(3, 0, 0) || OSXHOSTSTAGING2
+#if (SDL_VERSION_ATLEAST(3, 0, 0) && !OSXHOSTCPUFRAME) || OSXHOSTSTAGING2
 	if (video->screen && (video->screen != video->target || video->screen->w != video->targetwidth || video->screen->h != video->targetheight)) {
 #if OSXHOSTSTAGING2
 		if (video->targetlogs < 16) {
