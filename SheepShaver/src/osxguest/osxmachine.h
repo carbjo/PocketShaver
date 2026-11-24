@@ -557,6 +557,7 @@ struct OsxMachine {
 	uint32 maxheight;
 	uint32 displaymode;
 	uint32 displaypreferred;
+	uint32 framerate;
 	int displaycustom;
 	uint8 gamma[OSXGAMMAENTRIES * OSXGAMMACHANNELS];
 	uint32 displaybase;

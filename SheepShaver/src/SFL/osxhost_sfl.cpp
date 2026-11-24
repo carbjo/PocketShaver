@@ -127,6 +127,11 @@ void OsxGuestHostSleep(uint32 milliseconds)
 	WSThreadSleep(milliseconds);
 }
 
+int OsxGuestHostFrameRate(void)
+{
+	return 60;
+}
+
 int OsxGuestHostDisplayModes(uint32 *widths, uint32 *heights, int max)
 {
 	(void)widths;

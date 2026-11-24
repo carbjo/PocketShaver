@@ -70,6 +70,7 @@ static FILE *OsxGuestOpenLog(const char *name, const char *mode)
 
 #define OSXDEFAULTRAM (256 * 1024 * 1024)
 #define OSXFRAMERATE 60
+#define OSXFRAMERATEMAX 240
 #define OSXSETTLEMS 3000
 #define OSXAMPSETTLEMS 225
 #define PMAPDESTROYSCAN 16
@@ -880,6 +881,9 @@ static void OsxGuestParseScreen(OsxMachine *machine)
 		machine->height = (uint32)height;
 	}
 	machine->depth = 32;
+	machine->framerate = (uint32)OsxGuestHostFrameRate();
+	if (machine->framerate == 0 || machine->framerate > OSXFRAMERATEMAX)
+		machine->framerate = OSXFRAMERATE;
 	// Sets rowbytes and maxwidth/maxheight from the mode list
 	OsxGuestDisplayReset(machine);
 }
@@ -1578,7 +1582,7 @@ static void OsxGuestRunMachine(OsxSession *session)
 #endif
 	machine = session->machine;
 	cpu = machine->cpu;
-	frameticks = OSXTIMEBASEFREQUENCY / OSXFRAMERATE;
+	frameticks = OSXTIMEBASEFREQUENCY / (machine->framerate ? machine->framerate : OSXFRAMERATE);
 	eventticks = OSXTIMEBASEFREQUENCY / 500;
 	nextframe = 0;
 	nextevent = 0;

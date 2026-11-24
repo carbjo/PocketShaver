@@ -898,6 +898,16 @@ void OsxGuestHostSleep(uint32 milliseconds)
 	SDL_Delay(milliseconds);
 }
 
+int OsxGuestHostFrameRate(void)
+{
+#if TARGET_OS_IPHONE
+	// The Graphics preference (60/75/120 Hz), as classic mode uses
+	return objc_getFrameRateSetting();
+#else
+	return 60;
+#endif
+}
+
 int OsxGuestHostDisplayModes(uint32 *widths, uint32 *heights, int max)
 {
 #if TARGET_OS_IPHONE

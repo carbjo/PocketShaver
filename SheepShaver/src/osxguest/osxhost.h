@@ -44,6 +44,8 @@ void OsxGuestHostSleep(uint32 milliseconds);
 // Host-specific display resolutions to offer the guest (up to max). Returns
 // the count; 0 means use the guest's built-in mode table.
 int OsxGuestHostDisplayModes(uint32 *widths, uint32 *heights, int max);
+// Display refresh rate in Hz the guest frame loop presents at
+int OsxGuestHostFrameRate(void);
 
 struct OsxAudio;
 void OsxGuestAudioLockHost(OsxAudio *audio);

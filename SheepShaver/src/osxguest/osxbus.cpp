@@ -1735,7 +1735,7 @@ uint64 OsxGuestBmacNextDeadline(OsxMachine *machine)
 #define DISPLAYMODEFIRST 0xfffffffeu
 #define DISPLAYMODENOMORE 0xfffffffdu
 #define DISPLAYMODEBASE 0x81u
-#define DISPLAYREFRESH (60u << 16)
+#define DISPLAYREFRESHDEFAULT 60u
 #define DISPLAYRESOLUTION 0x00480000u
 #define DISPLAYPIXELDIRECT 0x10
 #define DISPLAYCOMPONENTS 3
@@ -2065,7 +2065,7 @@ static int OsxGuestDisplayNextResolution(OsxMachine *machine, OsxCpu *cpu, uint3
 	OsxGuestDisplayDimensions(machine, mode, &width, &height, &timing);
 	OsxGuestDisplayWrite(cpu, param + DISPLAYRESOLUTIONWIDTH, 4, width);
 	OsxGuestDisplayWrite(cpu, param + DISPLAYRESOLUTIONHEIGHT, 4, height);
-	OsxGuestDisplayWrite(cpu, param + DISPLAYRESOLUTIONREFRESH, 4, DISPLAYREFRESH);
+	OsxGuestDisplayWrite(cpu, param + DISPLAYRESOLUTIONREFRESH, 4, (machine->framerate ? machine->framerate : DISPLAYREFRESHDEFAULT) << 16);
 	OsxGuestDisplayWrite(cpu, param + DISPLAYRESOLUTIONDEPTH, 2, DISPLAYDEPTHMILLIONS);
 	return DISPLAYNOERROR;
 }
