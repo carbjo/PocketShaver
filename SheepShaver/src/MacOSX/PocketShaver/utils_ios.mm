@@ -666,16 +666,40 @@ extern "C" double MetalCompositorWindowedContentInsetTop(void)
 
 // Unlike MetalCompositorWindowedContentInsetTop this needs no compositor
 // content view: the OS X guest host draws through SDL's window surface,
-// which covers the whole window including the title bar.
+// which covers SDL's whole view. Returns how much of the top of that view the
+// title bar covers (the title bar swallows clicks), so 0 when the view
+// already sits below it.
 extern "C" double PocketShaverSDLWindowInsetTop(void)
 {
 #if TARGET_OS_MACCATALYST
 	UIWindow *window = (__bridge UIWindow *)PocketShaverGetSDLUIWindow();
 	if (!window)
 		return 0.0;
-	return (double)window.safeAreaInsets.top;
+	UIView *view = window.rootViewController.view;
+	CGRect inWindow = view ? [view convertRect:view.bounds toView:nil] : window.bounds;
+	double covered = (double)(window.safeAreaInsets.top - inWindow.origin.y);
+	if (covered < 0.0 || covered >= (double)inWindow.size.height)
+		covered = 0.0;
+	return covered;
 #else
 	return 0.0;
+#endif
+}
+
+// Origin of SDL's view (the coordinate space of SDL's mouse events) in its
+// UIWindow, in points
+extern "C" void PocketShaverSDLViewOrigin(double *out_x, double *out_y)
+{
+	*out_x = 0.0;
+	*out_y = 0.0;
+#if TARGET_OS_MACCATALYST
+	UIWindow *window = (__bridge UIWindow *)PocketShaverGetSDLUIWindow();
+	UIView *view = window.rootViewController.view;
+	if (!view)
+		return;
+	CGPoint origin = [view convertPoint:CGPointZero toView:nil];
+	*out_x = (double)origin.x;
+	*out_y = (double)origin.y;
 #endif
 }
 

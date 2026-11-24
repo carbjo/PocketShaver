@@ -83,8 +83,10 @@ void MetalCompositorRefreshPresentRect(void);
 void MetalCompositorGetPresentRect(int *out_x, int *out_y, int *out_w, int *out_h);
 void MetalCompositorReapplyWindowPinning(void);
 double MetalCompositorWindowedContentInsetTop(void);
-/* Safe-area top of SDL's own UIWindow, in points (Catalyst title bar). */
+/* Points at the top of SDL's view under the Catalyst title bar. */
 double PocketShaverSDLWindowInsetTop(void);
+/* Origin of SDL's view in its UIWindow, in points. */
+void PocketShaverSDLViewOrigin(double *out_x, double *out_y);
 #ifdef __cplusplus
 }
 #endif

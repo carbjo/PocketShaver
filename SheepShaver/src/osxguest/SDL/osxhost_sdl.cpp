@@ -40,6 +40,7 @@ extern "C" void PocketShaverRemoveSDLPinchGestures(void);
 #include "OverlayViewControllerObjC.h"
 #include "MiscellaneousSettingsObjCCppHeader.h"
 #include "adb.h"
+#include "prefs.h"
 // clip_ios.mm: host clipboard through PocketShaver's clipboard sharing, which
 // honors the automatic/manual setting and never polls UIPasteboard (reading it
 // shows iOS's paste permission prompt)
@@ -52,6 +53,14 @@ void OsxGuestClipFetched(void);
 // Defined in PreferencesViewControllerObjC.mm - drains AppKit's NSEvent queue so
 // UIKit input stays live while the emulator owns the main thread on Catalyst.
 extern "C" void catalyst_pump_appkit_events(void);
+// objc_apply_catalyst_emulation_fullscreen: the "catalystfullscreen" pref,
+// which classic mode applies from VideoInit (video_sdl3.cpp)
+#include "PreferencesViewControllerObjCCppHeader.h"
+extern "C" void PocketShaverRunOnMainSync(void (*fn)(void *), void *arg);
+static void OsxGuestHostApplyFullScreen(void *)
+{
+	objc_apply_catalyst_emulation_fullscreen();
+}
 #endif
 // iOS devices: frames go to a private XRGB8888 surface shown by a UIImageView
 // that aspect-fits it into SDL's window (utils_ios.mm), never through SDL's
@@ -76,11 +85,22 @@ extern "C" void catalyst_pump_appkit_events(void);
 #if TARGET_OS_MACCATALYST && SDL_VERSION_ATLEAST(2, 0, 0) && !SDL_VERSION_ATLEAST(3, 0, 0)
 #define OSXHOSTSTAGING2 1
 #include <stdarg.h>
-#include "PreferencesViewControllerObjCCppHeader.h"
 // utils_ios.mm: safe-area top of SDL's UIWindow, in points
 extern "C" double PocketShaverSDLWindowInsetTop(void);
 #else
 #define OSXHOSTSTAGING2 0
+#endif
+// Mac Catalyst with SDL3: the window surface spans SDL's whole view, whose top
+// can sit under the title bar, which swallows clicks (the guest's menu bar
+// would be unreachable). The frame is drawn, and the pointer mapped, below it.
+#if TARGET_OS_MACCATALYST && SDL_VERSION_ATLEAST(3, 0, 0)
+#define OSXHOSTINSET3 1
+// utils_ios.mm: points of SDL's view under the title bar, and the view's
+// origin in its UIWindow
+extern "C" double PocketShaverSDLWindowInsetTop(void);
+extern "C" void PocketShaverSDLViewOrigin(double *out_x, double *out_y);
+#else
+#define OSXHOSTINSET3 0
 #endif
 #if TARGET_OS_IPHONE && (SDL_VERSION_ATLEAST(3, 0, 0) || OSXHOSTCPUFRAME)
 // utils_ios.mm: shows a CPU frame in a UIImageView over SDL's view, the same
@@ -145,12 +165,19 @@ struct OsxHostVideo {
 	int windowheight;
 	int targetlogs;
 	int presentlogs;
+#endif
+#if OSXHOSTSTAGING2 || OSXHOSTINSET3
 	// Safe-area top (the title bar when windowed), read per window surface
 	SDL_Surface *insetwindow;
 	int insetwidth;
 	int insetheight;
 	int insetpoints;
 	int insettop;
+#endif
+#if OSXHOSTINSET3
+	// SDL's view origin in the UIWindow (hover reports UIWindow points)
+	double viewx;
+	double viewy;
 #endif
 };
 
@@ -402,6 +429,13 @@ static void OsxGuestHostWindowToGuest(OsxHostVideo *video, double wx, double wy,
 #if SDL_VERSION_ATLEAST(3, 0, 0) && !OSXHOSTCPUFRAME
 	int width, height;
 	SDL_GetWindowSize(sdl_window, &width, &height);
+#if OSXHOSTINSET3
+	// Same band OsxGuestHostPresent leaves above the frame
+	if (video->insetpoints > 0 && video->insetpoints < height) {
+		wy -= video->insetpoints;
+		height -= video->insetpoints;
+	}
+#endif
 	*gx = (int)wx;
 	*gy = (int)wy;
 	if (width > 0 && height > 0) {
@@ -434,6 +468,11 @@ static void OsxGuestHostWindowPoint(double winX, double winY)
 	int x, y;
 	if (!osx_adb_video || !ADBIsHoverModeActive())
 		return;
+#if OSXHOSTINSET3
+	// UIWindow points to SDL view points, the space of SDL's own events
+	winX -= osx_adb_video->viewx;
+	winY -= osx_adb_video->viewy;
+#endif
 	OsxGuestHostWindowToGuest(osx_adb_video, winX, winY, 0, &x, &y);
 	ADBMouseMoved(x, y);
 }
@@ -628,6 +667,16 @@ OsxHostVideo *OsxGuestHostOpen(int width, int height, OsxHostInput input, void *
 	// Touch/ADB mapping and overlay offsets follow the guest size. The depth
 	// argument only flags 8/16-bit classic modes, which the OS X guest lacks.
 	objc_reportVideoSize((unsigned short)width, (unsigned short)height, 0);
+#if TARGET_OS_MACCATALYST
+	// Startup leaves the window as the startup menu had it (windowed) for the
+	// SDL-GPU build, and classic mode's VideoInit, which then applies the
+	// Windowed/Full Screen choice, never runs for the OS X guest. Apply it now
+	// that SDL's window exists (no-op if already full screen, as on Metal).
+	if (PrefsFindBool("catalystfullscreen")) {
+		OsxGuestHostLog("open: entering full screen (catalystfullscreen)\n");
+		PocketShaverRunOnMainSync(OsxGuestHostApplyFullScreen, NULL);
+	}
+#endif
 #if SDL_VERSION_ATLEAST(2, 0, 0)
 	{
 		int windowwidth = 0, windowheight = 0;
@@ -693,6 +742,9 @@ void OsxGuestHostResize(OsxHostVideo *video, int width, int height)
 		SDL_DestroySurface(video->staging);
 	video->staging = NULL;
 	video->target = NULL;
+#if OSXHOSTINSET3
+	video->insetwindow = NULL;
+#endif
 #elif OSXHOSTSTAGING2
 	// Keep the one SDL window; OsxGuestHostLock picks direct or staged drawing
 	if (video->staging)
@@ -758,8 +810,37 @@ uint8 *OsxGuestHostLock(OsxHostVideo *video, int *pitch, int *raw)
 	if (!video->window)
 		return NULL;
 #endif
+#if OSXHOSTINSET3
+	if (video->window && (video->window != video->insetwindow || video->window->w != video->insetwidth ||
+	                      video->window->h != video->insetheight)) {
+		// New surface (window resized or full screen toggled): re-read the
+		// title bar cover, and convert it from points to surface pixels
+		int pointswidth, pointsheight;
+		SDL_GetWindowSize(sdl_window, &pointswidth, &pointsheight);
+		video->insetwindow = video->window;
+		video->insetwidth = video->window->w;
+		video->insetheight = video->window->h;
+		video->insetpoints = (int)(PocketShaverSDLWindowInsetTop() + 0.5);
+		video->insettop = 0;
+		if (pointsheight > video->insetpoints)
+			video->insettop = (int)((int64)video->insetpoints * video->window->h / pointsheight);
+		else
+			video->insetpoints = 0;
+		PocketShaverSDLViewOrigin(&video->viewx, &video->viewy);
+		// The band above the frame stays black
+		SDL_FillSurfaceRect(video->window, NULL, 0);
+		video->target = NULL;
+		OsxGuestHostLog("window %dx%d points, surface %dx%d, view origin %.0f,%.0f, title bar covers %d points (%d rows)\n",
+			pointswidth, pointsheight, video->window->w, video->window->h,
+			video->viewx, video->viewy, video->insetpoints, video->insettop);
+	}
+	if (video->window && video->window->w == video->width && video->window->h == video->height &&
+	    video->insettop == 0)
+		video->screen = video->window;
+#else
 	if (video->window && video->window->w == video->width && video->window->h == video->height)
 		video->screen = video->window;
+#endif
 	else {
 		if (!video->staging)
 			video->staging = SDL_CreateSurface(video->width, video->height, SDL_PIXELFORMAT_XRGB8888);
@@ -861,9 +942,22 @@ int OsxGuestHostPresent(OsxHostVideo *video, const uint32 *runstart, const uint3
 		return 1;
 	}
 #endif
-	if (video->window != video->screen)
-		return SDL_BlitSurfaceScaled(video->screen, NULL, video->window, NULL, SDL_SCALEMODE_LINEAR) &&
+	if (video->window != video->screen) {
+		SDL_Rect *dst = NULL;
+#if OSXHOSTINSET3
+		// Stretched over the view below the title bar's band
+		SDL_Rect below;
+		if (video->insettop > 0) {
+			below.x = 0;
+			below.y = video->insettop;
+			below.w = video->window->w;
+			below.h = video->window->h - video->insettop;
+			dst = &below;
+		}
+#endif
+		return SDL_BlitSurfaceScaled(video->screen, NULL, video->window, dst, SDL_SCALEMODE_LINEAR) &&
 		       SDL_UpdateWindowSurface(sdl_window);
+	}
 #elif OSXHOSTSTAGING2
 	if (video->window != video->screen) {
 		SDL_Rect fit;
