@@ -1445,7 +1445,7 @@ int OsxGuestQuartzIdleGeometry(OsxQuartzBridge *bridge, OsxCpu *cpu, OsxQuartzEv
 	uint64 now;
 	uint32 idlestack;
 	stalecontext = NULL;
-	now = OsxGuestHostNanoseconds();
+	now = 0;
 	for (context = bridge->contexts; context; context = context->next) {
 		if (context->segment != cpu->sr[0])
 			continue;
@@ -1459,8 +1459,13 @@ int OsxGuestQuartzIdleGeometry(OsxQuartzBridge *bridge, OsxCpu *cpu, OsxQuartzEv
 			OsxGuestQuartzChainAdvance(bridge, cpu, context);
 			return context->idle;
 		}
-		if (context->windowshown && context->surfaceknown && context->flushstep == QUARTZFLUSHIDLE &&
-			now - context->geometrytime > QUARTZGEOMETRYPERIOD)
+		if (!context->windowshown || !context->surfaceknown || context->flushstep != QUARTZFLUSHIDLE)
+			continue;
+		/* Read the clock only when a shown window could need a geometry check:
+		 * this runs on every user-mode syscall, including every GL call. */
+		if (!now)
+			now = OsxGuestHostNanoseconds();
+		if (now - context->geometrytime > QUARTZGEOMETRYPERIOD)
 			stalecontext = context;
 	}
 	if (!stalecontext || !eventloop(owner, cpu))

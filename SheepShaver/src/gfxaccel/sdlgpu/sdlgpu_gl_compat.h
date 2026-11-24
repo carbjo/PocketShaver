@@ -64,6 +64,7 @@ bool SDLGPUMakeCurrent(SDL_Window *window, SDL_GLContext context);
 bool SDLGPUSetAttribute(SDL_GLAttr attr, int value);
 bool SDLGPUSetSwapInterval(int interval);
 bool SDLGPUSwapWindow(SDL_Window *window);
+bool SDLGPUSetPresentGamma(const unsigned char *table);
 void SDLGPUReleaseVideoWindow(SDL_Window *window);
 SDL_FunctionPointer SDLGPUGetProcAddress(const char *name);
 void SDLGPUSetTexturePresentationYFlip(GLuint texture, bool enabled);
@@ -121,6 +122,8 @@ void SDLGPUglFramebufferTexture2D(GLenum target, GLenum attachment,
                                    GLenum textarget, GLuint texture, GLint level);
 void SDLGPUglFrontFace(GLenum mode);
 void SDLGPUglGenerateMipmap(GLenum target);
+void SDLGPUglBlitFramebuffer(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1,
+	GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter);
 void SDLGPUglGenFramebuffers(GLsizei n, GLuint *framebuffers);
 void SDLGPUglGenRenderbuffers(GLsizei n, GLuint *renderbuffers);
 void SDLGPUglGenTextures(GLsizei n, GLuint *textures);
@@ -280,7 +283,7 @@ inline GfxGLExt &gfx_gl_ext()
 		SDLGPUglClientActiveTexture, SDLGPUglMultiTexCoord2f,
 		SDLGPUglMultiTexCoord4f, SDLGPUglSecondaryColor3f,
 		SDLGPUglBlendFuncSeparate, SDLGPUglBlendColor,
-		SDLGPUglBlendEquation, SDLGPUglFogCoordf, NULL, NULL, true, true
+		SDLGPUglBlendEquation, SDLGPUglFogCoordf, SDLGPUglBlitFramebuffer, NULL, true, true
 	};
 	return ext;
 }

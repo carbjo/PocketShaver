@@ -7270,6 +7270,53 @@ static void OsxGuestVectorCall(OsxNativeEmitter *emitter, uint32 instruction, Os
 	OsxGuestCallHelper(emitter, (void *)function);
 }
 
+/* lfs: w0 holds the single's bits, x0 gets the double's bits. Normal numbers (the
+ * usual case) are re-biased inline; zero, denormals, infinities and NaNs still go
+ * through OsxGuestCpuSingleToDouble so results stay bit-identical. Uses x0-x5,
+ * which the helper call clobbers anyway. */
+static void OsxGuestSingleToDoubleInline(OsxNativeEmitter *emitter)
+{
+	uint8 *slow;
+	uint8 *done;
+	OsxGuestOp(emitter, 0x53000000u | (23u << 16) | (30u << 10) | (0u << 5) | 1u);  /* ubfx w1, w0, #23, #8 */
+	OsxGuestOp(emitter, 0x51000400u | (1u << 5) | 2u);                              /* sub w2, w1, #1 */
+	OsxGuestOp(emitter, 0x71000000u | (253u << 10) | (2u << 5) | 31u);             /* cmp w2, #253 */
+	slow = OsxGuestForward(emitter, OsxGuestConditional(OSXCONDHI));
+	OsxGuestOp(emitter, 0x53000000u | (0u << 16) | (30u << 10) | (0u << 5) | 3u);   /* ubfx w3, w0, #0, #31 */
+	OsxGuestOp(emitter, 0xd3400000u | (35u << 16) | (34u << 10) | (3u << 5) | 3u);  /* lsl x3, x3, #29 */
+	OsxGuestOp(emitter, 0xd2e00000u | (0x3800u << 5) | 4u);                         /* movz x4, #0x3800, lsl #48 */
+	OsxGuestOp(emitter, 0x8b000000u | (4u << 16) | (3u << 5) | 3u);                 /* add x3, x3, x4 */
+	OsxGuestOp(emitter, 0x53000000u | (31u << 16) | (31u << 10) | (0u << 5) | 5u);  /* lsr w5, w0, #31 */
+	OsxGuestOp(emitter, 0xaa000000u | (5u << 16) | (63u << 10) | (3u << 5) | 0u);   /* orr x0, x3, x5, lsl #63 */
+	done = OsxGuestForward(emitter, OSXA64B);
+	OsxGuestPatch(slow, emitter->cursor);
+	OsxGuestCallHelper(emitter, (void *)OsxGuestCpuSingleToDouble);
+	OsxGuestPatch(done, emitter->cursor);
+}
+
+/* stfs: x0 holds the double's bits, w0 gets the single's bits. For exponent 0 or
+ * above 896 PowerPC stores bits 63:62 and 58:29 unchanged; only results that
+ * would be single denormals or underflow call OsxGuestCpuDoubleToSingle. */
+static void OsxGuestDoubleToSingleInline(OsxNativeEmitter *emitter)
+{
+	uint8 *fasthigh;
+	uint8 *fastzero;
+	uint8 *done;
+	OsxGuestOp(emitter, 0xd3400000u | (52u << 16) | (62u << 10) | (0u << 5) | 1u);  /* ubfx x1, x0, #52, #11 */
+	OsxGuestOp(emitter, 0x71000000u | (896u << 10) | (1u << 5) | 31u);             /* cmp w1, #896 */
+	fasthigh = OsxGuestForward(emitter, OsxGuestConditional(OSXCONDHI));
+	fastzero = OsxGuestForward(emitter, OSXA64CBZ | 1u);                           /* cbz w1 */
+	OsxGuestCallHelper(emitter, (void *)OsxGuestCpuDoubleToSingle);
+	done = OsxGuestForward(emitter, OSXA64B);
+	OsxGuestPatch(fasthigh, emitter->cursor);
+	OsxGuestPatch(fastzero, emitter->cursor);
+	OsxGuestOp(emitter, 0xd3400000u | (62u << 16) | (63u << 10) | (0u << 5) | 2u);  /* lsr x2, x0, #62 */
+	OsxGuestOp(emitter, 0x53000000u | (2u << 16) | (1u << 10) | (2u << 5) | 2u);    /* lsl w2, w2, #30 */
+	OsxGuestOp(emitter, 0xd3400000u | (29u << 16) | (58u << 10) | (0u << 5) | 3u);  /* ubfx x3, x0, #29, #30 */
+	OsxGuestOp(emitter, 0x2a000000u | (2u << 16) | (3u << 5) | 0u);                 /* orr w0, w3, w2 */
+	OsxGuestPatch(done, emitter->cursor);
+}
+
 static void OsxGuestMemory(OsxNativeEmitter *emitter, uint32 instruction, uint32 opcode, int index, int count)
 {
 	int target;
@@ -7293,7 +7340,7 @@ static void OsxGuestMemory(OsxNativeEmitter *emitter, uint32 instruction, uint32
 		OsxGuestRequireFloat(emitter, count);
 	if (single && store) {
 		OsxGuestField(emitter, OSXA64LDRX, 0, OSXJITFPR(target));
-		OsxGuestCallHelper(emitter, (void *)OsxGuestCpuDoubleToSingle);
+		OsxGuestDoubleToSingleInline(emitter);
 		OsxGuestStore(emitter, 0, OSXJITOFFSET(jitscratch));
 	}
 	limit = 0xffc;
@@ -7351,7 +7398,7 @@ static void OsxGuestMemory(OsxNativeEmitter *emitter, uint32 instruction, uint32
 				OsxGuestBitfield(emitter, 0x13000000u, 0, 0, 0, 15);
 		}
 		if (single) {
-			OsxGuestCallHelper(emitter, (void *)OsxGuestCpuSingleToDouble);
+			OsxGuestSingleToDoubleInline(emitter);
 			OsxGuestField(emitter, OSXA64STRX, 0, OSXJITFPR(target));
 		} else if (!wide) {
 			OsxGuestStore(emitter, 0, OSXJITGPR(target));

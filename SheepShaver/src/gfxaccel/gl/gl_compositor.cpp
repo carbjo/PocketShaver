@@ -1684,7 +1684,11 @@ int MetalCompositorReadFrame(uint8_t *pixels, int rowbytes)
 #else
 int MetalCompositorSetGamma(const uint8_t *table)
 {
-	return table == NULL;
+	/* Applied by SDLGPUSwapWindow, so full-screen GL frames can still be adopted
+	 * without a CPU readback while the guest has a gamma table set. */
+	if (!s_init)
+		return table == NULL;
+	return SDLGPUSetPresentGamma(table) ? 1 : 0;
 }
 
 int MetalCompositorReadFrame(uint8_t *pixels, int rowbytes)

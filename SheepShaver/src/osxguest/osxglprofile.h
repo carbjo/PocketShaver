@@ -16,6 +16,7 @@
 #include <stdint.h>
 #ifdef __APPLE__
 #include <time.h>
+#include <mach/mach_time.h>
 #else
 #include <chrono>
 #endif
@@ -39,6 +40,11 @@ enum {
 	OSXGLPROFCOMPOSE,       /* CPU composition of windowed GL pixels over VRAM */
 	OSXGLPROFPRESENTGPU,    /* compositor present call */
 	OSXGLPROFPRESENTSKIP,   /* present skipped, frame identical to the last one */
+	OSXGLPROFGPUENCODE,     /* SDL-GPU: queued draws encoded into the command buffer, bytes = draws */
+	OSXGLPROFGPUPASS,       /* SDL-GPU: render passes begun while encoding queued draws */
+	OSXGLPROFGPUSUBMIT,     /* SDL-GPU: command buffers submitted */
+	OSXGLPROFGPUWAIT,       /* SDL-GPU: CPU blocked in SDL_WaitForGPUIdle (glFinish, buffer throttle) */
+	OSXGLPROFGPUACQUIRE,    /* SDL-GPU: CPU blocked acquiring the swapchain texture */
 	OSXGLPROFCOUNT
 };
 
@@ -62,7 +68,23 @@ typedef struct OsxGlProfState {
 
 static inline uint64_t OsxGlProfNow(void)
 {
-#ifdef __APPLE__
+#if defined(__APPLE__) && defined(__aarch64__)
+	/* Read the generic timer directly: the hooks run around every GL trap (about
+	 * 2M reads a second), where clock_gettime_nsec_np cost ~6% of the emulator
+	 * thread on a Mac and ~10% on an iPhone. Only differences are used, so the
+	 * counter's offset from mach_absolute_time does not matter. */
+	static uint32_t numer = 0;
+	static uint32_t denom = 0;
+	uint64_t ticks;
+	if (!denom) {
+		mach_timebase_info_data_t info;
+		mach_timebase_info(&info);
+		numer = info.numer;
+		denom = info.denom ? info.denom : 1;
+	}
+	__asm__ volatile("mrs %0, cntvct_el0" : "=r"(ticks));
+	return ticks * numer / denom;
+#elif defined(__APPLE__)
 	return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
 #else
 	return (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -130,13 +152,15 @@ static inline double OsxGlProfMs(uint64_t ns)
 	return (double)ns / 1000000.0;
 }
 
-static inline void OsxGlProfLine(FILE *file, const char *name, const OsxGlProfStat *stat)
+static inline void OsxGlProfLine(FILE *file, const char *name, const OsxGlProfStat *stat, int countbytes)
 {
 	if (!stat->count)
 		return;
 	fprintf(file, "GLPROF   %-16s n %7llu  total %8.2f ms  avg %7.3f ms  max %7.3f ms", name,
 		(unsigned long long)stat->count, OsxGlProfMs(stat->ns), OsxGlProfMs(stat->ns) / (double)stat->count, OsxGlProfMs(stat->max));
-	if (stat->bytes)
+	if (stat->bytes && countbytes)
+		fprintf(file, "  items %llu", (unsigned long long)stat->bytes);
+	else if (stat->bytes)
 		fprintf(file, "  bytes %.2f MB", (double)stat->bytes / (1024.0 * 1024.0));
 	fprintf(file, "\n");
 }
@@ -146,7 +170,8 @@ static inline void OsxGlProfWrite(FILE *file, OsxGlProfState *state, uint64_t el
 	static const char *const names[OSXGLPROFCOUNT] = {
 		"trap", "idlegeometry", "geometrychain", "enginecall", "fastcall", "copyin", "drawattributes",
 		"flush", "readpixels", "adopt", "publish", "windowcapture", "offscreen", "appflush",
-		"presentframe", "compose", "presentgpu", "presentskip"
+		"presentframe", "compose", "presentgpu", "presentskip",
+		"gpuencode", "gpupass", "gpusubmit", "gpuwait", "gpuacquire"
 	};
 	uint32_t top[12];
 	uint32_t count;
@@ -160,7 +185,7 @@ static inline void OsxGlProfWrite(FILE *file, OsxGlProfState *state, uint64_t el
 		OsxGlProfMs(accounted), elapsed ? 100.0 * (double)accounted / (double)elapsed : 0.0,
 		(unsigned long long)state->stats[OSXGLPROFAPPFLUSH].count);
 	for (index = 0; index < OSXGLPROFCOUNT; index++)
-		OsxGlProfLine(file, names[index], &state->stats[index]);
+		OsxGlProfLine(file, names[index], &state->stats[index], index == OSXGLPROFDRAWATTRIBUTES || index == OSXGLPROFGPUENCODE);
 	count = 0;
 	for (slot = 0; slot < OSXGLPROFSLOTS; slot++) {
 		if (!state->slotcount[slot])

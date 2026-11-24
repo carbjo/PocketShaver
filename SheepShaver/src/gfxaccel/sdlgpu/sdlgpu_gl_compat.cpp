@@ -30,6 +30,12 @@
 
 #include <SDL3/SDL_gpu.h>
 #include "gfxaccelhost.h"
+#if OSXGLBRIDGE
+#include "../../osxguest/osxglprofile.h"
+#else
+#define OsxGlProfStart() ((uint64_t)0)
+#define OsxGlProfEnd(which, start, bytes) ((void)(start))
+#endif
 #if defined(GFXACCEL_USE_SHADERCROSS)
 #include <SDL3_shadercross/SDL_shadercross.h>
 #endif
@@ -41,6 +47,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <memory>
 #include <map>
 #include <string>
 #include <vector>
@@ -517,14 +524,31 @@ struct ProgramUniforms {
 	float state[GFXACCELHOSTSTATEFRAGMENTCOUNT][4];
 };
 
+/* The few FixedState fields the flush reads; copying all of FixedState (and
+ * zeroing the program uniform blocks) for every draw was a measurable cost. */
+struct PendingDrawState {
+	GLint viewport[4];
+	double depth_near;
+	double depth_far;
+	GLint scissor[4];
+	float blend_color[4];
+	GLint stencil_ref;
+	bool scissor_enabled;
+	bool generic_vertices;
+};
+
+struct PendingProgramUniforms {
+	ProgramUniforms fragment_program;
+	VertexProgramUniforms vertex_program;
+};
+
 struct PendingDraw {
 	std::vector<CompatVertex> vertices;
 	bool uses_program;
-	ProgramUniforms fragment_program;
-	VertexProgramUniforms vertex_program;
+	std::unique_ptr<PendingProgramUniforms> program;
 	TextureObject *program_textures[SDLGPUTEXTUREUNITS];
 	SDL_GPUSampler *program_samplers[SDLGPUTEXTUREUNITS];
-	FixedState state;
+	PendingDrawState state;
 	FragmentUniforms uniforms;
 	SDL_GPUGraphicsPipeline *pipeline;
 	SDL_GPUTexture *color;
@@ -560,6 +584,23 @@ static Uint32 s_vertex_ring_offset = 0;
 static Uint32 s_texture_transfer_offset = 0;
 static Uint32 s_cycled_bytes = 0;
 static SDL_GPUCommandBuffer *s_deferred_command = NULL;
+/* glFinish keeps the GPU at most this many finishes behind instead of draining it.
+ * Guest-visible results (readbacks, texture copies) wait on their own fences. */
+#define SDLGPUFINISHFENCES 2
+static SDL_GPUFence *s_finish_fences[SDLGPUFINISHFENCES];
+static Uint32 s_finish_fence_next = 0;
+/* Display gamma applied while presenting (Mac OS X guest CGSetDisplayTransfer). */
+static SDL_GPUShader *s_gamma_vertex_shader = NULL;
+static SDL_GPUShader *s_gamma_fragment_shader = NULL;
+static SDL_GPUGraphicsPipeline *s_gamma_pipeline = NULL;
+static SDL_GPUTextureFormat s_gamma_pipeline_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+static SDL_GPUTexture *s_gamma_lut = NULL;
+static SDL_GPUTransferBuffer *s_gamma_transfer = NULL;
+static SDL_GPUSampler *s_gamma_source_sampler = NULL;
+static SDL_GPUSampler *s_gamma_lut_sampler = NULL;
+static unsigned char s_gamma_table[768];
+static bool s_gamma_active = false;
+static bool s_gamma_unsupported = false;
 static SDL_GPUTexture *s_default_color = NULL;
 static SDL_GPUTexture *s_default_depth = NULL;
 static int s_default_width = 0;
@@ -590,7 +631,9 @@ static std::vector<Matrix4> s_projection_stack;
 static std::vector<Matrix4> s_texture_stack[SDLGPUTEXTUREUNITS];
 static GLenum s_begin_mode = 0;
 static std::vector<CompatVertex> s_vertices;
-static std::deque<PendingDraw> s_pending_draws;
+/* A vector rather than a deque: clear() keeps the storage between flushes, where the
+ * deque freed and re-allocated its blocks every frame (visible as madvise on iOS). */
+static std::vector<PendingDraw> s_pending_draws;
 static Uint32 s_pending_vertex_bytes = 0;
 static GLenum s_error = GL_NO_ERROR;
 
@@ -789,7 +832,10 @@ static bool SDLGPUSubmitDeferredCommand()
 		return true;
 	SDL_GPUCommandBuffer *command = s_deferred_command;
 	s_deferred_command = NULL;
-	return SDL_SubmitGPUCommandBuffer(command);
+	uint64_t profilestart = OsxGlProfStart();
+	bool submitted = SDL_SubmitGPUCommandBuffer(command);
+	OsxGlProfEnd(OSXGLPROFGPUSUBMIT, profilestart, 0);
+	return submitted;
 }
 
 static void SDLGPUCancelDeferredCommand()
@@ -814,7 +860,9 @@ static void SDLGPUThrottleCycledBuffers()
 	if (!s_device || s_cycled_bytes < SDLGPUCYCLEBUDGET)
 		return;
 	SDLGPUSubmitDeferredCommand();
+	uint64_t profilestart = OsxGlProfStart();
 	SDL_WaitForGPUIdle(s_device);
+	OsxGlProfEnd(OSXGLPROFGPUWAIT, profilestart, 0);
 	s_cycled_bytes = 0;
 }
 
@@ -1993,6 +2041,46 @@ static bool SDLGPUEnsureDefaultTargets()
 	return true;
 }
 
+static void SDLGPUReleaseFinishFences()
+{
+	for (Uint32 index = 0; index < SDLGPUFINISHFENCES; index++) {
+		if (!s_finish_fences[index])
+			continue;
+		SDL_WaitForGPUFences(s_device, true, &s_finish_fences[index], 1);
+		SDL_ReleaseGPUFence(s_device, s_finish_fences[index]);
+		s_finish_fences[index] = NULL;
+	}
+	s_finish_fence_next = 0;
+}
+
+static void SDLGPUReleaseGammaResources()
+{
+	if (s_gamma_pipeline)
+		SDL_ReleaseGPUGraphicsPipeline(s_device, s_gamma_pipeline);
+	if (s_gamma_vertex_shader)
+		SDL_ReleaseGPUShader(s_device, s_gamma_vertex_shader);
+	if (s_gamma_fragment_shader)
+		SDL_ReleaseGPUShader(s_device, s_gamma_fragment_shader);
+	if (s_gamma_lut)
+		SDL_ReleaseGPUTexture(s_device, s_gamma_lut);
+	if (s_gamma_transfer)
+		SDL_ReleaseGPUTransferBuffer(s_device, s_gamma_transfer);
+	if (s_gamma_source_sampler)
+		SDL_ReleaseGPUSampler(s_device, s_gamma_source_sampler);
+	if (s_gamma_lut_sampler)
+		SDL_ReleaseGPUSampler(s_device, s_gamma_lut_sampler);
+	s_gamma_pipeline = NULL;
+	s_gamma_pipeline_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+	s_gamma_vertex_shader = NULL;
+	s_gamma_fragment_shader = NULL;
+	s_gamma_lut = NULL;
+	s_gamma_transfer = NULL;
+	s_gamma_source_sampler = NULL;
+	s_gamma_lut_sampler = NULL;
+	s_gamma_active = false;
+	s_gamma_unsupported = false;
+}
+
 static void SDLGPUReleaseAllResources()
 {
 	if (!s_device)
@@ -2009,6 +2097,8 @@ static void SDLGPUReleaseAllResources()
 	s_transition_profile.finish_ticks += SDLGPUProfileNow() - finish_start_tick;
 	s_transition_profile.finish_count++;
 #endif
+	SDLGPUReleaseFinishFences();
+	SDLGPUReleaseGammaResources();
 	std::map<PipelineKey, SDL_GPUGraphicsPipeline *>::iterator pipeline;
 	for (pipeline = s_pipelines.begin(); pipeline != s_pipelines.end(); ++pipeline)
 		SDL_ReleaseGPUGraphicsPipeline(s_device, pipeline->second);
@@ -2681,7 +2771,20 @@ static bool SDLGPUUploadPendingVertices(SDL_GPUCommandBuffer *command, Uint32 *b
 	return true;
 }
 
+static bool SDLGPUFlushPendingDrawsNow();
+
 static bool SDLGPUFlushPendingDraws()
+{
+	if (s_pending_draws.empty())
+		return true;
+	uint64_t profilestart = OsxGlProfStart();
+	uint64_t draws = (uint64_t)s_pending_draws.size();
+	bool flushed = SDLGPUFlushPendingDrawsNow();
+	OsxGlProfEnd(OSXGLPROFGPUENCODE, profilestart, draws);
+	return flushed;
+}
+
+static bool SDLGPUFlushPendingDrawsNow()
 {
 	if (s_pending_draws.empty())
 		return true;
@@ -2755,34 +2858,67 @@ static bool SDLGPUFlushPendingDraws()
 #endif
 			return false;
 		}
+		OsxGlProfEnd(OSXGLPROFGPUPASS, 0, 0);
+		/* Every queued vertex block is a whole number of CompatVertex records from
+		 * vertex_base, so bind the buffer once per pass and draw by first vertex. Also
+		 * skip state that matches the previous draw in this pass. */
+		SDL_GPUBufferBinding vertex_binding;
+		vertex_binding.buffer = s_vertex_buffer;
+		vertex_binding.offset = vertex_base;
+		SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
+		SDL_GPUGraphicsPipeline *last_pipeline = NULL;
+		SDL_GPUTextureSamplerBinding last_bindings[SDLGPUTEXTUREUNITS];
+		int last_binding_count = 0;
+		const FragmentUniforms *last_uniforms = NULL;
+		const PendingProgramUniforms *last_program = NULL;
+		SDL_GPUViewport last_viewport;
+		bool have_viewport = false;
+		SDL_Rect last_scissor;
+		bool have_scissor = false;
+		SDL_FColor last_blend;
+		bool have_blend = false;
+		int last_stencil = -1;
 		for (size_t index = first; index < last; index++) {
 			const PendingDraw &draw = s_pending_draws[index];
 			if (draw.uses_program) {
-				SDL_PushGPUVertexUniformData(command, 0, &draw.vertex_program, sizeof(draw.vertex_program));
-				SDL_PushGPUFragmentUniformData(command, 0, &draw.fragment_program, sizeof(draw.fragment_program));
+				if (!last_program || std::memcmp(&last_program->vertex_program, &draw.program->vertex_program,
+						sizeof(draw.program->vertex_program)) != 0)
+					SDL_PushGPUVertexUniformData(command, 0, &draw.program->vertex_program, sizeof(draw.program->vertex_program));
+				if (!last_program || std::memcmp(&last_program->fragment_program, &draw.program->fragment_program,
+						sizeof(draw.program->fragment_program)) != 0)
+					SDL_PushGPUFragmentUniformData(command, 0, &draw.program->fragment_program, sizeof(draw.program->fragment_program));
+				last_program = draw.program.get();
+				last_uniforms = NULL;
 			} else {
-				SDL_PushGPUFragmentUniformData(command, 0, &draw.uniforms,
-				                               sizeof(draw.uniforms));
+				if (!last_uniforms || std::memcmp(last_uniforms, &draw.uniforms, sizeof(draw.uniforms)) != 0)
+					SDL_PushGPUFragmentUniformData(command, 0, &draw.uniforms,
+					                               sizeof(draw.uniforms));
+				last_uniforms = &draw.uniforms;
+				last_program = NULL;
 			}
-			SDL_BindGPUGraphicsPipeline(pass, draw.pipeline);
-			SDL_GPUBufferBinding vertex_binding;
-			vertex_binding.buffer = s_vertex_buffer;
-			vertex_binding.offset = vertex_base + draw.vertex_offset;
-			SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
-			SDL_GPUTextureSamplerBinding bindings[3];
-			for (int unit = 0; unit < 3; unit++) {
-				bindings[unit].texture = draw.textures[unit]->texture;
-				bindings[unit].sampler = draw.samplers[unit];
+			if (draw.pipeline != last_pipeline) {
+				SDL_BindGPUGraphicsPipeline(pass, draw.pipeline);
+				last_pipeline = draw.pipeline;
 			}
+			SDL_GPUTextureSamplerBinding bindings[SDLGPUTEXTUREUNITS];
+			int binding_count = 3;
 			if (draw.uses_program) {
-				SDL_GPUTextureSamplerBinding program_bindings[SDLGPUTEXTUREUNITS];
+				binding_count = SDLGPUTEXTUREUNITS;
 				for (int unit = 0; unit < SDLGPUTEXTUREUNITS; unit++) {
-					program_bindings[unit].texture = draw.program_textures[unit]->texture;
-					program_bindings[unit].sampler = draw.program_samplers[unit];
+					bindings[unit].texture = draw.program_textures[unit]->texture;
+					bindings[unit].sampler = draw.program_samplers[unit];
 				}
-				SDL_BindGPUFragmentSamplers(pass, 0, program_bindings, SDLGPUTEXTUREUNITS);
 			} else {
-				SDL_BindGPUFragmentSamplers(pass, 0, bindings, 3);
+				for (int unit = 0; unit < 3; unit++) {
+					bindings[unit].texture = draw.textures[unit]->texture;
+					bindings[unit].sampler = draw.samplers[unit];
+				}
+			}
+			if (binding_count != last_binding_count ||
+				std::memcmp(bindings, last_bindings, sizeof(bindings[0]) * (size_t)binding_count) != 0) {
+				SDL_BindGPUFragmentSamplers(pass, 0, bindings, (Uint32)binding_count);
+				std::memcpy(last_bindings, bindings, sizeof(bindings[0]) * (size_t)binding_count);
+				last_binding_count = binding_count;
 			}
 			SDL_GPUViewport viewport;
 			viewport.x = (float)draw.state.viewport[0];
@@ -2792,7 +2928,11 @@ static bool SDLGPUFlushPendingDraws()
 			viewport.h = (float)draw.state.viewport[3];
 			viewport.min_depth = (float)draw.state.depth_near;
 			viewport.max_depth = (float)draw.state.depth_far;
-			SDL_SetGPUViewport(pass, &viewport);
+			if (!have_viewport || std::memcmp(&viewport, &last_viewport, sizeof(viewport)) != 0) {
+				SDL_SetGPUViewport(pass, &viewport);
+				last_viewport = viewport;
+				have_viewport = true;
+			}
 			SDL_Rect scissor;
 			if (draw.state.scissor_enabled) {
 				scissor.x = draw.state.scissor[0];
@@ -2806,15 +2946,27 @@ static bool SDLGPUFlushPendingDraws()
 				scissor.w = draw.target_width;
 				scissor.h = draw.target_height;
 			}
-			SDL_SetGPUScissor(pass, &scissor);
+			if (!have_scissor || std::memcmp(&scissor, &last_scissor, sizeof(scissor)) != 0) {
+				SDL_SetGPUScissor(pass, &scissor);
+				last_scissor = scissor;
+				have_scissor = true;
+			}
 			SDL_FColor blend_color;
 			blend_color.r = draw.state.blend_color[0];
 			blend_color.g = draw.state.blend_color[1];
 			blend_color.b = draw.state.blend_color[2];
 			blend_color.a = draw.state.blend_color[3];
-			SDL_SetGPUBlendConstants(pass, blend_color);
-			SDL_SetGPUStencilReference(pass, (Uint8)draw.state.stencil_ref);
-			SDL_DrawGPUPrimitives(pass, (Uint32)draw.vertices.size(), 1, 0, 0);
+			if (!have_blend || std::memcmp(&blend_color, &last_blend, sizeof(blend_color)) != 0) {
+				SDL_SetGPUBlendConstants(pass, blend_color);
+				last_blend = blend_color;
+				have_blend = true;
+			}
+			if ((int)(Uint8)draw.state.stencil_ref != last_stencil) {
+				SDL_SetGPUStencilReference(pass, (Uint8)draw.state.stencil_ref);
+				last_stencil = (int)(Uint8)draw.state.stencil_ref;
+			}
+			SDL_DrawGPUPrimitives(pass, (Uint32)draw.vertices.size(), 1,
+				draw.vertex_offset / (Uint32)sizeof(CompatVertex), 0);
 		}
 		SDL_EndGPURenderPass(pass);
 		first = last;
@@ -2878,30 +3030,34 @@ static TextureObject *SDLGPUProgramTexture(uint32_t target, int unit)
 
 static void SDLGPUFillProgramUniforms(PendingDraw &draw, ArbProgram *vertex_program, ArbProgram *fragment_program)
 {
-	std::memset(&draw.fragment_program, 0, sizeof(draw.fragment_program));
-	std::memset(&draw.vertex_program, 0, sizeof(draw.vertex_program));
-	std::memcpy(draw.vertex_program.env, SDLGPUArbState()->program_env[0], sizeof(draw.vertex_program.env));
-	std::memcpy(draw.vertex_program.local, vertex_program->local, sizeof(draw.vertex_program.local));
-	std::memcpy(draw.fragment_program.env, SDLGPUArbState()->program_env[1], sizeof(draw.fragment_program.env));
-	std::memcpy(draw.fragment_program.local, fragment_program->local, sizeof(draw.fragment_program.local));
-	SDLGPUStateMatrix(draw.vertex_program.state, 0, SDLGPUMultiplyMatrices(s_state.projection, s_state.modelview));
-	SDLGPUStateMatrix(draw.vertex_program.state, 1, s_state.modelview);
-	SDLGPUStateMatrix(draw.vertex_program.state, 2, s_state.projection);
+	if (!draw.program)
+		draw.program.reset(new PendingProgramUniforms);
+	ProgramUniforms &fragment = draw.program->fragment_program;
+	VertexProgramUniforms &vertex = draw.program->vertex_program;
+	std::memset(&fragment, 0, sizeof(fragment));
+	std::memset(&vertex, 0, sizeof(vertex));
+	std::memcpy(vertex.env, SDLGPUArbState()->program_env[0], sizeof(vertex.env));
+	std::memcpy(vertex.local, vertex_program->local, sizeof(vertex.local));
+	std::memcpy(fragment.env, SDLGPUArbState()->program_env[1], sizeof(fragment.env));
+	std::memcpy(fragment.local, fragment_program->local, sizeof(fragment.local));
+	SDLGPUStateMatrix(vertex.state, 0, SDLGPUMultiplyMatrices(s_state.projection, s_state.modelview));
+	SDLGPUStateMatrix(vertex.state, 1, s_state.modelview);
+	SDLGPUStateMatrix(vertex.state, 2, s_state.projection);
 	for (int unit = 0; unit < GFXACCELHOSTSTATETEXTUREMATRICES; unit++)
-		SDLGPUStateMatrix(draw.vertex_program.state, 3 + unit, s_state.texture_matrix[unit]);
-	SDLGPUStateFog(draw.vertex_program.state + GFXACCELHOSTSTATEVERTEXFOG);
-	SDLGPUStateFog(draw.fragment_program.state + GFXACCELHOSTSTATEFRAGMENTFOG);
-	draw.fragment_program.state[GFXACCELHOSTSTATEALPHA][0] = (float)s_state.alpha_func;
-	draw.fragment_program.state[GFXACCELHOSTSTATEALPHA][1] = s_state.alpha_ref;
+		SDLGPUStateMatrix(vertex.state, 3 + unit, s_state.texture_matrix[unit]);
+	SDLGPUStateFog(vertex.state + GFXACCELHOSTSTATEVERTEXFOG);
+	SDLGPUStateFog(fragment.state + GFXACCELHOSTSTATEFRAGMENTFOG);
+	fragment.state[GFXACCELHOSTSTATEALPHA][0] = (float)s_state.alpha_func;
+	fragment.state[GFXACCELHOSTSTATEALPHA][1] = s_state.alpha_ref;
 	if (s_state.alpha_test_enabled)
-		draw.fragment_program.state[GFXACCELHOSTSTATEALPHA][2] = 1.0f;
+		fragment.state[GFXACCELHOSTSTATEALPHA][2] = 1.0f;
 	for (int unit = 0; unit < SDLGPUTEXTUREUNITS; unit++) {
-		std::memcpy(draw.fragment_program.state[GFXACCELHOSTSTATETEXENV + unit], s_state.texenv[unit].color, sizeof(float) * 4);
+		std::memcpy(fragment.state[GFXACCELHOSTSTATETEXENV + unit], s_state.texenv[unit].color, sizeof(float) * 4);
 		TextureObject *object = SDLGPUProgramTexture(fragment_program->targets[unit], unit);
 		draw.program_textures[unit] = object;
 		draw.program_samplers[unit] = SDLGPUGetTextureSampler(object);
-		draw.fragment_program.size[unit][0] = (float)object->width;
-		draw.fragment_program.size[unit][1] = (float)object->height;
+		fragment.size[unit][0] = (float)object->width;
+		fragment.size[unit][1] = (float)object->height;
 	}
 }
 
@@ -2929,10 +3085,17 @@ static bool SDLGPUQueueVertices(GLenum mode, std::vector<CompatVertex> &vertices
 	SDL_GPUGraphicsPipeline *pipeline = SDLGPUGetPipeline(mode, depth != NULL);
 	if (!pipeline)
 		return false;
-	s_pending_draws.push_back(PendingDraw());
+	s_pending_draws.emplace_back();
 	PendingDraw &draw = s_pending_draws.back();
 	draw.vertices.swap(vertices);
-	draw.state = s_state;
+	std::memcpy(draw.state.viewport, s_state.viewport, sizeof(draw.state.viewport));
+	draw.state.depth_near = s_state.depth_near;
+	draw.state.depth_far = s_state.depth_far;
+	std::memcpy(draw.state.scissor, s_state.scissor, sizeof(draw.state.scissor));
+	std::memcpy(draw.state.blend_color, s_state.blend_color, sizeof(draw.state.blend_color));
+	draw.state.stencil_ref = s_state.stencil_ref;
+	draw.state.scissor_enabled = s_state.scissor_enabled;
+	draw.state.generic_vertices = s_state.generic_vertices;
 	draw.pipeline = pipeline;
 	draw.color = color;
 	draw.depth = depth;
@@ -3762,6 +3925,196 @@ extern "C" bool SDLGPUSetSwapInterval(int interval)
 	return result;
 }
 
+static const char s_gamma_msl_shader[] =
+"#include <metal_stdlib>\n"
+"using namespace metal;\n"
+"struct GammaVertex { float4 position [[position]]; float2 uv; };\n"
+"vertex GammaVertex GammaVS(uint vid [[vertex_id]]) { GammaVertex output; "
+"float2 uv = float2(float((vid << 1) & 2), float(vid & 2)); "
+"output.position = float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0); output.uv = uv; return output; }\n"
+"fragment float4 GammaPS(GammaVertex input [[stage_in]], "
+"texture2d<float> source [[texture(0)]], sampler sourceSampler [[sampler(0)]], "
+"texture2d<float> lut [[texture(1)]], sampler lutSampler [[sampler(1)]]) { "
+"float4 color = source.sample(sourceSampler, input.uv); "
+"float3 index = (saturate(color.rgb) * 255.0 + 0.5) / 256.0; "
+"return float4(lut.sample(lutSampler, float2(index.r, 0.5)).r, "
+"lut.sample(lutSampler, float2(index.g, 0.5)).g, "
+"lut.sample(lutSampler, float2(index.b, 0.5)).b, 1.0); }\n";
+
+static SDL_GPUSampler *SDLGPUCreatePresentSampler(SDL_GPUFilter filter)
+{
+	SDL_GPUSamplerCreateInfo info;
+	std::memset(&info, 0, sizeof(info));
+	info.min_filter = filter;
+	info.mag_filter = filter;
+	info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+	info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+	info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+	info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+	return SDL_CreateGPUSampler(s_device, &info);
+}
+
+/* Creates the shaders, samplers and LUT texture once. Only MSL is provided, so on
+ * other shader formats the caller keeps applying gamma on the CPU. */
+static bool SDLGPUEnsureGammaResources()
+{
+	if (s_gamma_unsupported)
+		return false;
+	if (s_gamma_vertex_shader && s_gamma_fragment_shader && s_gamma_lut && s_gamma_transfer &&
+		s_gamma_source_sampler && s_gamma_lut_sampler)
+		return true;
+	if ((SDL_GetGPUShaderFormats(s_device) & SDL_GPU_SHADERFORMAT_MSL) == 0) {
+		s_gamma_unsupported = true;
+		return false;
+	}
+	if (!s_gamma_vertex_shader)
+		s_gamma_vertex_shader = SDLGPUCreateRawShader(SDL_GPU_SHADERSTAGE_VERTEX, "GammaVS",
+			SDL_GPU_SHADERFORMAT_MSL, reinterpret_cast<const unsigned char *>(s_gamma_msl_shader),
+			sizeof(s_gamma_msl_shader) - 1, 0, 0);
+	if (!s_gamma_fragment_shader)
+		s_gamma_fragment_shader = SDLGPUCreateRawShader(SDL_GPU_SHADERSTAGE_FRAGMENT, "GammaPS",
+			SDL_GPU_SHADERFORMAT_MSL, reinterpret_cast<const unsigned char *>(s_gamma_msl_shader),
+			sizeof(s_gamma_msl_shader) - 1, 2, 0);
+	if (!s_gamma_lut) {
+		SDL_GPUTextureCreateInfo info;
+		std::memset(&info, 0, sizeof(info));
+		info.type = SDL_GPU_TEXTURETYPE_2D;
+		info.format = SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
+		info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+		info.width = 256;
+		info.height = 1;
+		info.layer_count_or_depth = 1;
+		info.num_levels = 1;
+		info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+		s_gamma_lut = SDL_CreateGPUTexture(s_device, &info);
+	}
+	if (!s_gamma_transfer) {
+		SDL_GPUTransferBufferCreateInfo info;
+		std::memset(&info, 0, sizeof(info));
+		info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+		info.size = 256 * 4;
+		s_gamma_transfer = SDL_CreateGPUTransferBuffer(s_device, &info);
+	}
+	if (!s_gamma_source_sampler)
+		s_gamma_source_sampler = SDLGPUCreatePresentSampler(SDL_GPU_FILTER_LINEAR);
+	if (!s_gamma_lut_sampler)
+		s_gamma_lut_sampler = SDLGPUCreatePresentSampler(SDL_GPU_FILTER_NEAREST);
+	if (!s_gamma_vertex_shader || !s_gamma_fragment_shader || !s_gamma_lut || !s_gamma_transfer ||
+		!s_gamma_source_sampler || !s_gamma_lut_sampler) {
+		bug("[gfxaccel-sdlgpu] gamma pass unavailable: %s\n", SDL_GetError());
+		SDLGPUSubmitDeferredCommand();
+		SDLGPUReleaseGammaResources();
+		s_gamma_unsupported = true;
+		return false;
+	}
+	return true;
+}
+
+static SDL_GPUGraphicsPipeline *SDLGPUGammaPipeline(SDL_GPUTextureFormat format)
+{
+	if (s_gamma_pipeline && s_gamma_pipeline_format == format)
+		return s_gamma_pipeline;
+	if (s_gamma_pipeline) {
+		SDLGPUSubmitDeferredCommand();
+		SDL_ReleaseGPUGraphicsPipeline(s_device, s_gamma_pipeline);
+		s_gamma_pipeline = NULL;
+	}
+	SDL_GPUColorTargetDescription color;
+	std::memset(&color, 0, sizeof(color));
+	color.format = format;
+	SDL_GPUGraphicsPipelineCreateInfo info;
+	std::memset(&info, 0, sizeof(info));
+	info.vertex_shader = s_gamma_vertex_shader;
+	info.fragment_shader = s_gamma_fragment_shader;
+	info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+	info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+	info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+	info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+	info.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+	info.target_info.color_target_descriptions = &color;
+	info.target_info.num_color_targets = 1;
+	s_gamma_pipeline = SDL_CreateGPUGraphicsPipeline(s_device, &info);
+	if (!s_gamma_pipeline)
+		bug("[gfxaccel-sdlgpu] gamma pipeline creation failed: %s\n", SDL_GetError());
+	s_gamma_pipeline_format = format;
+	return s_gamma_pipeline;
+}
+
+/* table is 256 red, 256 green, 256 blue entries; NULL means identity. Returns true
+ * when the gamma will be applied at present time, false when the caller has to
+ * apply it to the pixels itself. */
+extern "C" bool SDLGPUSetPresentGamma(const unsigned char *table)
+{
+	if (!table) {
+		s_gamma_active = false;
+		return true;
+	}
+	if (!s_device || !SDLGPUEnsureGammaResources())
+		return false;
+	if (s_gamma_active && std::memcmp(s_gamma_table, table, sizeof(s_gamma_table)) == 0)
+		return true;
+	SDL_GPUCommandBuffer *command = SDLGPUAcquireDeferredCommand();
+	if (!command)
+		return false;
+	unsigned char *texels = static_cast<unsigned char *>(SDL_MapGPUTransferBuffer(s_device, s_gamma_transfer, true));
+	if (!texels)
+		return false;
+	for (int index = 0; index < 256; index++) {
+		texels[index * 4 + 0] = table[512 + index];
+		texels[index * 4 + 1] = table[256 + index];
+		texels[index * 4 + 2] = table[index];
+		texels[index * 4 + 3] = 255;
+	}
+	SDL_UnmapGPUTransferBuffer(s_device, s_gamma_transfer);
+	SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(command);
+	if (!copy)
+		return false;
+	SDL_GPUTextureTransferInfo source;
+	SDL_GPUTextureRegion destination;
+	std::memset(&source, 0, sizeof(source));
+	std::memset(&destination, 0, sizeof(destination));
+	source.transfer_buffer = s_gamma_transfer;
+	source.pixels_per_row = 256;
+	source.rows_per_layer = 1;
+	destination.texture = s_gamma_lut;
+	destination.w = 256;
+	destination.h = 1;
+	destination.d = 1;
+	SDL_UploadToGPUTexture(copy, &source, &destination, false);
+	SDL_EndGPUCopyPass(copy);
+	std::memcpy(s_gamma_table, table, sizeof(s_gamma_table));
+	s_gamma_active = true;
+	return true;
+}
+
+/* Draws the default color target into the swapchain through the gamma LUT. */
+static bool SDLGPUPresentWithGamma(SDL_GPUCommandBuffer *command, SDL_Window *window,
+	SDL_GPUTexture *swapchain)
+{
+	SDL_GPUGraphicsPipeline *pipeline = SDLGPUGammaPipeline(
+		SDL_GetGPUSwapchainTextureFormat(s_device, window));
+	if (!pipeline)
+		return false;
+	SDL_GPUColorTargetInfo color;
+	std::memset(&color, 0, sizeof(color));
+	color.texture = swapchain;
+	color.load_op = SDL_GPU_LOADOP_DONT_CARE;
+	color.store_op = SDL_GPU_STOREOP_STORE;
+	SDL_GPURenderPass *pass = SDL_BeginGPURenderPass(command, &color, 1, NULL);
+	if (!pass)
+		return false;
+	SDL_GPUTextureSamplerBinding bindings[2];
+	bindings[0].texture = s_default_color;
+	bindings[0].sampler = s_gamma_source_sampler;
+	bindings[1].texture = s_gamma_lut;
+	bindings[1].sampler = s_gamma_lut_sampler;
+	SDL_BindGPUGraphicsPipeline(pass, pipeline);
+	SDL_BindGPUFragmentSamplers(pass, 0, bindings, 2);
+	SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+	SDL_EndGPURenderPass(pass);
+	return true;
+}
+
 extern "C" bool SDLGPUSwapWindow(SDL_Window *window)
 {
 	if (!s_device || !window)
@@ -3797,8 +4150,10 @@ extern "C" bool SDLGPUSwapWindow(SDL_Window *window)
 #if SDLGPU_TRANSITION_LOGGING_ENABLED
 	Uint64 acquire_start_tick = SDLGPUProfileNow();
 #endif
+	uint64_t acquirestart = OsxGlProfStart();
 	bool acquired = SDL_WaitAndAcquireGPUSwapchainTexture(command, window,
 		&swapchain, &width, &height);
+	OsxGlProfEnd(OSXGLPROFGPUACQUIRE, acquirestart, 0);
 #if SDLGPU_TRANSITION_LOGGING_ENABLED
 	s_transition_profile.swapchain_acquire_ticks +=
 		SDLGPUProfileNow() - acquire_start_tick;
@@ -3812,7 +4167,9 @@ extern "C" bool SDLGPUSwapWindow(SDL_Window *window)
 		return false;
 #endif
 	}
-	if (swapchain) {
+	bool gammapresented = swapchain && s_gamma_active &&
+		SDLGPUPresentWithGamma(command, window, swapchain);
+	if (swapchain && !gammapresented) {
 		SDL_GPUBlitInfo info;
 		std::memset(&info, 0, sizeof(info));
 		info.source.texture = s_default_color;
@@ -4706,6 +5063,98 @@ extern "C" void SDLGPUglBindFramebuffer(GLenum target, GLuint framebuffer)
 	}
 	s_bound_framebuffer = framebuffer;
 	s_state.read_framebuffer = framebuffer;
+}
+
+/* Color attachment of a framebuffer for glBlitFramebuffer. bottomup tells whether
+ * GL row y is stored at SDL row (height - 1 - y), which holds for render targets
+ * read back by glReadPixels and for textures uploaded with presentation_y_flip. */
+static bool SDLGPUBlitAttachment(GLuint framebuffer, SDL_GPUTexture **texture, int *width,
+	int *height, int *level, bool *flipped)
+{
+	*flipped = false;
+	if (framebuffer == 0) {
+		if (!SDLGPUEnsureDefaultTargets())
+			return false;
+		*texture = s_default_color;
+		*width = s_default_width;
+		*height = s_default_height;
+		*level = 0;
+		*flipped = true;
+		return true;
+	}
+	std::map<GLuint, FramebufferObject *>::iterator found = s_framebuffers.find(framebuffer);
+	if (found == s_framebuffers.end())
+		return false;
+	TextureObject *object = SDLGPUFindTexture(found->second->color_texture);
+	if (!object || !object->texture || object->target == GL_TEXTURE_3D ||
+		object->target == GFXACCELHOSTCUBEMAP)
+		return false;
+	*texture = object->texture;
+	*level = found->second->color_level;
+	*width = std::max(1, object->width >> *level);
+	*height = std::max(1, object->height >> *level);
+	*flipped = object->presentation_y_flip;
+	return true;
+}
+
+extern "C" void SDLGPUglBlitFramebuffer(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1,
+	GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter)
+{
+	if (!s_device || !(mask & GL_COLOR_BUFFER_BIT) || srcX0 == srcX1 || srcY0 == srcY1 ||
+		dstX0 == dstX1 || dstY0 == dstY1)
+		return;
+	SDL_GPUTexture *source = NULL;
+	SDL_GPUTexture *destination = NULL;
+	int source_width = 0, source_height = 0, source_level = 0;
+	int destination_width = 0, destination_height = 0, destination_level = 0;
+	bool source_flipped = false;
+	bool destination_flipped = false;
+	if (!SDLGPUBlitAttachment(s_state.read_framebuffer, &source, &source_width, &source_height,
+			&source_level, &source_flipped) ||
+		!SDLGPUBlitAttachment(s_bound_framebuffer, &destination, &destination_width,
+			&destination_height, &destination_level, &destination_flipped))
+		return;
+	/* glReadPixels reads every read framebuffer bottom-up, so match it. */
+	source_flipped = true;
+	if (source == destination)
+		return;
+	int sx = std::min(srcX0, srcX1), sw = std::abs(srcX1 - srcX0);
+	int sy = std::min(srcY0, srcY1), sh = std::abs(srcY1 - srcY0);
+	int dx = std::min(dstX0, dstX1), dw = std::abs(dstX1 - dstX0);
+	int dy = std::min(dstY0, dstY1), dh = std::abs(dstY1 - dstY0);
+	if (sx < 0 || sy < 0 || dx < 0 || dy < 0 || sx + sw > source_width ||
+		sy + sh > source_height || dx + dw > destination_width || dy + dh > destination_height)
+		return;
+	if (!SDLGPUFlushPendingDraws())
+		return;
+	SDL_GPUCommandBuffer *command = SDLGPUAcquireDeferredCommand();
+	if (!command)
+		return;
+	bool mirror_x = (srcX1 - srcX0 < 0) != (dstX1 - dstX0 < 0);
+	bool mirror_y = (srcY1 - srcY0 < 0) != (dstY1 - dstY0 < 0);
+	if (source_flipped != destination_flipped)
+		mirror_y = !mirror_y;
+	SDL_GPUBlitInfo info;
+	std::memset(&info, 0, sizeof(info));
+	info.source.texture = source;
+	info.source.mip_level = (Uint32)source_level;
+	info.source.x = (Uint32)sx;
+	info.source.y = (Uint32)(source_flipped ? source_height - sy - sh : sy);
+	info.source.w = (Uint32)sw;
+	info.source.h = (Uint32)sh;
+	info.destination.texture = destination;
+	info.destination.mip_level = (Uint32)destination_level;
+	info.destination.x = (Uint32)dx;
+	info.destination.y = (Uint32)(destination_flipped ? destination_height - dy - dh : dy);
+	info.destination.w = (Uint32)dw;
+	info.destination.h = (Uint32)dh;
+	info.load_op = SDL_GPU_LOADOP_LOAD;
+	if (dx == 0 && dy == 0 && dw == destination_width && dh == destination_height)
+		info.load_op = SDL_GPU_LOADOP_DONT_CARE;
+	info.filter = filter == GL_LINEAR ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
+	info.flip_mode = (SDL_FlipMode)((mirror_x ? SDL_FLIP_HORIZONTAL : 0) |
+		(mirror_y ? SDL_FLIP_VERTICAL : 0));
+	SDL_BlitGPUTexture(command, &info);
 }
 
 extern "C" void SDLGPUglFramebufferTexture2D(GLenum target, GLenum attachment,
@@ -5719,8 +6168,26 @@ extern "C" void SDLGPUglFinish(void)
 		Uint64 profile_start_tick = SDLGPUProfileNow();
 #endif
 		SDLGPUFlushPendingDraws();
-		SDLGPUSubmitDeferredCommand();
-		SDL_WaitForGPUIdle(s_device);
+		SDL_GPUFence *fence = NULL;
+		if (s_deferred_command) {
+			SDL_GPUCommandBuffer *command = s_deferred_command;
+			s_deferred_command = NULL;
+			uint64_t submitstart = OsxGlProfStart();
+			fence = SDL_SubmitGPUCommandBufferAndAcquireFence(command);
+			OsxGlProfEnd(OSXGLPROFGPUSUBMIT, submitstart, 0);
+		}
+		/* Do not drain the GPU: anything the guest can observe (glReadPixels,
+		 * framebuffer-to-texture copies, offscreen flushes) waits on its own
+		 * fence. Only bound how far the GPU may fall behind. */
+		SDL_GPUFence *oldest = s_finish_fences[s_finish_fence_next];
+		if (oldest) {
+			uint64_t waitstart = OsxGlProfStart();
+			SDL_WaitForGPUFences(s_device, true, &oldest, 1);
+			OsxGlProfEnd(OSXGLPROFGPUWAIT, waitstart, 0);
+			SDL_ReleaseGPUFence(s_device, oldest);
+		}
+		s_finish_fences[s_finish_fence_next] = fence;
+		s_finish_fence_next = (s_finish_fence_next + 1) % SDLGPUFINISHFENCES;
 #if SDLGPU_TRANSITION_LOGGING_ENABLED
 		Uint64 elapsed_ticks = SDLGPUProfileNow() - profile_start_tick;
 		s_transition_profile.finish_ticks += elapsed_ticks;

@@ -1983,11 +1983,13 @@ static void gl_fetch_vertex(GLContext *ctx,int32_t index,GLVertex &out)
 		if(n<4) out.texcoord[u][3]=1.f;
 	}
 }
-static void gl_draw_vertex_list(GLContext *ctx,uint32_t mode,const std::vector<GLVertex> &verts)
+/* Takes the vertices by swap; the caller's vector comes back holding the previous
+ * immediate-mode storage, so its capacity is reused instead of copied. */
+static void gl_draw_vertex_list(GLContext *ctx,uint32_t mode,std::vector<GLVertex> &verts)
 {
 	if(verts.empty())return;
 	ctx->im_mode=mode;
-	ctx->im_vertices=verts;
+	ctx->im_vertices.swap(verts);
 	GLMetalFlushImmediateMode(ctx);
 }
 
@@ -2169,13 +2171,15 @@ void NativeGLTexCoord3f(GLContext*c,float s,float t,float r){
 
 void NativeGLDrawArrays(GLContext *ctx,uint32_t mode,int32_t first,int32_t count) {
 	if(!ctx||count<=0)return;
-	std::vector<GLVertex> verts((size_t)count);
+	thread_local std::vector<GLVertex> verts;
+	verts.resize((size_t)count);
 	for(int32_t i=0;i<count;i++) gl_fetch_vertex(ctx,first+i,verts[(size_t)i]);
 	gl_draw_vertex_list(ctx,mode,verts);
 }
 void NativeGLDrawElements(GLContext *ctx,uint32_t mode,int32_t count,uint32_t type,uint32_t indices_ptr) {
 	if(!ctx||count<=0||!indices_ptr)return;
-	std::vector<GLVertex> verts; verts.reserve((size_t)count);
+	thread_local std::vector<GLVertex> verts;
+	verts.clear(); verts.reserve((size_t)count);
 	for(int32_t i=0;i<count;i++){
 		uint32_t idx=0;
 		if(type==GL_UNSIGNED_BYTE) idx=ReadMacInt8(indices_ptr+(uint32_t)i);
