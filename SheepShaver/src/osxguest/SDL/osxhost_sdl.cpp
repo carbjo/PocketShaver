@@ -112,6 +112,11 @@ struct OsxHostVideo {
 	// Cursor position last sent to the guest from ADB's state
 	int adbx;
 	int adby;
+	// Whether SDL's window is in relative mouse mode
+	int sdlrelative;
+	// Sub-pixel motion not yet sent (touch moves by fractions of a point)
+	float motionx;
+	float motiony;
 #endif
 #ifdef ENABLE_EMULATOR_MONITOR
 	EmulatorMonitor *monitor;
@@ -471,10 +476,18 @@ static void OsxGuestHostDrainAdb(OsxHostVideo *video)
 }
 
 // SDL reports relative motion while the guest captures the pointer or ADB is
-// in relative mode, as driver_base::update_mouse_grab does for classic
+// in relative mode, as driver_base::update_mouse_grab does for classic. Only
+// for a real pointer (iPad mouse passthrough), though: SDL's mouse events from
+// touches are absolute, and SDL 3 drops absolute motion while the window is in
+// relative mode, so a captured pointer (a full-screen GL context) or the
+// overlay's relative mouse would stop moving. Touch motion already carries
+// xrel without it. Called every event pump, since passthrough can change.
 static void OsxGuestHostUpdateSdlRelative(OsxHostVideo *video)
 {
-	int relative = video->captured || ADBIsRelativeMouseMode();
+	int relative = (video->captured || ADBIsRelativeMouseMode()) && !ADBGetTouchInput();
+	if (relative == video->sdlrelative)
+		return;
+	video->sdlrelative = relative;
 #if SDL_VERSION_ATLEAST(3, 0, 0)
 	SDL_SetWindowRelativeMouseMode(sdl_window, relative != 0);
 #else
@@ -496,8 +509,12 @@ static void OsxGuestHostRelativeMouse(bool on)
 	if (!on)
 		ADBHostSetPointer(video->adbx, video->adby);
 	OsxGuestHostUpdateSdlRelative(video);
-	// What grab_mouse/ungrab_mouse report, which the overlay's model expects
-	objc_reportRelativeMouseModeDisabled();
+	// What grab_mouse/ungrab_mouse report. The overlay's model only flips its
+	// state (and the toggle button) on the matching notification.
+	if (on)
+		objc_reportRelativeMouseModeEnabled();
+	else
+		objc_reportRelativeMouseModeDisabled();
 }
 #endif
 
@@ -1036,6 +1053,10 @@ void OsxGuestHostEvents(OsxHostVideo *video, const uint8 *vram)
 	// SDL sees no input and the app shows the spinning wheel.
 	catalyst_pump_appkit_events();
 #endif
+#if TARGET_OS_IPHONE
+	// Follows iPad mouse passthrough being switched mid-session
+	OsxGuestHostUpdateSdlRelative(video);
+#endif
 	while (SDL_PollEvent(&event)) {
 #ifdef ENABLE_EMULATOR_MONITOR
 		if (video->monitor) {
@@ -1063,16 +1084,33 @@ void OsxGuestHostEvents(OsxHostVideo *video, const uint8 *vram)
 			input(context, OSXHOSTQUIT, 0, 0);
 			break;
 		case OSXEVENTMOTION:
+#if TARGET_OS_IPHONE
+			// A captured pointer (full-screen GL) or relative mouse moves by
+			// SDL's xrel; whole pixels go out, the remainder carries over
+			if (video->captured || ADBIsRelativeMouseMode()) {
+				int dx, dy;
+				video->motionx += (float)event.motion.xrel;
+				video->motiony += (float)event.motion.yrel;
+				dx = (int)video->motionx;
+				dy = (int)video->motiony;
+				video->motionx -= dx;
+				video->motiony -= dy;
+				if (!dx && !dy)
+					break;
+				if (video->captured)
+					input(context, OSXHOSTMOTION, dx, dy);
+				else
+					// Second-finger drag / relative mouse, as classic's grab
+					ADBMouseMoved(dx, dy);
+				break;
+			}
+#else
 			if (video->captured) {
 				input(context, OSXHOSTMOTION, (int)event.motion.xrel, (int)event.motion.yrel);
 				break;
 			}
+#endif
 #if TARGET_OS_IPHONE
-			// Second-finger drag / relative mouse: motion, as classic's grab
-			if (ADBIsRelativeMouseMode()) {
-				ADBMouseMoved((int)event.motion.xrel, (int)event.motion.yrel);
-				break;
-			}
 			// Hover mode: SDL synthesizes a cursor from every finger, while
 			// the steering finger arrives through OsxGuestHostWindowPoint
 			if (!ADBIsHoverModeActive()) {

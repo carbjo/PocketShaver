@@ -1587,7 +1587,7 @@ void driver_base::grab_mouse(void)
 		disable_mouse_accel();
 		ADBSetRelMouseMode(true);
 		#if TARGET_OS_IPHONE
-			objc_reportRelativeMouseModeDisabled();
+			objc_reportRelativeMouseModeEnabled();
 		#endif
 	}
 }
