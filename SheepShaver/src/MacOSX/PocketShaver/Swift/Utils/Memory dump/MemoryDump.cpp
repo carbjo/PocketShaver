@@ -12,7 +12,8 @@
 #include "MiscellaneousSettingsObjCCppHeader.h"
 
 void cpp_dump_mem(const char *path) {
-	const size_t size = 1024 * 1024 * objc_getRamInMb();
+	// Classic RAM is capped at 1 GB (see main_unix.cpp)
+	const size_t size = 1024 * 1024 * (size_t)(objc_getRamInMb() < 1024 ? objc_getRamInMb() : 1024);
 	void *data = (void *)Mac2HostAddr(0x10000000);
 	if(data != NULL)
 	{

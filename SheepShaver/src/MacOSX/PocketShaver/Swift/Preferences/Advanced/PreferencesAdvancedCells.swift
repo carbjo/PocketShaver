@@ -302,6 +302,8 @@ extension PreferencesGeneralRamSetting {
 		switch self {
 		case .n1024:
 			"1 GB"
+		case .n2048:
+			"2 GB"
 		default:
 			"\(ramInMB) MB"
 		}

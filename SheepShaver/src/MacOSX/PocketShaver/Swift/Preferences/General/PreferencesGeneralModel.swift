@@ -22,6 +22,8 @@ enum PreferencesGeneralRamSetting: Int, CaseIterable {
 	case n256
 	case n512
 	case n1024
+	// Mac OS X guest only; the classic core caps RAM at 1 GB.
+	case n2048
 }
 
 class PreferencesGeneralModel {

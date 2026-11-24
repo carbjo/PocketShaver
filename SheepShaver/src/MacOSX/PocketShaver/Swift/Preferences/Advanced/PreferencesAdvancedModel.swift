@@ -321,11 +321,14 @@ extension PreferencesGeneralRamSetting {
 		case .n256: 256
 		case .n512: 512
 		case .n1024: 1024
+		case .n2048: 2048
 		}
 	}
 
 	init(ramInMB: Int) {
-		if ramInMB >= Self.n1024.ramInMB {
+		if ramInMB >= Self.n2048.ramInMB {
+			self = .n2048
+		} else if ramInMB >= Self.n1024.ramInMB {
 			self = .n1024
 		} else if ramInMB >= Self.n512.ramInMB {
 			self = .n512

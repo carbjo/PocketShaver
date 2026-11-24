@@ -1011,7 +1011,7 @@
 		DMC10A1B2C3D4E5F60001 /* display_mode_controller.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = display_mode_controller.cpp; path = ../gfxaccel/display_mode_controller.cpp; sourceTree = SOURCE_ROOT; };
 		DMC10A1B2C3D4E5F60002 /* display_mode_controller.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = display_mode_controller.h; sourceTree = "<group>"; };
 		E204B91C28BC3B640081FDCA /* libkpx_cpu_ios.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libkpx_cpu_ios.a; sourceTree = BUILT_PRODUCTS_DIR; };
-		E204B98A28BC3EBE0081FDCA /* PocketShaver.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PocketShaver.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E204B98A28BC3EBE0081FDCA /* PocketShaverX.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PocketShaverX.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E204B99E28BC7BF00081FDCA /* iOS Launch Screen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; path = "iOS Launch Screen.storyboard"; sourceTree = "<group>"; };
 		E204B9A428BC7BF10081FDCA /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		E204B9AE28BC7BF10081FDCA /* main.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
@@ -1249,7 +1249,7 @@
 				0856CCC114A99E1C000B1711 /* SheepShaver.app */,
 				0846E49A14B124DE00574779 /* libkpx_cpu.a */,
 				E204B91C28BC3B640081FDCA /* libkpx_cpu_ios.a */,
-				E204B98A28BC3EBE0081FDCA /* PocketShaver.app */,
+				E204B98A28BC3EBE0081FDCA /* PocketShaverX.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -2547,9 +2547,9 @@
 			productReference = E204B91C28BC3B640081FDCA /* libkpx_cpu_ios.a */;
 			productType = "com.apple.product-type.library.static";
 		};
-		E204B92728BC3EBE0081FDCA /* PocketShaver */ = {
+		E204B92728BC3EBE0081FDCA /* PocketShaverX */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = E204B98728BC3EBE0081FDCA /* Build configuration list for PBXNativeTarget "PocketShaver" */;
+			buildConfigurationList = E204B98728BC3EBE0081FDCA /* Build configuration list for PBXNativeTarget "PocketShaverX" */;
 			buildPhases = (
 				E204B93228BC3EBE0081FDCA /* Sources */,
 				E204B97D28BC3EBE0081FDCA /* Frameworks */,
@@ -2561,9 +2561,9 @@
 			dependencies = (
 				E204BA0728BC82FC0081FDCA /* PBXTargetDependency */,
 			);
-			name = PocketShaver;
+			name = PocketShaverX;
 			productName = SheepShaver;
-			productReference = E204B98A28BC3EBE0081FDCA /* PocketShaver.app */;
+			productReference = E204B98A28BC3EBE0081FDCA /* PocketShaverX.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -2597,7 +2597,7 @@
 			targets = (
 				0856CCC014A99E1C000B1711 /* SheepShaver */,
 				0846E49914B124DE00574779 /* kpx_cpu */,
-				E204B92728BC3EBE0081FDCA /* PocketShaver */,
+				E204B92728BC3EBE0081FDCA /* PocketShaverX */,
 				E204B90028BC3B640081FDCA /* kpx_cpu_ios */,
 			);
 		};
@@ -3576,6 +3576,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_ENTITLEMENTS = SheepShaver.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "PocketShaver-iOS.entitlements";
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "PocketShaver-Catalyst.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
@@ -3720,6 +3721,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_ENTITLEMENTS = SheepShaver.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "PocketShaver-iOS.entitlements";
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "PocketShaver-Catalyst.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
@@ -3866,7 +3868,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		E204B98728BC3EBE0081FDCA /* Build configuration list for PBXNativeTarget "PocketShaver" */ = {
+		E204B98728BC3EBE0081FDCA /* Build configuration list for PBXNativeTarget "PocketShaverX" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				E204B98828BC3EBE0081FDCA /* Debug */,

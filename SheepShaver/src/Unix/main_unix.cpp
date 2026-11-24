@@ -1124,7 +1124,10 @@ int main(int argc, char *argv[])
 	if (!check_prefs())
 		goto quit;
 	
-	RAMSize = objc_getRamInMb() * 1024 * 1024;
+	// The classic core's RAM must fit in the 0x60000000 MEM_BULK block below
+	// the ROM, so it stays capped at 1 GB. Larger settings (2 GB) only apply
+	// to the Mac OS X guest, which allocates its own RAM in OsxGuestMain().
+	RAMSize = (objc_getRamInMb() < 1024 ? objc_getRamInMb() : 1024) * 1024 * 1024;
 #else
 	RAMSize = PrefsFindInt32("ramsize");
 	if (RAMSize <= 1000) {
@@ -1252,6 +1255,10 @@ int main(int argc, char *argv[])
 	
 	for (;;) {
 		if (OsxGuestRequested()) {
+#if TARGET_OS_IPHONE
+			// The OS X guest reads "ramsize" (in MB); feed it the app's setting.
+			PrefsReplaceInt32("ramsize", objc_getRamInMb());
+#endif
 			int result = OsxGuestMain();
 			if (result != 2) {
 				PrefsExit();

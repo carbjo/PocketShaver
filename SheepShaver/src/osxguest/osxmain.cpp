@@ -69,6 +69,7 @@ static FILE *OsxGuestOpenLog(const char *name, const char *mode)
 #define OSXSLICE 262144
 
 #define OSXDEFAULTRAM (256 * 1024 * 1024)
+#define OSXMAXRAM 0x80000000LL
 #define OSXFRAMERATE 60
 #define OSXFRAMERATEMAX 240
 #define OSXSETTLEMS 3000
@@ -1842,7 +1843,7 @@ static int OsxGuestRunSession(OsxSession *session)
 	int bootbus;
 	int bootunit;
 	FILE *dump;
-	int32 ramsize;
+	int64 ramsize;
 #if OSXG5
 	Osx970 *core;
 #endif
@@ -1867,11 +1868,15 @@ static int OsxGuestRunSession(OsxSession *session)
 		return 1;
 	}
 	machine->console = OsxGuestOpenLog("osxconsole.log", "w");
+	// "ramsize" is in MB up to 4096, otherwise in bytes. Low RAM must stay
+	// below the PCI window at 0x80000000 (OSXVRAMBASE sits just above it).
 	ramsize = PrefsFindInt32("ramsize");
-	if (ramsize > 0 && ramsize <= 1024)
-		ramsize *= 1024 * 1024;
+	if (ramsize > 0 && ramsize <= 4096)
+		ramsize <<= 20;
 	if (ramsize < 128 * 1024 * 1024)
 		ramsize = OSXDEFAULTRAM;
+	if (ramsize > OSXMAXRAM)
+		ramsize = OSXMAXRAM;
 	machine->ramsize = (uint32)ramsize & ~0xfffffu;
 #if OSXG5
 	if (PrefsFindString("osxmodel") && strcmp(PrefsFindString("osxmodel"), "PowerMac7,3") == 0 && PrefsFindInt32("ramsize") > 2048 && PrefsFindInt32("ramsize") <= 4096) {
