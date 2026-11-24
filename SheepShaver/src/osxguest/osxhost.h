@@ -54,6 +54,13 @@ void OsxGuestAudioCloseHost(OsxAudio *audio);
 void *OsxGuestAudioStartHost(OsxAudio *audio);
 char *OsxGuestHostClipboardGet(void);
 void OsxGuestHostClipboardSet(const char *text);
+// Nonzero while the host wants the clipboard bridge to run at the next event
+// loop receive regardless of its poll intervals (content waiting for the
+// guest, or a requested read of the guest clipboard)
+int OsxGuestHostClipboardUrgent(void);
+// A read of the guest clipboard just finished (anything new already went
+// through OsxGuestHostClipboardSet)
+void OsxGuestHostClipboardFetched(void);
 
 void *OsxGuestHostNetOpen(const uint8 *address);
 void OsxGuestHostNetClose(void *network);

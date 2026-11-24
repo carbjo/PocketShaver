@@ -27,8 +27,10 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <ImageIO/ImageIO.h>
 #import <os/lock.h>
+#include <atomic>
 
 #include "clip.h"
+#include "adb.h"
 #include "main.h"
 #include "cpu_emulation.h"
 #include "emul_op.h"
@@ -145,6 +147,13 @@ static NSString *g_last_published_uuid = nil;
 static NSString *g_last_stash_signature = nil;
 
 static id g_pasteboard_observers[3] = { nil, nil, nil };
+
+// Mac OS X guest bridge state (see OsxGuestClip* below)
+static std::atomic<bool> g_osx_guest_active(false);		// an OS X guest session uses the bridge
+static std::atomic<bool> g_osx_host_pending(false);		// host content waits for the guest
+static std::atomic<bool> g_osx_fetch_requested(false);	// guest-to-host key waits for a guest read
+static int g_osx_fetch_generation = 0;					// main thread only
+static void OsxGuestClipWake(void);
 
 /*
  *  Big-endian field access for packed 'styl' records
@@ -1829,6 +1838,11 @@ void SyncHostPasteboardToPending(void)
 	g_pending_host_flavors = ([flavors count] ? [flavors copy] : nil);
 	os_unfair_lock_unlock(&g_pending_lock);
 
+	if (g_osx_guest_active && (aStr || str || pictData || image || [flavors count])) {
+		g_osx_host_pending = true;
+		OsxGuestClipWake();
+	}
+
 	if (g_pending_host_pict || g_pending_host_image) {
 		[LocalNotificationObjCProxy sendClipboardSharingHostToGuestWithContent:ClipboardSharingContentImage];
 	} else if (g_pending_host_attr || g_pending_host_text || g_pending_host_flavors) {
@@ -1857,6 +1871,14 @@ void ClipInit(void)
 {
 	dispatch_async(dispatch_get_main_queue(), ^{
 		NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+		// Idempotent: a session switch between the OS X guest and the classic
+		// path may init again without an exit in between
+		for (int i = 0; i < 3; i++) {
+			if (g_pasteboard_observers[i]) {
+				[nc removeObserver:g_pasteboard_observers[i]];
+				g_pasteboard_observers[i] = nil;
+			}
+		}
 		void (^sync)(NSNotification *) = ^(NSNotification *notification) {
 			if (objc_getIsClipboardSharingAutomatic()) {
 				RequestHostPasteboardSync();
@@ -1879,6 +1901,152 @@ void ClipInit(void)
 			RequestHostPasteboardSync();
 		}
 	});
+}
+
+/*
+ *	Mac OS X guest bridge (osxguest/osxclip.cpp, via osxhost_sdl.cpp).
+ *	Plain text only, but through the same pending slots, pasteboard observers
+ *	and automatic/manual gating as the classic scrap: the host pasteboard is
+ *	only read on activation/change (automatic) or the manual copy key, never
+ *	polled.
+ *
+ *	Unlike the classic scrap, the guest side is not called when a guest app
+ *	pastes or copies: the bridge only gets a turn when a guest event loop waits
+ *	for its next message. So host content becoming pending, and the manual
+ *	guest-to-host key, wake the guest and mark the bridge urgent; the
+ *	guest-to-host key then writes to the host once that fresh guest read is done.
+ */
+
+// Main thread. A lone Control tap reaches the frontmost guest app as a
+// flagsChanged event, which wakes its event loop without other effects.
+static void OsxGuestClipWake(void)
+{
+	ADBKeyDown(0x36);
+	ADBKeyUp(0x36);
+}
+
+// Emulator thread
+static void OsxGuestClipStart(void)
+{
+	static bool started = false;
+	if (!started) {
+		started = true;
+		g_osx_guest_active = true;
+		ClipInit();
+	}
+}
+
+// Emulator thread
+char *OsxGuestClipTakeHostText(void)
+{
+	OsxGuestClipStart();
+
+	if (!g_osx_host_pending.exchange(false))
+		return NULL;
+
+	os_unfair_lock_lock(&g_pending_lock);
+	NSAttributedString *attr = g_pending_host_attr;
+	NSString *text = g_pending_host_text;
+	g_pending_host_attr = nil;
+	g_pending_host_text = nil;
+	g_pending_host_pict = nil;
+	g_pending_host_image = nil;
+	g_pending_host_flavors = nil;
+	os_unfair_lock_unlock(&g_pending_lock);
+
+	char *result = NULL;
+	@autoreleasepool {
+		NSString *str = attr ? [attr string] : text;
+		const char *utf8 = [str length] ? [str UTF8String] : NULL;
+		if (utf8)
+			result = strdup(utf8);
+	}
+
+	if (result) {
+		// The guest is about to hold the host's content, so an earlier guest
+		// copy must no longer go to the host on the guest-to-host key
+		dispatch_async(dispatch_get_main_queue(), ^{
+			g_pending_guest_scrap = nil;
+		});
+	}
+	return result;
+}
+
+// Emulator thread
+void OsxGuestClipPublishGuestText(const char *utf8)
+{
+	OsxGuestClipStart();
+
+	@autoreleasepool {
+		NSString *plain = utf8 ? [NSString stringWithUTF8String:utf8] : nil;
+		if (![plain length])
+			return;
+
+		NSString *publishUUID = [[NSUUID UUID] UUIDString];
+		NSMutableDictionary<NSString *, id> *scrap = [NSMutableDictionary dictionary];
+		[scrap setObject:plain forKey:kPasteboardTypeUTF8];
+		[scrap setObject:publishUUID forKey:kPasteboardTypeMarker];
+
+		CLIP_LOG("osx guest publish -> host: %lu chars", (unsigned long)[plain length]);
+
+		// The guest's copy supersedes any host content still waiting to be injected
+		g_osx_host_pending = false;
+		os_unfair_lock_lock(&g_pending_lock);
+		g_pending_host_attr = nil;
+		g_pending_host_text = nil;
+		g_pending_host_pict = nil;
+		g_pending_host_image = nil;
+		g_pending_host_flavors = nil;
+		os_unfair_lock_unlock(&g_pending_lock);
+
+		// The guest scrap is only touched on the main thread; manual mode leaves
+		// it pending for the guest-to-host key
+		bool automatic = objc_getIsClipboardSharingAutomatic();
+		dispatch_async(dispatch_get_main_queue(), ^{
+			g_pending_guest_scrap = scrap;
+			if (automatic) {
+				g_last_published_uuid = publishUUID;
+				WritePendingGuestScrapToHostPasteboard();
+			}
+		});
+	}
+}
+
+// Emulator thread, on every guest event loop receive
+int OsxGuestClipUrgent(void)
+{
+	return g_osx_host_pending || g_osx_fetch_requested;
+}
+
+// Emulator thread: a guest clipboard read finished; its result (if new) is
+// already queued on the main thread by OsxGuestClipPublishGuestText
+void OsxGuestClipFetched(void)
+{
+	if (g_osx_fetch_requested.exchange(false)) {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			WritePendingGuestScrapToHostPasteboard();
+		});
+	}
+}
+
+// Main thread, from the manual guest-to-host key. Returns false when no OS X
+// guest uses the bridge, so the classic path handles the key.
+bool OsxGuestClipRequestGuestToHost(void)
+{
+	if (!g_osx_guest_active)
+		return false;
+
+	int generation = ++g_osx_fetch_generation;
+	g_osx_fetch_requested = true;
+	OsxGuestClipWake();
+
+	// If the guest does not get to it (busy, or no event loop running), copy
+	// whatever the bridge last read
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+		if (generation == g_osx_fetch_generation && g_osx_fetch_requested.exchange(false))
+			WritePendingGuestScrapToHostPasteboard();
+	});
+	return true;
 }
 
 /*

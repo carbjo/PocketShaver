@@ -340,6 +340,15 @@ void OsxGuestHostClipboardSet(const char *text)
 	SflUiClipboardSet(text, strlen(text));
 }
 
+int OsxGuestHostClipboardUrgent(void)
+{
+	return 0;
+}
+
+void OsxGuestHostClipboardFetched(void)
+{
+}
+
 #define OSXNETQUEUE 32
 
 struct OsxSflNetwork {

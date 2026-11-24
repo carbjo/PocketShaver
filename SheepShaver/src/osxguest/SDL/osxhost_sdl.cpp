@@ -40,6 +40,13 @@ extern "C" void PocketShaverRemoveSDLPinchGestures(void);
 #include "OverlayViewControllerObjC.h"
 #include "MiscellaneousSettingsObjCCppHeader.h"
 #include "adb.h"
+// clip_ios.mm: host clipboard through PocketShaver's clipboard sharing, which
+// honors the automatic/manual setting and never polls UIPasteboard (reading it
+// shows iOS's paste permission prompt)
+char *OsxGuestClipTakeHostText(void);
+void OsxGuestClipPublishGuestText(const char *utf8);
+int OsxGuestClipUrgent(void);
+void OsxGuestClipFetched(void);
 #endif
 #if TARGET_OS_MACCATALYST
 // Defined in PreferencesViewControllerObjC.mm - drains AppKit's NSEvent queue so
@@ -1387,7 +1394,9 @@ void *OsxGuestAudioStartHost(OsxAudio *audio)
 
 char *OsxGuestHostClipboardGet(void)
 {
-#if SDL_VERSION_ATLEAST(2, 0, 0)
+#if TARGET_OS_IPHONE
+	return OsxGuestClipTakeHostText();
+#elif SDL_VERSION_ATLEAST(2, 0, 0)
 	char *text;
 	char *copy;
 	if (!SDL_HasClipboardText())
@@ -1427,6 +1436,22 @@ char *OsxGuestHostClipboardGet(void)
 #endif
 }
 
+int OsxGuestHostClipboardUrgent(void)
+{
+#if TARGET_OS_IPHONE
+	return OsxGuestClipUrgent();
+#else
+	return 0;
+#endif
+}
+
+void OsxGuestHostClipboardFetched(void)
+{
+#if TARGET_OS_IPHONE
+	OsxGuestClipFetched();
+#endif
+}
+
 void OsxGuestHostClipboardSet(const char *text)
 {
 #if !SDL_VERSION_ATLEAST(2, 0, 0) && defined(_WIN32)
@@ -1436,7 +1461,9 @@ void OsxGuestHostClipboardSet(const char *text)
 	int index;
 	int used;
 #endif
-#if SDL_VERSION_ATLEAST(2, 0, 0)
+#if TARGET_OS_IPHONE
+	OsxGuestClipPublishGuestText(text);
+#elif SDL_VERSION_ATLEAST(2, 0, 0)
 	SDL_SetClipboardText(text);
 #elif defined(_WIN32)
 	size = MultiByteToWideChar(CP_UTF8, 0, text, -1, NULL, 0);

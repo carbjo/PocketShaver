@@ -13,5 +13,8 @@ void objc_copyHostClipboardToGuestScrap() {
 }
 
 void objc_copyGuestScrapToHostClipboard() {
-	WritePendingGuestScrapToHostPasteboard();
+	// The OS X guest first needs a fresh read of its clipboard; the write to
+	// the host follows when that is done
+	if (!OsxGuestClipRequestGuestToHost())
+		WritePendingGuestScrapToHostPasteboard();
 }

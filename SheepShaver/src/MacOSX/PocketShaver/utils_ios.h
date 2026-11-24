@@ -98,5 +98,6 @@ extern void setup_frame_rate();
 extern void set_input_disabled(bool is_disabled);
 extern void SyncHostPasteboardToPending(void);
 extern void WritePendingGuestScrapToHostPasteboard(void);
+extern bool OsxGuestClipRequestGuestToHost(void);
 
 #endif

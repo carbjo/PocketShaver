@@ -296,6 +296,8 @@ static int OsxGuestFinish(OsxClip *clip, OsxCpu *cpu)
 	clip->busy = 0;
 	free(clip->pending);
 	clip->pending = NULL;
+	if (clip->task == CLIPTASKGET)
+		OsxGuestHostClipboardFetched();
 	return 0;
 }
 
@@ -479,6 +481,7 @@ int OsxGuestClipSyscall(OsxMachine *machine, OsxCpu *cpu)
 	uint32 hash;
 	uint32 index;
 	uint64 now;
+	int urgent;
 	clip = &machine->clip;
 	if (!clip->ready || !(cpu->msr & OSXMSRPR))
 		return 0;
@@ -510,7 +513,10 @@ int OsxGuestClipSyscall(OsxMachine *machine, OsxCpu *cpu)
 		clip->functions[OSXCLIPDOCK] = 0;
 	}
 	now = OsxGuestHostNanoseconds();
-	if (now - clip->lastput < CLIPPUTINTERVAL || !OsxGuestEventLoopThread(clip, cpu))
+	// The bridge only gets a turn when an event loop waits for a message, so a
+	// host request (made right after the host woke the guest) skips the intervals
+	urgent = OsxGuestHostClipboardUrgent();
+	if ((!urgent && now - clip->lastput < CLIPPUTINTERVAL) || !OsxGuestEventLoopThread(clip, cpu))
 		return 0;
 #if OSXSMP
 	if (!OsxGuestSmpClaimHost(cpu))
@@ -539,7 +545,7 @@ int OsxGuestClipSyscall(OsxMachine *machine, OsxCpu *cpu)
 		}
 	}
 	free(data);
-	if (now - clip->lastget < CLIPGETINTERVAL)
+	if (!urgent && now - clip->lastget < CLIPGETINTERVAL)
 		return 0;
 	clip->lastget = now;
 	return OsxGuestBegin(machine, cpu, CLIPTASKGET);
