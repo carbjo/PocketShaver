@@ -51,6 +51,9 @@ void objc_reportVideoSize(unsigned short width, unsigned short height, unsigned 
 
 	ADBConfigure(width, height, tolerance);
 	[InputInteractionModelObjC configureWithOffsetX:offsetModeX offsetY:offsetModeY];
+	// A resolution change can re-host the overlay's view mid-gesture, after
+	// which its touches never end; the overlay drops the gesture in flight
+	[LocalNotificationObjCProxy sendVideoSizeChanged];
 
 	BOOL isClassicResolution = (width == 640 && height == 480) ||
 								(width == 800 && height == 600) ||

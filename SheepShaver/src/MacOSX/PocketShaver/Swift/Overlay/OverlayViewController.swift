@@ -313,6 +313,7 @@ public class OverlayViewController: UIViewController {
 		LocalNotification.observe(.enteredKeyboardModeWhileUsingHardwareKeyboard, self, #selector(handleEnteredKeyboardModeWhileUsingHardwareKeyboard))
 		LocalNotification.observe(.clipboardSharingGuestToHost, self, #selector(displayClipboardSharingGuestToHostPerformed))
 		LocalNotification.observe(.clipboardSharingHostToGuest, self, #selector(displayClipboardSharingHostToGuestPerformed))
+		LocalNotification.observe(.videoSizeChanged, self, #selector(cancelGestureInProgress))
 		NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillChangePosition), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(keyboardDidChangePosition), name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
 	}
@@ -478,6 +479,32 @@ public class OverlayViewController: UIViewController {
 
 		dragInteractionModel.hasDraggedSecondFingerOverThreshold = { [weak self] result in
 			self?.inputInteractionModel.handleSecondFingerReleaseResultIfEligible(result)
+		}
+	}
+
+	/// A resolution change can re-host this view while fingers are down, and
+	/// their touches then never end here. Drop the gesture without committing
+	/// it: the overlay keeps its state and the gamepad returns to rest.
+	@objc
+	private func cancelGestureInProgress() {
+		let draggingMode = gestureInputView.cancelGesture()
+		dragInteractionModel.cancelGesture()
+
+		switch draggingMode {
+		case .threeFingers:
+			gamepadLayerView.layer.removeAllAnimations()
+			previousGamepadLayerView.layer.removeAllAnimations()
+			nextGamepadLayerView.layer.removeAllAnimations()
+			switch state {
+			case .normal, .showingKeyboard:
+				transformAllGamepadLayoutViews(.init(translationX: 0, y: -view.bounds.size.height))
+			case .showingGamepad, .editingGamepad:
+				transformAllGamepadLayoutViews(.identity)
+			}
+		case .twoFingers:
+			inputInteractionModel.cancelTwoFingerGesture()
+		case .none:
+			break
 		}
 	}
 

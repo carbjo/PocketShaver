@@ -23,6 +23,7 @@ enum LocalNotification: String {
 	case clipboardSharingSettingChanged
 	case clipboardSharingGuestToHost
 	case clipboardSharingHostToGuest
+	case videoSizeChanged
 
 	static func send(_ notification: LocalNotification, object: Any? = nil) {
 		NotificationCenter.default.post(
@@ -64,6 +65,14 @@ class LocalNotificationObjCProxy: NSObject {
 
 	static func sendDisplayPreferencesRequested() {
 		LocalNotification.send(.displayPreferencesRequested)
+	}
+
+	/// Posted on the main thread: the guest resolution changes from the
+	/// emulator thread, and observers touch UIKit.
+	static func sendVideoSizeChanged() {
+		DispatchQueue.main.async {
+			LocalNotification.send(.videoSizeChanged)
+		}
 	}
 
 	static func sendCatalystFullscreenStateChanged() {

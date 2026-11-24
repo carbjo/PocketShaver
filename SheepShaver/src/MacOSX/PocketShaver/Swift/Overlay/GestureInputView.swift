@@ -21,6 +21,9 @@ class GestureInputView: UIView {
 	}
 
 	private var touchDictionary = [UITouch: CGPoint]()
+	/// Touches of a cancelled gesture. They are ignored until they end, so the
+	/// fingers still down don't resume the gesture or count toward a new one.
+	private var cancelledTouches = Set<UITouch>()
 	private var draggingMode: DraggingMode = .none
 	private var secondFingerTouch: UITouch?
 	private var state: OverlayState
@@ -127,6 +130,11 @@ class GestureInputView: UIView {
 	override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
 		super.touchesMoved(touches, with: event)
 
+		let touches = touches.subtracting(cancelledTouches)
+		guard !touches.isEmpty else {
+			return
+		}
+
 #if targetEnvironment(macCatalyst)
 		// A Catalyst mouse drag arrives as a single touch. Route it through the
 		// same bypass, since hover only fires with no button pressed.
@@ -201,6 +209,11 @@ class GestureInputView: UIView {
 	override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
 		super.touchesEnded(touches, with: event)
 
+		let touches = removingCancelledTouches(from: touches)
+		guard !touches.isEmpty else {
+			return
+		}
+
 		for touch in touches {
 			touchDictionary[touch] = nil
 		}
@@ -236,7 +249,12 @@ class GestureInputView: UIView {
 
 	override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
 		super.touchesCancelled(touches, with: event)
-		
+
+		let touches = removingCancelledTouches(from: touches)
+		guard !touches.isEmpty else {
+			return
+		}
+
 		for touch in touches {
 			touchDictionary[touch] = nil
 		}
@@ -250,6 +268,30 @@ class GestureInputView: UIView {
 				didReleaseThreeFingerGesture?()
 			}
 		}
+	}
+
+	/// Drops the gesture in flight without reporting a release, for when the
+	/// view is re-hosted mid-gesture and its touches may never end here.
+	/// Returns the dragging mode the gesture was in.
+	@discardableResult
+	func cancelGesture() -> DraggingMode {
+		// A touch whose end never reached this view stays here until now
+		cancelledTouches = cancelledTouches.filter { $0.phase != .ended && $0.phase != .cancelled }
+		cancelledTouches.formUnion(touchDictionary.keys)
+		touchDictionary.removeAll()
+		secondFingerTouch = nil
+
+		let draggingModeAtCancel = draggingMode
+		draggingMode = .none
+		return draggingModeAtCancel
+	}
+
+	/// Forgets the cancelled touches among `touches`, which have now ended,
+	/// and returns the rest
+	private func removingCancelledTouches(from touches: Set<UITouch>) -> Set<UITouch> {
+		let cancelled = touches.intersection(cancelledTouches)
+		cancelledTouches.subtract(cancelled)
+		return touches.subtracting(cancelled)
 	}
 
 	func set(state: OverlayState) {

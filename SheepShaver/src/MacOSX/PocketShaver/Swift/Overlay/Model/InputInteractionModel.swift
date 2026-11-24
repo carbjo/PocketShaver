@@ -286,7 +286,17 @@ class InputInteractionModel {
 
 	func handleFinishTwoFingerGesture() {
 		endSecondFingerClickIfEligible(mustPerformClick: true)
+		endSecondFingerDragIfNeeded()
+	}
 
+	/// Ends a two-finger gesture that was cancelled instead of released:
+	/// releases a held second-finger click but never clicks
+	func cancelTwoFingerGesture() {
+		endSecondFingerClickIfEligible(mustPerformClick: false)
+		endSecondFingerDragIfNeeded()
+	}
+
+	private func endSecondFingerDragIfNeeded() {
 		if isSecondFingerDragging {
 			isSecondFingerDragging = false
 

@@ -217,6 +217,15 @@ class DragInteractionModel {
 		hasReportedDraggedSecondFingerOverThreshold = false
 	}
 
+	/// Forgets a gesture that was cancelled instead of released
+	func cancelGesture() {
+		threeFingerGestureDragDelta = .zero
+		threeFingerGestureDragDeltaSinceLatestHapticFeedback = .zero
+		twoFingerGestureDragDeltaSinceLatestHapticFeedback = .zero
+		secondFingerGestureDragDelta = .zero
+		hasReportedDraggedSecondFingerOverThreshold = false
+	}
+
 	private func getSecondFingerReleaseResult() -> SecondFingerReleaseResult {
 		let twoPi = CGFloat.pi * 2
 		let angle = atan2(secondFingerGestureDragDelta.dy, secondFingerGestureDragDelta.dx)
