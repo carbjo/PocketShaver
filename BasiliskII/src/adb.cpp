@@ -2272,6 +2272,7 @@ void ADBSetHoverGestureDragging(bool is_on) {
  */
 
 void (*ADBHostWindowPointHandler)(double winX, double winY) = NULL;
+void (*ADBHostRelativeMouseHandler)(bool on) = NULL;
 
 void ADBHostAttach(void)
 {
@@ -2282,9 +2283,9 @@ void ADBHostAttach(void)
 	// Nothing queued for, or measured by, an earlier session carries over
 	key_read_ptr = key_write_ptr;
 	button_read_ptr = button_write_ptr;
+	// Hover mode and its offsets stay: the overlay's model owns them and
+	// reapplies them when the guest's screen size is reported
 	relative_mouse = false;
-	hover_mode = false;
-	offset_x = offset_y = 0;
 	mouse_down = false;
 	is_animating = false;
 	is_hover_gesture_dragging = false;
@@ -2293,6 +2294,7 @@ void ADBHostAttach(void)
 void ADBHostDetach(void)
 {
 	ADBHostWindowPointHandler = NULL;
+	ADBHostRelativeMouseHandler = NULL;
 	host_drained = false;
 	key_read_ptr = key_write_ptr;
 	button_read_ptr = button_write_ptr;
@@ -2313,6 +2315,16 @@ bool ADBHostReadPointer(int *x, int *y)
 		mouse_x = mouse_y = 0;
 	B2_unlock_mutex(mouse_lock);
 	return relative;
+}
+
+void ADBHostSetPointer(int x, int y)
+{
+	B2_lock_mutex(mouse_lock);
+	if (!relative_mouse) {
+		mouse_x = x;
+		mouse_y = y;
+	}
+	B2_unlock_mutex(mouse_lock);
 }
 
 bool ADBHostReadEdge(int *kind, int *code, bool *down, int *x, int *y)

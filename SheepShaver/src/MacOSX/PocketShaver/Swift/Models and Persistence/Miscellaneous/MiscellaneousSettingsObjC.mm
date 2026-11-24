@@ -13,6 +13,13 @@
 #include "utils_ios.h"
 
 void cpp_setRelativeMouseMode(BOOL isOn) {
+	// The OS X guest has no classic video driver (drv) to grab the mouse
+	if (ADBHostRelativeMouseHandler) {
+		if (!isOn && objc_getRelateiveMouseModeSettingIsAlwaysOn())
+			return;
+		ADBHostRelativeMouseHandler(isOn);
+		return;
+	}
 	if (isOn) {
 		set_relative_mouse_enabled();
 	} else {
@@ -21,12 +28,21 @@ void cpp_setRelativeMouseMode(BOOL isOn) {
 }
 
 void cpp_setRelativeMouseModeAutomatic() {
+	// Automatic follows classic games asking for relative motion (suggest_mouse_grab)
+	if (ADBHostRelativeMouseHandler) {
+		cpp_setRelativeMouseMode(false);
+		return;
+	}
 	set_relative_mouse_automatic();
 }
 
 void cpp_toggle_relative_mouse_on_main() {
 	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.001 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
 		// Delay to not be inside event pump when calling
+		if (ADBHostRelativeMouseHandler) {
+			cpp_setRelativeMouseMode(!ADBIsRelativeMouseMode());
+			return;
+		}
 		toggle_relative_mouse();
 	});
 }

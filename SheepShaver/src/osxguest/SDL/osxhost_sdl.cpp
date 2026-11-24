@@ -35,6 +35,7 @@
 #include <vector>
 #include "MonitorResolutionsObjC.h"
 #include "OverlayViewControllerObjC.h"
+#include "MiscellaneousSettingsObjCCppHeader.h"
 #include "adb.h"
 #endif
 #if TARGET_OS_MACCATALYST
@@ -395,6 +396,30 @@ static void OsxGuestHostSendPointer(OsxHostVideo *video, int x, int y)
 	video->input(video->context, OSXHOSTMOUSE, x, y);
 }
 
+// ADB's cursor to the guest. In ADB's relative mode (the overlay's
+// second-finger drag, or relative mouse turned on) ADB holds motion, which
+// moves the guest's absolute pointer unless the guest has captured it.
+static void OsxGuestHostDrainPointer(OsxHostVideo *video)
+{
+	int x, y;
+	if (ADBHostReadPointer(&x, &y)) {
+		if (!x && !y)
+			return;
+		if (video->captured) {
+			video->input(video->context, OSXHOSTMOTION, x, y);
+			return;
+		}
+		x += video->adbx;
+		y += video->adby;
+		if (x < 0) x = 0;
+		if (y < 0) y = 0;
+		if (x >= video->width) x = video->width - 1;
+		if (y >= video->height) y = video->height - 1;
+		OsxGuestHostSendPointer(video, x, y);
+	} else if (!video->captured)
+		OsxGuestHostSendPointer(video, x, y);
+}
+
 static void OsxGuestHostDrainAdb(OsxHostVideo *video)
 {
 	int kind, code, x, y;
@@ -404,16 +429,46 @@ static void OsxGuestHostDrainAdb(OsxHostVideo *video)
 			video->input(video->context, OSXHOSTKEY, code, down ? 1 : 0);
 			continue;
 		}
-		// A captured pointer moves by SDL's relative motion alone
-		if (!video->captured)
+		// A button's queued position is a cursor position only in absolute
+		// mode; otherwise the motion so far goes out first. A captured pointer
+		// moves by SDL's relative motion alone.
+		if (video->captured || ADBIsRelativeMouseMode())
+			OsxGuestHostDrainPointer(video);
+		else
 			OsxGuestHostSendPointer(video, x, y);
 		video->input(video->context, OSXHOSTBUTTON, code, down ? 1 : 0);
 	}
-	if (ADBHostReadPointer(&x, &y)) {
-		if (x || y)
-			video->input(video->context, OSXHOSTMOTION, x, y);
-	} else if (!video->captured)
-		OsxGuestHostSendPointer(video, x, y);
+	OsxGuestHostDrainPointer(video);
+}
+
+// SDL reports relative motion while the guest captures the pointer or ADB is
+// in relative mode, as driver_base::update_mouse_grab does for classic
+static void OsxGuestHostUpdateSdlRelative(OsxHostVideo *video)
+{
+	int relative = video->captured || ADBIsRelativeMouseMode();
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+	SDL_SetWindowRelativeMouseMode(sdl_window, relative != 0);
+#else
+	SDL_SetRelativeMouseMode(relative ? SDL_TRUE : SDL_FALSE);
+#endif
+}
+
+// cpp_setRelativeMouseMode in place of driver_base::grab_mouse/ungrab_mouse
+static void OsxGuestHostRelativeMouse(bool on)
+{
+	OsxHostVideo *video = osx_adb_video;
+	if (!video || on == ADBIsRelativeMouseMode())
+		return;
+	// Motion measured in the mode that is ending goes out first
+	OsxGuestHostDrainPointer(video);
+	ADBSetRelMouseMode(on);
+	// ADBSetRelMouseMode zeroes the cursor; absolute mode (and the hover
+	// side detection) resumes from where relative motion left the pointer
+	if (!on)
+		ADBHostSetPointer(video->adbx, video->adby);
+	OsxGuestHostUpdateSdlRelative(video);
+	// What grab_mouse/ungrab_mouse report, which the overlay's model expects
+	objc_reportRelativeMouseModeDisabled();
 }
 #endif
 
@@ -488,8 +543,11 @@ OsxHostVideo *OsxGuestHostOpen(int width, int height, OsxHostInput input, void *
 	// OS X guest never runs. SDL's view controller exists now that the window
 	// is open; a session restart finds the overlay already embedded.
 	ADBHostAttach();
+	// Classic sets this in its video driver's init (video_sdl2.cpp)
+	ADBSetTouchInput(!objc_getIPadMousePassthroughOn());
 	osx_adb_video = video;
 	ADBHostWindowPointHandler = OsxGuestHostWindowPoint;
+	ADBHostRelativeMouseHandler = OsxGuestHostRelativeMouse;
 	objc_initOverlayViewController();
 	// Touch/ADB mapping and overlay offsets follow the guest size. The depth
 	// argument only flags 8/16-bit classic modes, which the OS X guest lacks.
@@ -506,7 +564,10 @@ void OsxGuestHostSuspendFrame(OsxHostVideo *video, uint8 *present)
 void OsxGuestHostCapturePointer(OsxHostVideo *video, int capture)
 {
 	video->captured = capture;
-#if SDL_VERSION_ATLEAST(3, 0, 0)
+#if TARGET_OS_IPHONE
+	// The overlay's relative mode may also be holding SDL relative
+	OsxGuestHostUpdateSdlRelative(video);
+#elif SDL_VERSION_ATLEAST(3, 0, 0)
 	SDL_SetWindowRelativeMouseMode(sdl_window, capture != 0);
 #elif SDL_VERSION_ATLEAST(2, 0, 0)
 	if (capture)
@@ -940,6 +1001,11 @@ void OsxGuestHostEvents(OsxHostVideo *video, const uint8 *vram)
 				break;
 			}
 #if TARGET_OS_IPHONE
+			// Second-finger drag / relative mouse: motion, as classic's grab
+			if (ADBIsRelativeMouseMode()) {
+				ADBMouseMoved((int)event.motion.xrel, (int)event.motion.yrel);
+				break;
+			}
 			// Hover mode: SDL synthesizes a cursor from every finger, while
 			// the steering finger arrives through OsxGuestHostWindowPoint
 			if (!ADBIsHoverModeActive()) {

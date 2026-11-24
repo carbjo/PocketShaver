@@ -81,8 +81,13 @@ extern bool ADBHostReadPointer(int *x, int *y);
 // cursor position the button was queued at; for ADB_HOST_KEY, code is a Mac key code.
 enum { ADB_HOST_KEY = 0, ADB_HOST_BUTTON = 1 };
 extern bool ADBHostReadEdge(int *kind, int *code, bool *down, int *x, int *y);
+// Places the absolute cursor (where relative motion left the guest's pointer)
+extern void ADBHostSetPointer(int x, int y);
 // Window-point cursor moves from the iOS gesture views (hover steering) go here
 // while set, instead of to the classic video driver.
 extern void (*ADBHostWindowPointHandler)(double winX, double winY);
+// Relative mouse mode requests (the overlay's second-finger drag and toggle)
+// go here while set, instead of to the classic video driver's mouse grab.
+extern void (*ADBHostRelativeMouseHandler)(bool on);
 
 #endif
