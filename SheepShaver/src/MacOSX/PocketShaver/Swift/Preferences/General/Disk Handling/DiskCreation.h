@@ -7,6 +7,7 @@
 
 #import <Foundation/Foundation.h>
 
+// Creates an empty, growable qcow2 image in the emulator's Documents directory.
 #ifdef __cplusplus
 extern "C"
 #endif

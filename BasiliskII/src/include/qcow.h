@@ -27,6 +27,7 @@
 
 typedef struct QcowImage QcowImage;
 
+int QcowCreate(const char *path, uint64 size);
 int QcowOpen(const char *path, int readonly, QcowImage **image);
 void QcowClose(QcowImage *image);
 size_t QcowRead(QcowImage *image, void *buffer, loff_t offset, size_t length);

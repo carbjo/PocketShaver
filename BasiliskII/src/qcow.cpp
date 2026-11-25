@@ -375,6 +375,57 @@ static QcowImage *OpenChain(const char *path, int readonly, int depth, int *stat
 	return image;
 }
 
+/*
+ *  Create an empty qcow2 (version 3) image with 64 KiB clusters.
+ *  Layout: cluster 0 header, 1 refcount table, 2 refcount block, 3.. L1 table.
+ *  The writer above cannot grow the L1 or refcount table, so both are sized
+ *  for the full virtual size here. One refcount table cluster addresses
+ *  16 TiB of image file, far beyond any size accepted below.
+ */
+int QcowCreate(const char *path, uint64 size)
+{
+	const uint32 bits = 16;
+	const uint64 clustersize = 1ULL << bits;
+	const uint64 l1coverage = clustersize << (bits - 3);
+	uint64 l1size;
+	uint64 metaclusters;
+	uint64 index;
+	uint8 *buffer;
+	FILE *file;
+	int ok;
+	if (size == 0 || (size & 511) != 0 || size > (1ULL << 41))
+		return 0;
+	l1size = (size + l1coverage - 1) / l1coverage;
+	metaclusters = 3 + (l1size * 8 + clustersize - 1) / clustersize;
+	buffer = (uint8 *)calloc((size_t)metaclusters, (size_t)clustersize);
+	if (buffer == NULL)
+		return 0;
+	ImageStoreBig32(buffer + 0, QCOWMAGIC);
+	ImageStoreBig32(buffer + 4, 3);
+	ImageStoreBig32(buffer + 20, bits);
+	ImageStoreBig64(buffer + 24, size);
+	ImageStoreBig32(buffer + 36, (uint32)l1size);
+	ImageStoreBig64(buffer + 40, 3 * clustersize);
+	ImageStoreBig64(buffer + 48, 1 * clustersize);
+	ImageStoreBig32(buffer + 56, 1);
+	ImageStoreBig32(buffer + 96, 4);
+	ImageStoreBig32(buffer + 100, 104);
+	ImageStoreBig64(buffer + clustersize, 2 * clustersize);
+	for (index = 0; index < metaclusters; index++)
+		buffer[2 * clustersize + index * 2 + 1] = 1;
+	file = fopen(path, "wb");
+	if (file == NULL) {
+		free(buffer);
+		return 0;
+	}
+	ok = fwrite(buffer, (size_t)clustersize, (size_t)metaclusters, file) == metaclusters;
+	ok = (fclose(file) == 0) && ok;
+	free(buffer);
+	if (!ok)
+		remove(path);
+	return ok;
+}
+
 int QcowOpen(const char *path, int readonly, QcowImage **image)
 {
 	int status;

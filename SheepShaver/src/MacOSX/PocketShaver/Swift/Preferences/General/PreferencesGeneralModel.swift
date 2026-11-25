@@ -211,7 +211,7 @@ class PreferencesGeneralModel {
 			throw PreferencesGeneralError.fileCreationInvalidSize
 		}
 
-		let fixedName = name.hasSuffix(".dsk") ? name : "\(name).dsk"
+		let fixedName = name.lowercased().hasSuffix(".qcow2") ? name : "\(name).qcow2"
 
 		let path = Storage.urlForDocumentFile(filename: fixedName).path
 		guard !FileManager.default.fileExists(atPath: path) else {

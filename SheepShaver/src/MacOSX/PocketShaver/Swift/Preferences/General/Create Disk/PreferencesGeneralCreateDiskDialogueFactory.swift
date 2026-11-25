@@ -35,7 +35,7 @@ class PreferencesGeneralCreateDiskDialogueFactory: NSObject {
 			guard let self else { return }
 
 			textField.tag = FieldIndex.name.rawValue
-			textField.placeholder = "DiskName.dsk"
+			textField.placeholder = "DiskName.qcow2"
 			textField.autocapitalizationType = .sentences
 
 			let phantomLabel = UILabel.withoutConstraints()
@@ -44,7 +44,7 @@ class PreferencesGeneralCreateDiskDialogueFactory: NSObject {
 
 			let suffixLabel = UILabel.withoutConstraints()
 			suffixLabel.font = textField.font
-			suffixLabel.text = ".dsk"
+			suffixLabel.text = ".qcow2"
 			suffixLabel.isHidden = true
 
 			textField.addSubview(phantomLabel)

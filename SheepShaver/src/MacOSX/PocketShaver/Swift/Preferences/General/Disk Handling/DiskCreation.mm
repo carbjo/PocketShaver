@@ -6,33 +6,20 @@
 //
 
 #import "DiskCreation.h"
+#include "sysdeps.h"
 #include "utils_ios.h"
+#include "qcow.h"
 
 BOOL objc_createDiskWithName(NSString *inName, NSInteger sizeInMb)
 {
+	if (sizeInMb <= 0) {
+		return NO;
+	}
+
 	// Use the emulator's Documents directory, not the user's real ~/Documents
 	// (they differ on Catalyst).
 	NSString* aDocsDirectory = [NSString stringWithUTF8String:document_directory()];
 	NSString* aFilePath = [aDocsDirectory stringByAppendingPathComponent:inName];
 
-	// Use the file manager to create the file, then use truncate to set the length.
-	char aBytes[1024];
-	bzero (aBytes, 1024);
-	NSData* aData = [NSData dataWithBytes:aBytes length:1024];
-	NSNumber *fileSizeInMB = @(sizeInMb);
-	NSNumber *oneMB = @(1048576);
-	NSNumber *fileSizeInBytes = @(fileSizeInMB.longValue * oneMB.longValue);
-
-	BOOL fileCreationSuccesful = [[NSFileManager defaultManager] createFileAtPath:aFilePath contents:aData attributes:@{NSFileType: NSFileTypeRegular}];
-
-	if (!fileCreationSuccesful) {
-		return NO;
-	}
-
-	int aFileDescriptor = truncate(aFilePath.UTF8String, fileSizeInBytes.longValue);
-
-	BOOL succesful = aFileDescriptor >= 0;
-
-	return succesful;
+	return QcowCreate(aFilePath.fileSystemRepresentation, (uint64)sizeInMb * 1048576ULL) != 0;
 }
-
