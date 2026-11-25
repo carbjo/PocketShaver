@@ -127,6 +127,9 @@ typedef struct OsxAudio {
 	uint32 codec[8];
 	uint32 readback;
 	uint32 byteswap;
+	/* AWACS/Screamer frame count register (0x50): frames played since the
+	 * guest last wrote it. Panther's driver resets it when output starts. */
+	uint32 framecount;
 	uint32 rate;
 	uint32 openrate;
 	void *stream;
@@ -137,6 +140,9 @@ typedef struct OsxAudio {
 	uint32 head;
 	uint32 tail;
 	uint64 lasttime;
+	/* Sample-rate pacing of the output DMA: frames consumed since dmabase. */
+	uint64 dmabase;
+	uint64 dmaframes;
 	uint8 ring[OSXAUDIORING];
 	uint8 block[OSXAUDIOBLOCK];
 } OsxAudio;

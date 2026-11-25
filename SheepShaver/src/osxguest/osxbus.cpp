@@ -44,6 +44,91 @@
 
 #define DBDMAMAXSTEPS 4096
 
+/* Audio DMA trace (OSXAUDIOTRACE=1): osxaudio.log next to osxguest.log, capped
+ * at 2 MB. Records the descriptor ring the guest builds, its register traffic
+ * on the audio output channel, and per-100 ms pacing of the emulated DMA. */
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+const char *document_directory();
+#endif
+static struct {
+	uint32 completions;
+	uint32 interrupts;
+	uint32 statusreads;
+	uint32 pointerreads;
+	uint32 codecreads[8];
+	uint32 frames;
+	uint64 nextreport;
+} s_audiotrace;
+
+static FILE *OsxGuestAudioTrace(void)
+{
+	static FILE *file;
+	static int checked;
+	const char *value;
+	if (!checked) {
+		checked = 1;
+		value = getenv("OSXAUDIOTRACE");
+		if (value && *value && strcmp(value, "0") != 0) {
+			file = fopen("osxaudio.log", "w");
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+			if (!file && document_directory() && document_directory()[0]) {
+				char path[1024];
+				snprintf(path, sizeof(path), "%s/osxaudio.log", document_directory());
+				file = fopen(path, "w");
+			}
+#endif
+		}
+	}
+	if (file && ftell(file) > 2000000)
+		return NULL;
+	return file;
+}
+
+static int OsxGuestAudioChannel(OsxMachine *machine, int channel)
+{
+#if OSXNEWWORLD
+	if (machine->g5)
+		return channel == OSXG5DBDMAI2SOUT;
+#endif
+	return channel == OSXDBDMAAUDIOOUT;
+}
+
+static uint32 OsxGuestAudioTraceMs(OsxMachine *machine)
+{
+	return (uint32)(OsxGuestCpuTimebase(machine->cpu) * 1000 / OSXTIMEBASEFREQUENCY);
+}
+
+static inline uint32 OsxGuestReadGuestLittle32(OsxMachine *machine, uint32 address);
+
+static void OsxGuestAudioTraceRing(OsxMachine *machine, uint32 start)
+{
+	FILE *file;
+	uint32 pointer;
+	uint32 word0;
+	int index;
+	file = OsxGuestAudioTrace();
+	if (!file)
+		return;
+	fprintf(file, "%u ms ring from %08x:\n", OsxGuestAudioTraceMs(machine), start);
+	pointer = start;
+	for (index = 0; index < 96; index++) {
+		word0 = OsxGuestReadGuestLittle32(machine, pointer);
+		fprintf(file, "  [%2d] %08x cmd %u key %u i %u b %u w %u req %5u addr %08x dep %08x status %08x\n", index, pointer,
+			word0 >> 28, (word0 >> 24) & 7, (word0 >> 20) & 3, (word0 >> 18) & 3, (word0 >> 16) & 3, word0 & 0xffff,
+			OsxGuestReadGuestLittle32(machine, pointer + 4), OsxGuestReadGuestLittle32(machine, pointer + 8),
+			OsxGuestReadGuestLittle32(machine, pointer + 12));
+		if ((word0 >> 28) == DBDMASTOP)
+			break;
+		if (((word0 >> 18) & 3) == 3 && OsxGuestReadGuestLittle32(machine, pointer + 8) == start)
+			break;
+		pointer += 16;
+	}
+	fflush(file);
+}
+
 static uint32 OsxGuestSwapForSize(uint32 value, int size)
 {
 	if (size == 4)
@@ -321,7 +406,11 @@ static void OsxGuestDbdmaComplete(OsxMachine *machine, OsxDbdma *dma, uint32 des
 	status = dma->status | DBDMAACTIVE | DBDMARUN;
 	OsxGuestWriteGuestLittle32(machine, descriptor + 12, (status << 16) | (residual & 0xffff));
 	command = (word0 >> 16) & 0xffff;
+	if (dma == &machine->dbdma[OSXDBDMAAUDIOOUT])
+		s_audiotrace.completions++;
 	if (OsxGuestDbdmaCondition(dma->status, dma->interruptselect, (command >> 4) & 3) && dma->irq >= 0) {
+		if (dma == &machine->dbdma[OSXDBDMAAUDIOOUT])
+			s_audiotrace.interrupts++;
 		OsxGuestPicSetLine(machine, dma->irq, 1);
 		OsxGuestPicSetLine(machine, dma->irq, 0);
 	}
@@ -558,6 +647,12 @@ static uint32 OsxGuestDbdmaRead(OsxMachine *machine, int channel, uint32 reg)
 	dma = &machine->dbdma[channel];
 	if (machine->log && machine->dmatrace && reg == 4)
 		fprintf(machine->log, "dbdma read status channel %d %04x\n", channel, dma->status);
+	if (OsxGuestAudioChannel(machine, channel)) {
+		if (reg == 0x04)
+			s_audiotrace.statusreads++;
+		else if (reg == 0x0c)
+			s_audiotrace.pointerreads++;
+	}
 	switch (reg) {
 	case 0x04: return dma->status;
 	case 0x0c: return dma->commandpointer;
@@ -576,6 +671,12 @@ static void OsxGuestDbdmaWrite(OsxMachine *machine, int channel, uint32 reg, uin
 	dma = &machine->dbdma[channel];
 	if (machine->log && machine->dmatrace)
 		fprintf(machine->log, "dbdma write channel %d reg %02x value %08x status %04x pointer %08x\n", channel, reg, value, dma->status, dma->commandpointer);
+	if (OsxGuestAudioChannel(machine, channel) && OsxGuestAudioTrace()) {
+		fprintf(OsxGuestAudioTrace(), "%u ms dma write reg %02x value %08x (status %04x pointer %08x)\n",
+			OsxGuestAudioTraceMs(machine), reg, value, dma->status, dma->commandpointer);
+		if (reg == 0x00 && ((value >> 16) & DBDMARUN) && (value & DBDMARUN) && !(dma->status & DBDMARUN))
+			OsxGuestAudioTraceRing(machine, dma->commandpointer);
+	}
 	switch (reg) {
 	case 0x00:
 		mask = (value >> 16) & DBDMAWRITABLE;
@@ -1092,6 +1193,7 @@ void OsxGuestFlashWrite(OsxMachine *machine, uint32 offset, int size, uint32 val
 #define AUDIOCODECSTATUS 0x20
 #define AUDIOCLIPCOUNT 0x30
 #define AUDIOBYTESWAP 0x40
+#define AUDIOFRAMECOUNT 0x50
 #define AUDIOCODECBUSY 0x01000000
 #define AUDIOSTATUSVALID 0x00400000
 #define AUDIOSTATUSSCREAMER 0x00003100
@@ -1141,6 +1243,7 @@ static void OsxGuestOpenHost(OsxMachine *machine)
 	OsxGuestAudioCloseHost(audio);
 	audio->head = 0;
 	audio->tail = 0;
+	audio->running = 0;
 	audio->openrate = audio->rate;
 	audio->stream = OsxGuestAudioStartHost(audio);
 	if (audio->stream == NULL) {
@@ -1184,7 +1287,11 @@ uint32 OsxGuestAudioRead(OsxMachine *machine, uint32 offset)
 {
 	OsxAudio *audio;
 	audio = &machine->audio;
+	if (((offset & 0xf0) >> 4) < 8)
+		s_audiotrace.codecreads[(offset & 0xf0) >> 4]++;
 	switch (offset & 0xf0) {
+	case AUDIOFRAMECOUNT:
+		return audio->framecount;
 	case AUDIOCONTROL:
 		return audio->control;
 	case AUDIOCODECCONTROL:
@@ -1205,6 +1312,8 @@ void OsxGuestAudioWrite(OsxMachine *machine, uint32 offset, uint32 value)
 	uint32 address;
 	uint32 data;
 	audio = &machine->audio;
+	if (OsxGuestAudioTrace())
+		fprintf(OsxGuestAudioTrace(), "%u ms audio write %02x value %08x\n", OsxGuestAudioTraceMs(machine), offset & 0xf0, value);
 	switch (offset & 0xf0) {
 	case AUDIOCONTROL:
 		audio->control = value;
@@ -1227,6 +1336,9 @@ void OsxGuestAudioWrite(OsxMachine *machine, uint32 offset, uint32 value)
 		break;
 	case AUDIOBYTESWAP:
 		audio->byteswap = value;
+		break;
+	case AUDIOFRAMECOUNT:
+		audio->framecount = value;
 		break;
 	}
 }
@@ -1289,13 +1401,75 @@ void OsxGuestAudioPoll(OsxMachine *machine, uint64 now)
 		target = audio->rate * AUDIOFRAMEBYTES / AUDIOLATENCYDIVISOR;
 		OsxGuestAudioLockHost(audio);
 		level = audio->head - audio->tail;
-		while (!audio->running && level + AUDIOFRAMEBYTES <= target) {
-			memset(audio->ring + (audio->head & (OSXAUDIORING - 1)), 0, AUDIOFRAMEBYTES);
-			audio->head += AUDIOFRAMEBYTES;
-			level += AUDIOFRAMEBYTES;
+		if (!audio->running) {
+			while (level + AUDIOFRAMEBYTES <= target) {
+				memset(audio->ring + (audio->head & (OSXAUDIORING - 1)), 0, AUDIOFRAMEBYTES);
+				audio->head += AUDIOFRAMEBYTES;
+				level += AUDIOFRAMEBYTES;
+			}
+			audio->dmabase = now;
+			audio->dmaframes = 0;
+		}
+		/* The host fell behind: keep latency bounded by dropping the oldest. */
+		if (level > target * 2) {
+			audio->tail = audio->head - target;
+			level = target;
 		}
 		OsxGuestAudioUnlockHost(audio);
 		audio->running = 1;
+		/* Consume the guest's ring at the sample rate, as the DMA engine does.
+		 * Refilling to the host buffer's level instead advanced the DMA in
+		 * host-callback-sized jumps (tens of ms on iOS); Panther's audio HAL
+		 * predicts the play position from interrupt timestamps and the nominal
+		 * rate, so those jumps made it mix behind the DMA and replay stale
+		 * buffer contents (a short repeating, distorted loop). */
+		uint64 due = (now - audio->dmabase) * audio->rate / OSXTIMEBASEFREQUENCY;
+		uint64 frames = due - audio->dmaframes;
+		if (frames > audio->rate / 5) {
+			/* After a long stall, catch up at most 200 ms. */
+			frames = audio->rate / 5;
+			audio->dmabase = now;
+			audio->dmaframes = 0;
+		} else
+			audio->dmaframes = due;
+		if (audio->dmaframes >= (uint64)audio->rate * 600) {
+			/* Rebase every 10 minutes (exact) so the product above cannot overflow. */
+			audio->dmabase += (uint64)OSXTIMEBASEFREQUENCY * 600;
+			audio->dmaframes -= (uint64)audio->rate * 600;
+		}
+		uint32 remaining = (uint32)frames * AUDIOFRAMEBYTES;
+		while (remaining) {
+			want = remaining;
+			if (want > OSXAUDIOBLOCK)
+				want = OSXAUDIOBLOCK;
+			got = OsxGuestDbdmaTransfer(machine, channel, audio->block, want, 0);
+			if (got <= 0)
+				return;
+#if OSXNEWWORLD
+			machine->g5state.i2sframes += (uint32)got / AUDIOFRAMEBYTES;
+#endif
+			OsxGuestAudioLockHost(audio);
+			if (audio->head + (uint32)got - audio->tail > OSXAUDIORING)
+				audio->tail = audio->head + (uint32)got - OSXAUDIORING;
+			OsxGuestStoreBlock(audio, (uint32)got);
+			audio->head += (uint32)got;
+			OsxGuestAudioUnlockHost(audio);
+			remaining -= (uint32)got;
+			audio->framecount += (uint32)got / AUDIOFRAMEBYTES;
+			s_audiotrace.frames += (uint32)got / AUDIOFRAMEBYTES;
+		}
+		if (OsxGuestAudioTrace() && now >= s_audiotrace.nextreport) {
+			fprintf(OsxGuestAudioTrace(), "%u ms rate %u frames %u completions %u interrupts %u statusreads %u pointerreads %u pointer %08x status %04x host %u bytes framecount %u codecreads %u %u %u %u %u %u\n",
+				OsxGuestAudioTraceMs(machine), audio->rate, s_audiotrace.frames, s_audiotrace.completions, s_audiotrace.interrupts,
+				s_audiotrace.statusreads, s_audiotrace.pointerreads, machine->dbdma[channel].commandpointer,
+				machine->dbdma[channel].status, audio->head - audio->tail, audio->framecount,
+				s_audiotrace.codecreads[0], s_audiotrace.codecreads[1], s_audiotrace.codecreads[2], s_audiotrace.codecreads[3],
+				s_audiotrace.codecreads[4], s_audiotrace.codecreads[5]);
+			fflush(OsxGuestAudioTrace());
+			memset(&s_audiotrace, 0, sizeof(s_audiotrace));
+			s_audiotrace.nextreport = now + OSXTIMEBASEFREQUENCY / 10;
+		}
+		return;
 	} else {
 		if (now <= audio->lasttime)
 			return;
@@ -1320,6 +1494,7 @@ void OsxGuestAudioPoll(OsxMachine *machine, uint64 now)
 			audio->head += (uint32)got;
 			OsxGuestAudioUnlockHost(audio);
 		}
+		audio->framecount += (uint32)got / AUDIOFRAMEBYTES;
 		level += (uint32)got;
 	}
 }
