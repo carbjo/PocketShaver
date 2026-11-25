@@ -187,6 +187,28 @@ void GfxAccelHostTargetEnter(void *handle)
 	s_frame_committed = target->committed;
 }
 
+/* The compositor draws its full-screen quads through the same GL state as the
+ * guest (on SDL-GPU every vertex goes through the bound ARB programs while they
+ * are enabled). A present can land mid-frame with the guest's vertex program
+ * on, which squashed the whole screen through World of Warcraft's skinning
+ * program. Turn programs off around presents; GfxAccelHostProgramsResume puts
+ * the guest's binding and enables back. */
+void GfxAccelHostProgramsSuspend(void *handle)
+{
+	GfxAccelHostTarget *target;
+	target = (GfxAccelHostTarget *)handle;
+	GfxAccelHostLoadPrograms(target);
+	if (!target->procs[0])
+		return;
+	glDisable(GFXACCELHOSTVERTEXPROGRAM);
+	glDisable(GFXACCELHOSTFRAGMENTPROGRAM);
+}
+
+void GfxAccelHostProgramsResume(void *handle)
+{
+	GfxAccelHostProgramsApply((GfxAccelHostTarget *)handle);
+}
+
 void GfxAccelHostTargetResume(GLContext *context, void *handle)
 {
 	GfxGLExt *extensions;

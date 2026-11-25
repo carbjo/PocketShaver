@@ -287,8 +287,18 @@ static int GfxAccelHostArbVertexItem(const std::string &text, size_t *position, 
 	} else if (GfxAccelHostArbPrefix(text, position, "vertex.attrib")) {
 		if (!GfxAccelHostArbIndex(text, position, &first, &last))
 			return 0;
+		items->push_back(GfxAccelHostArbVertexInput(GfxAccelHostArbAttributeSlot(first)));
+	} else if (GfxAccelHostArbPrefix(text, position, "vertex.normal")) {
+		items->push_back(GfxAccelHostArbVertexInput(GFXACCELHOSTATTRIBUTENORMAL));
+	} else if (GfxAccelHostArbPrefix(text, position, "vertex.weight")) {
+		/* vertex.weight is vertex.weight[0], which aliases generic attribute 1. */
+		GfxAccelHostArbIndex(text, position, &first, &last);
+		if (first)
+			first = GFXACCELHOSTPROGRAMATTRIBUTES;
+		else
+			first = GFXACCELHOSTATTRIBUTEWEIGHT;
 		items->push_back(GfxAccelHostArbVertexInput(first));
-	} else if (GfxAccelHostArbPrefix(text, position, "vertex.normal") || GfxAccelHostArbPrefix(text, position, "vertex.weight") || GfxAccelHostArbPrefix(text, position, "vertex.matrixindex")) {
+	} else if (GfxAccelHostArbPrefix(text, position, "vertex.matrixindex")) {
 		GfxAccelHostArbIndex(text, position, &first, &last);
 		items->push_back(GfxAccelHostArbVertexInput(GFXACCELHOSTPROGRAMATTRIBUTES));
 	} else
@@ -891,6 +901,32 @@ static int GfxAccelHostArbOption(GfxAccelHostArbProgram *program, const std::str
 	return 1;
 }
 
+/* The ARB grammar allows whitespace between any tokens, so "program.env  [28..29]"
+ * (as World of Warcraft writes it) and "vertex . position" are legal. The
+ * parser below matches binding names as contiguous text, so drop whitespace
+ * next to '[', ']' and '.' first. None of these needs whitespace to separate
+ * tokens. */
+static std::string GfxAccelHostArbCompact(const std::string &text)
+{
+	std::string output;
+	size_t index;
+	size_t next;
+	for (index = 0; index < text.size(); index++) {
+		if (isspace((unsigned char)text[index])) {
+			next = text.find_first_not_of(" \t\r\n", index);
+			if (next == std::string::npos)
+				next = text.size();
+			if ((!output.empty() && (output[output.size() - 1] == '[' || output[output.size() - 1] == '.')) ||
+				(next < text.size() && (text[next] == '[' || text[next] == ']' || text[next] == '.'))) {
+				index = next - 1;
+				continue;
+			}
+		}
+		output.push_back(text[index]);
+	}
+	return output;
+}
+
 static int GfxAccelHostArbParse(GfxAccelHostArbProgram *program, const char *programtext, uint32_t length)
 {
 	std::vector<std::string> statements;
@@ -916,6 +952,7 @@ static int GfxAccelHostArbParse(GfxAccelHostArbProgram *program, const char *pro
 	index = stripped.find("!!");
 	if (index != std::string::npos)
 		stripped = stripped.substr(stripped.find_first_of(" \t\r\n", index));
+	stripped = GfxAccelHostArbCompact(stripped);
 	statements = GfxAccelHostArbSplit(stripped, ';');
 	for (index = 0; index < statements.size(); index++) {
 		const std::string &statement = statements[index];

@@ -150,6 +150,7 @@ typedef struct OsxSession {
 	int xmllogs;
 	uint32 syscallkeys[64];
 	uint32 syscallcounts[64];
+	uint32 ultrafastcount;
 	uint32 samples[8192];
 	int samplecount;
 	int trapcount;
@@ -1105,6 +1106,12 @@ static int OsxGuestSyscallObserver(OsxCpu *cpu, void *context, uint32 instructio
 	uint32 header[6];
 #endif
 	session = (OsxSession *)context;
+	/* pthread_self and friends: answered here before anything else, since a
+	 * game can make millions of these calls a second (see osxcpu.cpp). */
+	if (instruction == OSXSYSCALLINSTRUCTION && OsxGuestCpuUltraFastTrap(cpu, session->machine->log)) {
+		session->ultrafastcount++;
+		return 1;
+	}
 	if (instruction == OSXDISPLAYTRAP) {
 #if OSXSMP
 		if (!OsxGuestSmpClaimHost(cpu))
@@ -1240,6 +1247,9 @@ static void OsxGuestDumpSyscalls(OsxSession *session)
 	if (session->machine->log == NULL)
 		return;
 	fprintf(session->machine->log, "syscalls");
+	if (session->ultrafastcount)
+		fprintf(session->machine->log, " ultrafast:%u", session->ultrafastcount);
+	session->ultrafastcount = 0;
 	for (index = 0; index < 64; index++)
 		if (session->syscallcounts[index] > 50)
 			fprintf(session->machine->log, " %08x:%u", session->syscallkeys[index], session->syscallcounts[index]);
@@ -1650,10 +1660,18 @@ static void OsxGuestRunMachine(OsxSession *session)
 			else if (machine->cpucount > 1)
 				OsxGuestSmpIdle(cpu, waitticks);
 #endif
-			else if (milliseconds > 0)
-				OsxGuestHostSleep(milliseconds);
-			else
-				OsxGuestHostShortSleep((uint32)(waitticks * 1000000 / OSXTIMEBASEFREQUENCY));
+			else {
+#if OSXGLBRIDGE
+				uint64_t profilesleep = OsxGlProfStart();
+#endif
+				if (milliseconds > 0)
+					OsxGuestHostSleep(milliseconds);
+				else
+					OsxGuestHostShortSleep((uint32)(waitticks * 1000000 / OSXTIMEBASEFREQUENCY));
+#if OSXGLBRIDGE
+				OsxGlProfEnd(OSXGLPROFIDLESLEEP, profilesleep, 0);
+#endif
+			}
 			now = OsxGuestCpuTimebase(cpu);
 		} else {
 			runstart = now;
@@ -1723,7 +1741,31 @@ static void OsxGuestRunMachine(OsxSession *session)
 			OsxGuestPresentFrame(session);
 #if OSXGLBRIDGE
 			OsxGlProfEnd(OSXGLPROFPRESENTFRAME, profilepresent, 0);
-			OsxGlProfReport(machine->log, cpu->instructions);
+			{
+				/* Frame clock check: guest timebase vs host time since the last
+				 * window, and how often the present check fired. */
+				static uint64 clockguest;
+				static uint64 clockhost;
+				static uint32 clockpresents;
+				char clocktext[200];
+				uint64 hostnow = OsxGuestHostNanoseconds();
+				clockpresents++;
+				if (!clockhost) {
+					clockhost = hostnow;
+					clockguest = now;
+				}
+				snprintf(clocktext, sizeof(clocktext), "frameclock framerate %u frameticks %llu presents %u guest %llu ms host %llu ms",
+					machine->framerate, (unsigned long long)frameticks, clockpresents,
+					(unsigned long long)((now - clockguest) * 1000 / OSXTIMEBASEFREQUENCY),
+					(unsigned long long)((hostnow - clockhost) / 1000000));
+				/* Printed with whichever GLPROF window closes next. */
+				OsxGlProfReport(machine->log, cpu->instructions, clocktext);
+				if (hostnow - clockhost >= 1000000000ULL) {
+					clockhost = hostnow;
+					clockguest = now;
+					clockpresents = 0;
+				}
+			}
 #endif
 		}
 		if (now >= nextstatus) {
@@ -1856,6 +1898,23 @@ static int OsxGuestRunSession(OsxSession *session)
 	if (cpu == NULL)
 		return 1;
 	machine->log = OsxGuestOpenLog("osxguest.log", "w");
+#if OSXGLBRIDGE
+	{
+		/* osxprof.log: only the latest GLPROF window, next to osxguest.log. */
+		static char profpath[1024];
+		FILE *probe = fopen("osxprof.log", "w");
+		if (probe) {
+			fclose(probe);
+			snprintf(profpath, sizeof(profpath), "osxprof.log");
+		}
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+		else if (document_directory() && document_directory()[0])
+			snprintf(profpath, sizeof(profpath), "%s/osxprof.log", document_directory());
+#endif
+		if (profpath[0])
+			OsxGlProfLatestPath() = profpath;
+	}
+#endif
 	// The log is written unconditionally throughout the guest code
 	if (machine->log == NULL)
 #ifdef _WIN32

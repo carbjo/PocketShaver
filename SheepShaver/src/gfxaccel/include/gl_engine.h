@@ -762,6 +762,16 @@ struct GLMaterial {
     float color_indexes[3] = {0,1,1};
 };
 
+// ARB generic attributes carried per vertex beyond the fixed-function ones,
+// in this order: 1 (vertex.weight), 6, 7.
+constexpr int GL_VERTEX_EXTRA_ATTRIBS = 3;
+constexpr int GL_GENERIC_ATTRIBS = 16;
+static inline int gl_vertex_extra_attrib(int index)
+{
+    return index == 1 ? 0 : index == 6 ? 1 : index == 7 ? 2 : -1;
+}
+static const int gl_vertex_extra_attrib_index[GL_VERTEX_EXTRA_ATTRIBS] = { 1, 6, 7 };
+
 struct GLVertex {
     float position[4];       // x, y, z, w
     float color[4];          // r, g, b, a
@@ -771,6 +781,10 @@ struct GLVertex {
     bool edge_flag = true;
     float fog_coord;          // EXT_fog_coord
     GLMaterial material[2]; // fixed-function material at vertex submission
+    // ARB_vertex_program generic attributes 1 (weight), 6 and 7, which have
+    // no fixed-function field. Bit n of attrib_mask says attrib[n] is set.
+    float attrib[GL_VERTEX_EXTRA_ATTRIBS][4];
+    uint8_t attrib_mask = 0;
 };
 
 
@@ -1416,6 +1430,12 @@ struct GLContext {
     GLVertexArrayPointer secondary_color_array;
     GLVertexArrayPointer edge_flag_array;
     GLVertexArrayPointer index_array;
+    // ARB_vertex_program generic arrays (glVertexAttribPointerARB). They are
+    // fetched only while a vertex program is enabled, and override the
+    // conventional array each one aliases (generic 3 = color and so on).
+    GLVertexArrayPointer generic_array[GL_GENERIC_ATTRIBS];
+    uint32_t generic_normalized;
+    bool vertex_program_enabled;
 
     // ---- Legacy draw-state bookkeeping ----
     // Retained for state-stack compatibility. These fields never override a

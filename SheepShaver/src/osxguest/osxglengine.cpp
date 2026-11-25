@@ -232,6 +232,9 @@ static void OsxGuestViewport(GLint x, GLint y, GLsizei width, GLsizei height);
 #pragma push_macro("glViewport")
 #undef glViewport
 #define glViewport OsxGuestViewport
+/* One guest page lookup per vertex array element (see gl_read_components). */
+static const uint8 *OsxGuestSpan(uint32 address, uint32 length);
+#define GL_GUEST_ELEMENT(address, length) OsxGuestSpan(address, length)
 #include "../gfxaccel/gl/gl_ffp_renderer.cpp"
 #undef glBlendFunc
 #pragma pop_macro("glBlendFunc")
@@ -1518,7 +1521,12 @@ void OsxGuestEngineHostString(void *engine, OsxCpu *cpu, uint32 name, char *text
 
 void OsxGuestEngineAfterPresent(void)
 {
-	if (!gl_current_context || !GfxAccelHostTargetFrameActive())
+	if (!gl_current_context)
+		return;
+	/* Unconditionally: the suspend in OsxGuestEngineBeforePresent happened
+	 * whether or not a guest frame was open. */
+	GfxAccelHostProgramsResume(OsxGuestTargetOf(gl_current_context));
+	if (!GfxAccelHostTargetFrameActive())
 		return;
 	GfxAccelHostTargetResume(gl_current_context, OsxGuestTargetOf(gl_current_context));
 	OsxGuestApplyKindTextures(gl_current_context);
@@ -1526,8 +1534,10 @@ void OsxGuestEngineAfterPresent(void)
 
 void OsxGuestEngineBeforePresent(void)
 {
-	if (gl_current_context)
-		OsxGuestDisableKindTextures(gl_current_context);
+	if (!gl_current_context)
+		return;
+	OsxGuestDisableKindTextures(gl_current_context);
+	GfxAccelHostProgramsSuspend(OsxGuestTargetOf(gl_current_context));
 }
 
 unsigned OsxGuestEngineTextureCreate(void *engine, OsxCpu *cpu, uint32 width, uint32 height, int floatpixels)
@@ -1619,6 +1629,8 @@ void OsxGuestEngineProgramEnable(void *engine, OsxCpu *cpu, uint32 capability, i
 {
 	OsxGuestEngineBind(engine, cpu);
 	GfxAccelHostProgramEnable(OsxGuestTargetOf((GLContext *)engine), capability, enable);
+	if (capability == GFXACCELHOSTVERTEXPROGRAM)
+		((GLContext *)engine)->vertex_program_enabled = enable != 0;
 }
 
 static double OsxGuestArgumentFloat(OsxCpu *cpu, int index)
@@ -1897,6 +1909,10 @@ int OsxGuestEngineAttributeCall(void *engine, OsxCpu *cpu, uint32 call)
 				state->guestattributenormalized |= 1u << arguments[0];
 		} else
 			array->enabled = call == GUESTATTRIBUTEENABLE;
+		/* Ordinary draws (attribute 0 not enabled) fetch the generic arrays
+		 * through the engine's own vertex fetch. */
+		context->generic_array[arguments[0]] = *array;
+		context->generic_normalized = state->guestattributenormalized;
 		return 1;
 	}
 	if (!state->guestattributes[0].enabled || !GfxAccelHostProgramEnabled(OsxGuestTargetOf(context), GFXACCELHOSTVERTEXPROGRAM))

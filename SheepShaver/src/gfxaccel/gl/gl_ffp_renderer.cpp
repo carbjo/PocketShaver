@@ -873,6 +873,12 @@ static void GLMetalEmitVertex(const GfxGLExt &ext,const GLVertex &v,
 		glTexCoord4f(v.texcoord[0][0],v.texcoord[0][1],v.texcoord[0][2],
 					 v.texcoord[0][3] != 0.f ? v.texcoord[0][3] : 1.f);
 	}
+	if(v.attrib_mask && ext.VertexAttrib4fv) {
+		for(int extra = 0; extra < GL_VERTEX_EXTRA_ATTRIBS; ++extra) {
+			if(v.attrib_mask & (1u << extra))
+				ext.VertexAttrib4fv((GLuint)gl_vertex_extra_attrib_index[extra],v.attrib[extra]);
+		}
+	}
 	glVertex4fv(v.position);
 }
 static void GLMetalEmitTriangle(const GfxGLExt &ext,const GLVertex &a,
@@ -1501,6 +1507,39 @@ void GLMetalFlushImmediateMode(GLContext*ctx){
 	}
 	ctx->im_vertices.clear();
 }
+/* Indexed form of GLMetalFlushImmediateMode for the primitives that path hands
+ * to the host unchanged: each distinct vertex is converted and submitted once,
+ * and the host repeats its finished vertex per index (ext.EndIndexed, SDL-GPU
+ * only). Returns false when it cannot, and the caller expands the list itself. */
+static bool GLMetalFlushIndexed(GLContext*ctx,uint32_t mode,std::vector<GLVertex> &unique,
+								const std::vector<uint32_t> &slots){
+	const GfxGLExt &ext=gfx_gl_ext();
+	if(!ctx||!ext.EndIndexed||!SharedMetalDevice()||unique.empty()||slots.empty())return false;
+	switch(mode){
+	case GL_POINTS: case GL_LINES: case GL_LINE_STRIP: case GL_LINE_LOOP: case GL_TRIANGLES:
+		break;
+	default:
+		return false;
+	}
+	ctx->im_mode=mode;
+	ctx->im_vertices.swap(unique);
+	if(ctx->fog_enabled)
+		GLMetalComputeFogDepth(ctx);
+	GLMetalBeginFrame(ctx);
+	if(!s_frame_active){
+		ctx->im_vertices.clear();
+		return true;
+	}
+	const unsigned texture_unit_mask=GLMetalApplyState(ctx);
+	if(ctx->tex_units[0].enabled_2d)
+		GLMetalDumpDrawState(ctx,"flush",mode,slots.size(),(texture_unit_mask&(1u<<1))!=0);
+	glBegin(mode);
+	for(size_t i=0;i<ctx->im_vertices.size();i++)
+		GLMetalEmitVertex(ext,ctx->im_vertices[i],texture_unit_mask);
+	ext.EndIndexed(slots.data(),(GLsizei)slots.size());
+	ctx->im_vertices.clear();
+	return true;
+}
 void GLMetalRelease(GLContext*ctx){
 	if(!ctx)return;
 	const bool have_host=SharedMetalDevice()!=NULL;
@@ -1920,6 +1959,46 @@ static float gl_read_raw(uint32_t mac,uint32_t type){
 	default: return 0.f;
 	}
 }
+/* Reads n components of one array element. GL_GUEST_ELEMENT, when the
+ * including engine defines it, returns a host pointer to the element's bytes
+ * (big-endian) if they lie in one mapped page, so the element costs one guest
+ * address lookup instead of one per component. Otherwise each component goes
+ * through ReadMacInt* as before. */
+#ifndef GL_GUEST_ELEMENT
+#define GL_GUEST_ELEMENT(address,length) ((const uint8_t *)NULL)
+#endif
+static inline float gl_decode_comp(const uint8_t *p,uint32_t type,bool normalized){
+	uint32_t bits;
+	float value;
+	switch(type){
+	case GL_FLOAT:
+		bits=((uint32_t)p[0]<<24)|((uint32_t)p[1]<<16)|((uint32_t)p[2]<<8)|p[3];
+		std::memcpy(&value,&bits,4);
+		return value;
+	case GL_BYTE: return normalized ? (float)(int8_t)p[0]/127.f : (float)(int8_t)p[0];
+	case GL_UNSIGNED_BYTE: return normalized ? (float)p[0]/255.f : (float)p[0];
+	case GL_SHORT: return normalized ? (float)(int16_t)((p[0]<<8)|p[1])/32767.f : (float)(int16_t)((p[0]<<8)|p[1]);
+	case GL_UNSIGNED_SHORT: return normalized ? (float)((p[0]<<8)|p[1])/65535.f : (float)((p[0]<<8)|p[1]);
+	case GL_INT:
+		bits=((uint32_t)p[0]<<24)|((uint32_t)p[1]<<16)|((uint32_t)p[2]<<8)|p[3];
+		return normalized ? (float)(int32_t)bits/2147483647.f : (float)(int32_t)bits;
+	case GL_UNSIGNED_INT:
+		bits=((uint32_t)p[0]<<24)|((uint32_t)p[1]<<16)|((uint32_t)p[2]<<8)|p[3];
+		return normalized ? (float)bits/4294967295.f : (float)bits;
+	}
+	return 0.f;
+}
+static void gl_read_components(uint32_t base,uint32_t type,int n,bool normalized,float *out){
+	const int ts=gl_type_size(type);
+	const uint8_t *p=NULL;
+	if(type!=GL_DOUBLE) p=GL_GUEST_ELEMENT(base,(uint32_t)(n*ts));
+	if(p){
+		for(int i=0;i<n;i++) out[i]=gl_decode_comp(p+i*ts,type,normalized);
+		return;
+	}
+	for(int i=0;i<n;i++)
+		out[i]=normalized ? gl_read_comp(base+(uint32_t)(i*ts),type) : gl_read_raw(base+(uint32_t)(i*ts),type);
+}
 static uint32_t gl_array_stride(const GLVertexArrayPointer &a){
 	if(a.stride>0) return (uint32_t)a.stride;
 	return (uint32_t)(a.size * gl_type_size(a.type));
@@ -1940,8 +2019,7 @@ static void gl_fetch_vertex(GLContext *ctx,int32_t index,GLVertex &out)
 		uint32_t str=gl_array_stride(ctx->vertex_array);
 		uint32_t base=ctx->vertex_array.pointer + (uint32_t)index*str;
 		int n=ctx->vertex_array.size; if(n<1)n=1; if(n>4)n=4;
-		int ts=gl_type_size(ctx->vertex_array.type);
-		for(int i=0;i<n;i++) out.position[i]=gl_read_raw(base+(uint32_t)(i*ts),ctx->vertex_array.type);
+		gl_read_components(base,ctx->vertex_array.type,n,false,out.position);
 		/* glVertexPointer(2, ...) means z=0, per the GL defaults. `out` is
 		 * memset to 0 at entry so z is already 0 here, but spell it out so the
 		 * rule survives any future change to that seeding. */
@@ -1951,36 +2029,53 @@ static void gl_fetch_vertex(GLContext *ctx,int32_t index,GLVertex &out)
 	if(ctx->normal_array.enabled && ctx->normal_array.pointer){
 		uint32_t str=gl_array_stride(ctx->normal_array);
 		uint32_t base=ctx->normal_array.pointer + (uint32_t)index*str;
-		int ts=gl_type_size(ctx->normal_array.type);
-		out.normal[0]=gl_read_comp(base,ctx->normal_array.type);
-		out.normal[1]=gl_read_comp(base+ts,ctx->normal_array.type);
-		out.normal[2]=gl_read_comp(base+2*ts,ctx->normal_array.type);
+		gl_read_components(base,ctx->normal_array.type,3,true,out.normal);
 	}
 	if(ctx->color_array.enabled && ctx->color_array.pointer){
 		uint32_t str=gl_array_stride(ctx->color_array);
 		uint32_t base=ctx->color_array.pointer + (uint32_t)index*str;
 		int n=ctx->color_array.size; if(n<3)n=3; if(n>4)n=4;
-		int ts=gl_type_size(ctx->color_array.type);
-		for(int i=0;i<n;i++) out.color[i]=gl_read_comp(base+(uint32_t)(i*ts),ctx->color_array.type);
+		gl_read_components(base,ctx->color_array.type,n,true,out.color);
 		if(n<4) out.color[3]=1.f;
 	}
 	if(ctx->secondary_color_array.enabled && ctx->secondary_color_array.pointer){
 		uint32_t str=gl_array_stride(ctx->secondary_color_array);
 		uint32_t base=ctx->secondary_color_array.pointer+(uint32_t)index*str;
-		int ts=gl_type_size(ctx->secondary_color_array.type);
-		for(int i=0;i<3;i++)
-			out.secondary_color[i]=gl_read_comp(base+(uint32_t)(i*ts),
-			  ctx->secondary_color_array.type);
+		gl_read_components(base,ctx->secondary_color_array.type,3,true,out.secondary_color);
 	}
 	for(int u=0;u<4;u++){
 		if(!ctx->texcoord_array[u].enabled || !ctx->texcoord_array[u].pointer) continue;
 		uint32_t str=gl_array_stride(ctx->texcoord_array[u]);
 		uint32_t base=ctx->texcoord_array[u].pointer + (uint32_t)index*str;
 		int n=ctx->texcoord_array[u].size; if(n<1)n=1; if(n>4)n=4;
-		int ts=gl_type_size(ctx->texcoord_array[u].type);
-		for(int i=0;i<n;i++) out.texcoord[u][i]=gl_read_raw(base+(uint32_t)(i*ts),ctx->texcoord_array[u].type);
+		gl_read_components(base,ctx->texcoord_array[u].type,n,false,out.texcoord[u]);
 		for(int i=n;i<3;i++) out.texcoord[u][i]=0.f;
 		if(n<4) out.texcoord[u][3]=1.f;
+	}
+	if(!ctx->vertex_program_enabled) return;
+	/* ARB_vertex_program generic arrays: a missing component reads as 0,
+	 * except w which reads as 1. Generic attributes alias the conventional
+	 * ones (0 position, 2 normal, 3 color, 4 secondary, 5 fog, 8+n texcoord n);
+	 * 1, 6 and 7 have no conventional slot and travel in out.attrib. World of
+	 * Warcraft keeps its bone indices in generic attribute 7. */
+	for(int a=0;a<GL_GENERIC_ATTRIBS;a++){
+		const GLVertexArrayPointer &array=ctx->generic_array[a];
+		if(!array.enabled || !array.pointer) continue;
+		float value[4]={0.f,0.f,0.f,1.f};
+		uint32_t str=gl_array_stride(array);
+		uint32_t base=array.pointer + (uint32_t)index*str;
+		int n=array.size; if(n<1)n=1; if(n>4)n=4;
+		gl_read_components(base,array.type,n,((ctx->generic_normalized>>a)&1u)!=0,value);
+		int extra=gl_vertex_extra_attrib(a);
+		if(extra>=0){
+			std::memcpy(out.attrib[extra],value,sizeof(value));
+			out.attrib_mask|=(uint8_t)(1u<<extra);
+		}else if(a==0) std::memcpy(out.position,value,sizeof(value));
+		else if(a==2) std::memcpy(out.normal,value,sizeof(out.normal));
+		else if(a==3) std::memcpy(out.color,value,sizeof(value));
+		else if(a==4) std::memcpy(out.secondary_color,value,sizeof(out.secondary_color));
+		else if(a==5) out.fog_coord=value[0];
+		else if(a>=8 && a<12) std::memcpy(out.texcoord[a-8],value,sizeof(value));
 	}
 }
 /* Takes the vertices by swap; the caller's vector comes back holding the previous
@@ -2179,13 +2274,49 @@ void NativeGLDrawArrays(GLContext *ctx,uint32_t mode,int32_t first,int32_t count
 void NativeGLDrawElements(GLContext *ctx,uint32_t mode,int32_t count,uint32_t type,uint32_t indices_ptr) {
 	if(!ctx||count<=0||!indices_ptr)return;
 	thread_local std::vector<GLVertex> verts;
-	verts.clear(); verts.reserve((size_t)count);
+	thread_local std::vector<uint32_t> indices;
+	thread_local std::vector<int32_t> slots;
+	thread_local std::vector<GLVertex> unique;
+	uint32_t lowest=0xffffffffu, highest=0;
+	indices.resize((size_t)count);
 	for(int32_t i=0;i<count;i++){
 		uint32_t idx=0;
 		if(type==GL_UNSIGNED_BYTE) idx=ReadMacInt8(indices_ptr+(uint32_t)i);
 		else if(type==GL_UNSIGNED_SHORT) idx=ReadMacInt16(indices_ptr+(uint32_t)i*2);
 		else idx=ReadMacInt32(indices_ptr+(uint32_t)i*4);
-		GLVertex v; gl_fetch_vertex(ctx,(int32_t)idx,v); verts.push_back(v);
+		indices[(size_t)i]=idx;
+		if(idx<lowest) lowest=idx;
+		if(idx>highest) highest=idx;
+	}
+	verts.clear(); verts.reserve((size_t)count);
+	/* Indexed meshes reuse each vertex several times (a triangle list shares
+	 * a vertex between ~6 triangles), and fetching one means reading and
+	 * converting every enabled array from guest memory. Fetch each distinct
+	 * index once per draw; fetching has no side effects, so the copies are
+	 * identical to refetching. Sparse index ranges keep the plain loop. */
+	const uint64_t range=(uint64_t)highest-lowest+1;
+	if(range<=65536 && range<=(uint64_t)count*4+64){
+		thread_local std::vector<uint32_t> order;
+		slots.assign((size_t)range,-1);
+		unique.clear();
+		order.resize((size_t)count);
+		for(int32_t i=0;i<count;i++){
+			int32_t &slot=slots[(size_t)(indices[(size_t)i]-lowest)];
+			if(slot<0){
+				slot=(int32_t)unique.size();
+				unique.emplace_back();
+				gl_fetch_vertex(ctx,(int32_t)indices[(size_t)i],unique.back());
+			}
+			order[(size_t)i]=(uint32_t)slot;
+		}
+		if(GLMetalFlushIndexed(ctx,mode,unique,order))
+			return;
+		for(int32_t i=0;i<count;i++)
+			verts.push_back(unique[(size_t)order[(size_t)i]]);
+	}else{
+		for(int32_t i=0;i<count;i++){
+			GLVertex v; gl_fetch_vertex(ctx,(int32_t)indices[(size_t)i],v); verts.push_back(v);
+		}
 	}
 	gl_draw_vertex_list(ctx,mode,verts);
 }

@@ -350,6 +350,7 @@ void GfxGLExtLoad(GfxGLExt &e)
 	e.GenPrograms = (GFXPFNGLGENPROGRAMSPROC)GfxGLGetProcAddress("glGenProgramsARB");
 	e.BindProgram = (GFXPFNGLBINDPROGRAMPROC)GfxGLGetProcAddress("glBindProgramARB");
 	e.ProgramString = (GFXPFNGLPROGRAMSTRINGPROC)GfxGLGetProcAddress("glProgramStringARB");
+	e.VertexAttrib4fv = (GFXPFNGLVERTEXATTRIB4FVPROC)GfxGLGetProcAddress("glVertexAttrib4fvARB");
 	e.multitex = e.ActiveTexture != NULL &&
 	             (e.MultiTexCoord2f != NULL || e.MultiTexCoord4f != NULL);
 }

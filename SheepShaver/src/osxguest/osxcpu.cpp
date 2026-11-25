@@ -694,6 +694,85 @@ static inline int OsxGuestPhysicalHost(OsxCpu *cpu, uint32 physical, uint8 **hos
 	return 0;
 }
 
+/*
+ * Mac OS X's "ultra-fast" system calls, answered without taking the exception.
+ *
+ * pthread_self() and pthread_getspecific() on Panther are `li r0,0x7FF2; sc`.
+ * xnu-517 serves that from its 0xC00 vector in a dozen instructions: from user
+ * state, on a 32-bit processor, with no virtual machine monitor active, it
+ * returns per_proc_info+0x18 (the user assist word, i.e. the current cthread)
+ * in r3, or per_proc_info+0x14 (spcFlags) for 0x7FF3, and restores everything
+ * else. SPRG0 holds per_proc_info's physical address and SPRG2 the feature
+ * flags. Games call it millions of times a second (World of Warcraft spent most
+ * of its time there), and every call costs a full exception round trip in the
+ * emulator, so do the load here instead.
+ *
+ * Only enabled when the guest's live vector is exactly xnu-517's (Panther), so
+ * another kernel never gets this behaviour. The check runs once, on the first
+ * such trap, after the kernel has applied its boot-time patches.
+ */
+static const uint32 OsxGuestUltraFastVector[] = {
+	0x7d7343a6u, 0x7d7242a6u, 0x7db243a6u, 0x556bb908u, 0x7dbb02a6u, 0x51ab614au, 0x7da00026u, 0x7d740120u,
+	0x2c00fffdu, 0x7d7042a6u, 0x40c500acu, 0x40c100b8u, 0x816b0014u, 0x2f80ffffu, 0x29007ff2u, 0x29807ff3u,
+	0x4e4a7382u, 0x40dd0070u, 0x556b843eu, 0x716b0818u, 0x2c0b0818u, 0x41c214acu, 0x40d2008cu, 0x38600014u,
+	0x41ce0008u, 0x38600018u, 0x7d7042a6u, 0x7c6b182eu, 0x41e4001cu, 0x816b00a0u, 0x7daff120u, 0x7db242a6u,
+	0x7d7243a6u, 0x7d7342a6u, 0x4c000064u
+};
+#define OSXULTRAFASTTHREADINFO 0x7ff2u
+#define OSXULTRAFASTFACILITYSTATUS 0x7ff3u
+#define OSXULTRAFASTSPCFLAGS 0x14u
+#define OSXULTRAFASTUSERASSIST 0x18u
+#define OSXULTRAFASTVMFLAGS 0x818u
+#define OSXULTRAFAST64BIT 0x10u
+
+static int OsxGuestUltraFastState;
+
+static int OsxGuestUltraFastVerify(OsxCpu *cpu, FILE *log)
+{
+	uint8 *host;
+	uint32 index;
+	uint32 word;
+	for (index = 0; index < sizeof(OsxGuestUltraFastVector) / sizeof(OsxGuestUltraFastVector[0]); index++) {
+		if (!OsxGuestPhysicalHost(cpu, OSXVECTORSYSCALL + index * 4, &host))
+			return -1;
+		word = OsxGuestLoadHost32(host);
+		if (word != OsxGuestUltraFastVector[index]) {
+			if (log)
+				fprintf(log, "ultra-fast traps: vector differs at %03x (%08x, expected %08x), using the kernel\n",
+					OSXVECTORSYSCALL + index * 4, word, OsxGuestUltraFastVector[index]);
+			return -1;
+		}
+	}
+	if (log)
+		fprintf(log, "ultra-fast traps: xnu-517 vector found, answering 0x7ff2/0x7ff3 directly\n");
+	return 1;
+}
+
+int OsxGuestCpuUltraFastTrap(OsxCpu *cpu, FILE *log)
+{
+	uint8 *host;
+	uint32 perproc;
+	uint32 flags;
+	if ((cpu->gpr[0] != OSXULTRAFASTTHREADINFO && cpu->gpr[0] != OSXULTRAFASTFACILITYSTATUS) ||
+		!(cpu->msr & OSXMSRPR) || (cpu->msr & OSXMSRIP))
+		return 0;
+	if (!OsxGuestUltraFastState)
+		OsxGuestUltraFastState = OsxGuestUltraFastVerify(cpu, log);
+	if (OsxGuestUltraFastState < 0 || (cpu->sprg[2] & OSXULTRAFAST64BIT))
+		return 0;
+	perproc = cpu->sprg[0];
+	if (perproc > cpu->ramsize - (OSXULTRAFASTUSERASSIST + 4) || !OsxGuestPhysicalHost(cpu, perproc, &host))
+		return 0;
+	flags = OsxGuestLoadHost32(host + OSXULTRAFASTSPCFLAGS);
+	if (((flags >> 16) & OSXULTRAFASTVMFLAGS) == OSXULTRAFASTVMFLAGS)
+		return 0;
+	if (cpu->gpr[0] == OSXULTRAFASTTHREADINFO)
+		cpu->gpr[3] = OsxGuestLoadHost32(host + OSXULTRAFASTUSERASSIST);
+	else
+		cpu->gpr[3] = flags;
+	return 1;
+}
+
 static uint32 OsxGuestPtegAddress(uint32 sdr1, uint32 hash)
 {
 	uint32 htaborg;

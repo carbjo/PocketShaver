@@ -62,6 +62,7 @@ typedef void (APIENTRY *GFXPFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC)(GLenum, GLsi
 typedef void (APIENTRY *GFXPFNGLGENPROGRAMSPROC)(GLsizei, GLuint *);
 typedef void (APIENTRY *GFXPFNGLBINDPROGRAMPROC)(GLenum, GLuint);
 typedef void (APIENTRY *GFXPFNGLPROGRAMSTRINGPROC)(GLenum, GLenum, GLsizei, const void *);
+typedef void (APIENTRY *GFXPFNGLVERTEXATTRIB4FVPROC)(GLuint, const GLfloat *);
 #ifndef GL_FRAGMENT_PROGRAM_ARB
 #define GL_FRAGMENT_PROGRAM_ARB 0x8804
 #define GL_PROGRAM_FORMAT_ASCII_ARB 0x8875
@@ -149,6 +150,9 @@ struct GfxGLExt {
 	GFXPFNGLGENPROGRAMSPROC GenPrograms;
 	GFXPFNGLBINDPROGRAMPROC BindProgram;
 	GFXPFNGLPROGRAMSTRINGPROC ProgramString;
+	GFXPFNGLVERTEXATTRIB4FVPROC VertexAttrib4fv;
+	/* SDL-GPU only (indexed glEnd); always NULL with a real GL. */
+	void (APIENTRY *EndIndexed)(const GLuint *, GLsizei);
 	bool fbo;
 	bool multitex;
 };

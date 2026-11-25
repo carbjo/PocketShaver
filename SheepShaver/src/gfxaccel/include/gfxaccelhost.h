@@ -24,14 +24,44 @@
 #define GFXACCELHOSTTEXTURE2D 0x0de1u
 #define GFXACCELHOSTPROGRAMUNITS 8
 #define GFXACCELHOSTPROGRAMLOCALS 96
-#define GFXACCELHOSTPROGRAMATTRIBUTES 7
 #define GFXACCELHOSTPROGRAMTEXCOORDS 8
+/* Shader input slots of a translated vertex program (SDL-GPU vertex layout).
+ * These are NOT ARB attribute numbers: GfxAccelHostArbAttributeSlot maps an
+ * ARB generic index to its slot. Slots 0-6 are what the fixed-function
+ * pipeline also uses; 7-10 only exist for program draws. */
 #define GFXACCELHOSTATTRIBUTEPOSITION 0
 #define GFXACCELHOSTATTRIBUTECOLOR 1
 #define GFXACCELHOSTATTRIBUTESECONDARY 2
 #define GFXACCELHOSTATTRIBUTETEXCOORD 3
 #define GFXACCELHOSTATTRIBUTETEXCOORDS 2
 #define GFXACCELHOSTATTRIBUTEFOG 5
+#define GFXACCELHOSTATTRIBUTEEYE 6
+#define GFXACCELHOSTATTRIBUTENORMAL 7
+#define GFXACCELHOSTATTRIBUTEWEIGHT 8
+#define GFXACCELHOSTATTRIBUTEGENERIC6 9
+#define GFXACCELHOSTATTRIBUTEGENERIC7 10
+#define GFXACCELHOSTFIXEDATTRIBUTES 7
+#define GFXACCELHOSTPROGRAMATTRIBUTES 11
+
+/* ARB_vertex_program generic attribute aliasing: 0 position, 1 weight,
+ * 2 normal, 3 color, 4 secondary color, 5 fog coordinate, 6 and 7 generic
+ * only, 8+n texture coordinate n. Returns -1 for one we have no slot for. */
+static inline int GfxAccelHostArbAttributeSlot(int attribute)
+{
+	switch (attribute) {
+	case 0: return GFXACCELHOSTATTRIBUTEPOSITION;
+	case 1: return GFXACCELHOSTATTRIBUTEWEIGHT;
+	case 2: return GFXACCELHOSTATTRIBUTENORMAL;
+	case 3: return GFXACCELHOSTATTRIBUTECOLOR;
+	case 4: return GFXACCELHOSTATTRIBUTESECONDARY;
+	case 5: return GFXACCELHOSTATTRIBUTEFOG;
+	case 6: return GFXACCELHOSTATTRIBUTEGENERIC6;
+	case 7: return GFXACCELHOSTATTRIBUTEGENERIC7;
+	}
+	if (attribute >= 8 && attribute < 8 + GFXACCELHOSTATTRIBUTETEXCOORDS)
+		return GFXACCELHOSTATTRIBUTETEXCOORD + attribute - 8;
+	return -1;
+}
 #define GFXACCELHOSTSTATEMATRICES 0
 #define GFXACCELHOSTSTATETEXTUREMATRICES 4
 #define GFXACCELHOSTSTATEINVERSE 28
@@ -113,6 +143,8 @@ void GfxAccelHostSamples(GLContext *context, int samples);
 int GfxAccelHostSampleCount(GLContext *context);
 float *GfxAccelHostReadDepthRect(GLContext *context, int x, int y, int width, int height);
 int GfxAccelHostProgramEntryAvailable(void *target, int entry);
+void GfxAccelHostProgramsSuspend(void *target);
+void GfxAccelHostProgramsResume(void *target);
 void GfxAccelHostProgramEnable(void *target, uint32_t capability, int enable);
 void GfxAccelHostProgramBind(void *target, uint32_t programtarget, uint32_t name);
 void GfxAccelHostProgramsDelete(void *target, uint32_t count, const uint32_t *names);

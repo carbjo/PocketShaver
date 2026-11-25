@@ -45,6 +45,7 @@ enum {
 	OSXGLPROFGPUSUBMIT,     /* SDL-GPU: command buffers submitted */
 	OSXGLPROFGPUWAIT,       /* SDL-GPU: CPU blocked in SDL_WaitForGPUIdle (glFinish, buffer throttle) */
 	OSXGLPROFGPUACQUIRE,    /* SDL-GPU: CPU blocked acquiring the swapchain texture */
+	OSXGLPROFIDLESLEEP,     /* run loop asleep because the guest CPU is halted (idle) */
 	OSXGLPROFCOUNT
 };
 
@@ -72,18 +73,20 @@ static inline uint64_t OsxGlProfNow(void)
 	/* Read the generic timer directly: the hooks run around every GL trap (about
 	 * 2M reads a second), where clock_gettime_nsec_np cost ~6% of the emulator
 	 * thread on a Mac and ~10% on an iPhone. Only differences are used, so the
-	 * counter's offset from mach_absolute_time does not matter. */
-	static uint32_t numer = 0;
-	static uint32_t denom = 0;
+	 * counter's offset from mach_absolute_time does not matter.
+	 * The counter's own frequency comes from cntfrq_el0: mach_timebase_info
+	 * describes mach_absolute_time, not this register, and the two differ on
+	 * newer iPhones (24 MHz timebase, ~1 GHz counter), which made every
+	 * GLPROF duration ~41.7x too long there. */
+	static uint64_t frequency = 0;
 	uint64_t ticks;
-	if (!denom) {
-		mach_timebase_info_data_t info;
-		mach_timebase_info(&info);
-		numer = info.numer;
-		denom = info.denom ? info.denom : 1;
+	if (!frequency) {
+		__asm__ volatile("mrs %0, cntfrq_el0" : "=r"(frequency));
+		if (!frequency)
+			frequency = 24000000;
 	}
 	__asm__ volatile("mrs %0, cntvct_el0" : "=r"(ticks));
-	return ticks * numer / denom;
+	return (ticks / frequency) * 1000000000ull + (ticks % frequency) * 1000000000ull / frequency;
 #elif defined(__APPLE__)
 	return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
 #else
@@ -171,7 +174,7 @@ static inline void OsxGlProfWrite(FILE *file, OsxGlProfState *state, uint64_t el
 		"trap", "idlegeometry", "geometrychain", "enginecall", "fastcall", "copyin", "drawattributes",
 		"flush", "readpixels", "adopt", "publish", "windowcapture", "offscreen", "appflush",
 		"presentframe", "compose", "presentgpu", "presentskip",
-		"gpuencode", "gpupass", "gpusubmit", "gpuwait", "gpuacquire"
+		"gpuencode", "gpupass", "gpusubmit", "gpuwait", "gpuacquire", "idlesleep"
 	};
 	uint32_t top[12];
 	uint32_t count;
@@ -209,8 +212,18 @@ static inline void OsxGlProfWrite(FILE *file, OsxGlProfState *state, uint64_t el
 }
 
 /* Called from the main loop; prints and resets roughly once per second. */
-static inline void OsxGlProfReport(FILE *log, uint64_t instructions)
+/* Optional path of a small file rewritten with only the latest window, so
+ * current numbers stay readable however large osxguest.log grows (on iOS,
+ * devicectl copies at most the first 10 MB of a file). Set by the caller. */
+inline const char *&OsxGlProfLatestPath(void)
 {
+	static const char *path = NULL;
+	return path;
+}
+
+static inline void OsxGlProfReport(FILE *log, uint64_t instructions, const char *extra = NULL)
+{
+	FILE *latest;
 	OsxGlProfState *state;
 	uint64_t now;
 	uint64_t elapsed;
@@ -226,6 +239,20 @@ static inline void OsxGlProfReport(FILE *log, uint64_t instructions)
 	OsxGlProfWrite(stderr, state, elapsed, instructions - state->guestinstructions);
 	if (log)
 		OsxGlProfWrite(log, state, elapsed, instructions - state->guestinstructions);
+	if (extra) {
+		fprintf(stderr, "GLPROF   %s\n", extra);
+		if (log)
+			fprintf(log, "GLPROF   %s\n", extra);
+	}
+	if (OsxGlProfLatestPath()) {
+		latest = fopen(OsxGlProfLatestPath(), "w");
+		if (latest) {
+			OsxGlProfWrite(latest, state, elapsed, instructions - state->guestinstructions);
+			if (extra)
+				fprintf(latest, "GLPROF   %s\n", extra);
+			fclose(latest);
+		}
+	}
 	memset(state->stats, 0, sizeof(state->stats));
 	memset(state->slotcount, 0, sizeof(state->slotcount));
 	memset(state->slotns, 0, sizeof(state->slotns));

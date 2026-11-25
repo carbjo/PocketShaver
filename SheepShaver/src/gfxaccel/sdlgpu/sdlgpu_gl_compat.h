@@ -113,6 +113,8 @@ void SDLGPUglEnd(void);
 void SDLGPUglFinish(void);
 void SDLGPUglFlush(void);
 void SDLGPUglFogCoordf(GLfloat coord);
+void SDLGPUglVertexAttrib4fvARB(GLuint index, const GLfloat *value);
+void SDLGPUglEndIndexed(const GLuint *slots, GLsizei count);
 void SDLGPUglFogf(GLenum pname, GLfloat param);
 void SDLGPUglFogfv(GLenum pname, const GLfloat *params);
 void SDLGPUglFogi(GLenum pname, GLint param);
@@ -229,6 +231,8 @@ typedef void (APIENTRY *SDLGPU_PFN_BLEND_FUNC_SEPARATE)(GLenum, GLenum, GLenum, 
 typedef void (APIENTRY *SDLGPU_PFN_BLEND_COLOR)(GLclampf, GLclampf, GLclampf, GLclampf);
 typedef void (APIENTRY *SDLGPU_PFN_BLEND_EQUATION)(GLenum);
 typedef void (APIENTRY *SDLGPU_PFN_FOG_COORD_F)(GLfloat);
+typedef void (APIENTRY *SDLGPU_PFN_VERTEX_ATTRIB_4FV)(GLuint, const GLfloat *);
+typedef void (APIENTRY *SDLGPU_PFN_END_INDEXED)(const GLuint *, GLsizei);
 
 struct GfxGLExt {
 	SDLGPU_PFN_GEN_FRAMEBUFFERS GenFramebuffers;
@@ -253,6 +257,10 @@ struct GfxGLExt {
 	SDLGPU_PFN_FOG_COORD_F FogCoordf;
 	void (*BlitFramebuffer)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
 	void (*RenderbufferStorageMultisample)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
+	SDLGPU_PFN_VERTEX_ATTRIB_4FV VertexAttrib4fv;
+	/* glEnd, but draws the begun vertices in the order slots lists (an
+	   index list into them). Not a GL entry point: NULL on desktop GL. */
+	SDLGPU_PFN_END_INDEXED EndIndexed;
 	bool fbo;
 	bool multitex;
 };
@@ -283,7 +291,8 @@ inline GfxGLExt &gfx_gl_ext()
 		SDLGPUglClientActiveTexture, SDLGPUglMultiTexCoord2f,
 		SDLGPUglMultiTexCoord4f, SDLGPUglSecondaryColor3f,
 		SDLGPUglBlendFuncSeparate, SDLGPUglBlendColor,
-		SDLGPUglBlendEquation, SDLGPUglFogCoordf, SDLGPUglBlitFramebuffer, NULL, true, true
+		SDLGPUglBlendEquation, SDLGPUglFogCoordf, SDLGPUglBlitFramebuffer, NULL,
+		SDLGPUglVertexAttrib4fvARB, SDLGPUglEndIndexed, true, true
 	};
 	return ext;
 }

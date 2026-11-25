@@ -136,6 +136,10 @@
 #define GL_TEXTURE_BINDING_3D 0x806A
 #endif
 
+#if defined(__APPLE__)
+const char *document_directory();
+#endif
+
 namespace {
 
 struct Matrix4 {
@@ -151,6 +155,12 @@ struct CompatVertex {
 	float fog_coord;
 	float padding[3];
 	float eye_position[4];
+	/* Only read by translated vertex programs (GFXACCELHOSTATTRIBUTENORMAL
+	 * and up); the fixed-function pipeline stops at eye_position. */
+	float normal[4];
+	float weight[4];
+	float generic6[4];
+	float generic7[4];
 };
 
 #define SDLGPUTEXTUREUNITS 8
@@ -178,11 +188,25 @@ struct CompatVertex {
 #define SDLGPUPROGRAMMAXNATIVEPARAMETERS 0x88abu
 #define SDLGPUPROGRAMMAXNATIVEATTRIBUTES 0x88afu
 #define SDLGPUPROGRAMMAXLOCALPARAMETERS 0x88b4u
+#define SDLGPUPROGRAMMAXENVPARAMETERS 0x88b5u
 #define SDLGPUPROGRAMUNDERNATIVELIMITS 0x88b6u
+#define SDLGPUPROGRAMMAXINSTRUCTIONS 0x88a1u
+#define SDLGPUPROGRAMMAXTEMPORARIES 0x88a5u
+#define SDLGPUPROGRAMMAXPARAMETERS 0x88a9u
+#define SDLGPUPROGRAMMAXATTRIBUTES 0x88adu
+#define SDLGPUPROGRAMADDRESSREGISTERS 0x88b0u
+#define SDLGPUPROGRAMMAXADDRESSREGISTERS 0x88b1u
+#define SDLGPUPROGRAMNATIVEADDRESSREGISTERS 0x88b2u
+#define SDLGPUPROGRAMMAXNATIVEADDRESSREGISTERS 0x88b3u
 #define SDLGPUPROGRAMLIMITINSTRUCTIONS 65536
 #define SDLGPUPROGRAMLIMITTEMPORARIES 4096
-#define SDLGPUPROGRAMLIMITPARAMETERS 1024
+/* Env and local parameters are stored in SDLGPUPROGRAMLOCALS slots (96, the
+ * ARB_vertex_program minimum), and writes past that are dropped. Games size
+ * arrays and bone batches from these limits (WoW declares
+ * c31[max-31] = program.env[31..max-1]), so never report more than we store. */
+#define SDLGPUPROGRAMLIMITPARAMETERS SDLGPUPROGRAMLOCALS
 #define SDLGPUPROGRAMLIMITATTRIBUTES 16
+#define SDLGPUPROGRAMLIMITADDRESSREGISTERS 1
 #define SDLGPUFIXEDUNITS 4
 #define SDLGPUADDSIGNED 0x8574
 #define SDLGPUSUBTRACT 0x84e7
@@ -559,6 +583,10 @@ struct PendingDraw {
 	int target_height;
 	int color_level;
 	Uint32 vertex_offset;
+	/* Indexed draws (glDrawElements through SDLGPUglEndIndexed): vertices holds
+	 * each distinct vertex once and indices refers into it. */
+	std::vector<Uint32> indices;
+	Uint32 index_offset;
 };
 
 static SDL_GPUDevice *s_device = NULL;
@@ -571,15 +599,23 @@ static SDL_GPUShader *s_fragment_shader = NULL;
 static SDL_GPUBuffer *s_vertex_buffer = NULL;
 static SDL_GPUTransferBuffer *s_vertex_transfer = NULL;
 static SDL_GPUTransferBuffer *s_texture_transfer = NULL;
-static Uint32 s_vertex_capacity = 4 * 1024 * 1024;
-static Uint32 s_texture_transfer_capacity = 4 * 1024 * 1024;
+/* Sized for World of Warcraft-class scenes: a 4 MB ring made every few
+ * thousand vertices end the batch, and each batch costs a command buffer and
+ * full-target render passes (hundreds per frame). */
+static Uint32 s_vertex_capacity = 16 * 1024 * 1024;
+static Uint32 s_texture_transfer_capacity = 16 * 1024 * 1024;
+static SDL_GPUBuffer *s_index_buffer = NULL;
+static SDL_GPUTransferBuffer *s_index_transfer = NULL;
+static Uint32 s_index_capacity = 8 * 1024 * 1024;
+static Uint32 s_index_ring_offset = 0;
 /* The vertex buffer/transfer and texture transfer are used as rings: each flush or
  * upload takes the next free region, and only a wrap cycles the buffer. Cycling a
  * buffer that the unsubmitted deferred command still references makes SDL allocate
  * a new backing buffer, so cycling on every flush/upload balloons memory within a
  * frame until Metal on iOS fails with "Could not create buffer". */
 #define SDLGPURINGALIGNMENT 256u
-#define SDLGPUCYCLEBUDGET (32u * 1024u * 1024u)
+/* Four wraps of the vertex ring (each wrap counts the buffer and its transfer). */
+#define SDLGPUCYCLEBUDGET (8u * s_vertex_capacity)
 static Uint32 s_vertex_ring_offset = 0;
 static Uint32 s_texture_transfer_offset = 0;
 static Uint32 s_cycled_bytes = 0;
@@ -635,6 +671,7 @@ static std::vector<CompatVertex> s_vertices;
  * deque freed and re-allocated its blocks every frame (visible as madvise on iOS). */
 static std::vector<PendingDraw> s_pending_draws;
 static Uint32 s_pending_vertex_bytes = 0;
+static Uint32 s_pending_index_bytes = 0;
 static GLenum s_error = GL_NO_ERROR;
 
 #if SDLGPU_TRANSITION_LOGGING_ENABLED
@@ -1725,9 +1762,42 @@ static SDL_GPUShader *SDLGPUCompileProgramSource(SDL_GPUShaderStage stage, const
 }
 #endif
 
+/* osxarb.log (next to osxguest.log/osxhost.log): every ARB program the guest
+ * hands us, what it translated to, and whether the host accepted it. A program
+ * that fails here silently falls back to fixed-function rendering. */
+static void SDLGPULogProgram(int fragment, const char *programtext, uint32_t length, const char *translated, const char *result)
+{
+	static FILE *file;
+	static int failed;
+	static unsigned serial;
+	if (!file && !failed) {
+		file = fopen("osxarb.log", "w");
+#if defined(__APPLE__)
+		if (!file) {
+			const char *documents = document_directory();
+			char path[1024];
+			if (documents && documents[0]) {
+				snprintf(path, sizeof(path), "%s/osxarb.log", documents);
+				file = fopen(path, "w");
+			}
+		}
+#endif
+		if (!file)
+			failed = 1;
+	}
+	if (!file)
+		return;
+	fprintf(file, "===== program %u %s: %s\n", ++serial, fragment ? "fragment" : "vertex", result);
+	fprintf(file, "----- arb\n%.*s\n", (int)length, programtext);
+	if (translated)
+		fprintf(file, "----- translated\n%s\n", translated);
+	fflush(file);
+}
+
 static SDL_GPUShader *SDLGPUCompileProgramText(int fragment, const char *programtext, uint32_t length)
 {
 	char *translated;
+	char result[512];
 	SDL_GPUShader *shader = NULL;
 	SDL_GPUShaderStage stage = SDL_GPU_SHADERSTAGE_VERTEX;
 	const char *entrypoint = "VSMain";
@@ -1741,8 +1811,11 @@ static SDL_GPUShader *SDLGPUCompileProgramText(int fragment, const char *program
 	if ((SDL_GetGPUShaderFormats(s_device) & SDL_GPU_SHADERFORMAT_MSL) != 0)
 		metalshading = 1;
 	translated = GfxAccelHostTranslateProgram(programtext, length, fragment, metalshading);
-	if (!translated)
+	if (!translated) {
+		SDLGPULogProgram(fragment, programtext, length, NULL, "TRANSLATE FAILED");
 		return NULL;
+	}
+	SDL_ClearError();
 	if (metalshading)
 		shader = SDLGPUCreateRawShader(stage, entrypoint, SDL_GPU_SHADERFORMAT_MSL,
 			reinterpret_cast<const unsigned char *>(translated), strlen(translated), samplers, 1);
@@ -1750,6 +1823,11 @@ static SDL_GPUShader *SDLGPUCompileProgramText(int fragment, const char *program
 	else
 		shader = SDLGPUCompileProgramSource(stage, translated);
 #endif
+	if (shader)
+		snprintf(result, sizeof(result), "ok");
+	else
+		snprintf(result, sizeof(result), "COMPILE FAILED: %s", SDL_GetError());
+	SDLGPULogProgram(fragment, programtext, length, translated, result);
 	free(translated);
 	return shader;
 }
@@ -2089,6 +2167,7 @@ static void SDLGPUReleaseAllResources()
 	SDLGPUSubmitDeferredCommand();
 	s_pending_draws.clear();
 	s_pending_vertex_bytes = 0;
+	s_pending_index_bytes = 0;
 #if SDLGPU_TRANSITION_LOGGING_ENABLED
 	Uint64 finish_start_tick = SDLGPUProfileNow();
 #endif
@@ -2130,6 +2209,13 @@ static void SDLGPUReleaseAllResources()
 		SDL_ReleaseGPUTransferBuffer(s_device, s_vertex_transfer);
 	if (s_texture_transfer)
 		SDL_ReleaseGPUTransferBuffer(s_device, s_texture_transfer);
+	if (s_index_buffer)
+		SDL_ReleaseGPUBuffer(s_device, s_index_buffer);
+	if (s_index_transfer)
+		SDL_ReleaseGPUTransferBuffer(s_device, s_index_transfer);
+	s_index_buffer = NULL;
+	s_index_transfer = NULL;
+	s_index_ring_offset = 0;
 	if (s_vertex_shader)
 		SDL_ReleaseGPUShader(s_device, s_vertex_shader);
 	if (s_fragment_shader)
@@ -2307,12 +2393,18 @@ static bool SDLGPUInitializeDevice(SDL_Window *window)
 #endif
 	s_vertex_transfer = SDL_CreateGPUTransferBuffer(s_device, &transfer_info);
 	s_texture_transfer = SDL_CreateGPUTransferBuffer(s_device, &transfer_info);
+	buffer_info.usage = SDL_GPU_BUFFERUSAGE_INDEX;
+	buffer_info.size = s_index_capacity;
+	s_index_buffer = SDL_CreateGPUBuffer(s_device, &buffer_info);
+	transfer_info.size = s_index_capacity;
+	s_index_transfer = SDL_CreateGPUTransferBuffer(s_device, &transfer_info);
+	s_index_ring_offset = 0;
 #if SDLGPU_TRANSITION_LOGGING_ENABLED
 	s_transition_profile.buffer_create_ticks += SDLGPUProfileNow() - buffer_start_tick;
 	s_transition_profile.buffer_create_count += 2;
 #endif
 	if (!s_vertex_shader || !s_fragment_shader || !s_vertex_buffer || !s_vertex_transfer ||
-		!s_texture_transfer ||
+		!s_texture_transfer || !s_index_buffer || !s_index_transfer ||
 		(window && !SDLGPUEnsureDefaultTargets()) || !SDLGPUCreateSolidTexture(GL_TEXTURE_2D, &s_white_2d, 255) ||
 		!SDLGPUCreateSolidTexture(GL_TEXTURE_3D, &s_white_3d, 255)) {
 		SDLGPUReleaseAllResources();
@@ -2493,9 +2585,10 @@ static SDL_GPUGraphicsPipeline *SDLGPUGetPipeline(GLenum mode, bool has_depth)
 	buffer_description.slot = 0;
 	buffer_description.pitch = sizeof(CompatVertex);
 	buffer_description.input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
-	SDL_GPUVertexAttribute attributes[7];
+	SDL_GPUVertexAttribute attributes[GFXACCELHOSTPROGRAMATTRIBUTES];
+	Uint32 attribute_count = GFXACCELHOSTFIXEDATTRIBUTES;
 	std::memset(attributes, 0, sizeof(attributes));
-	for (Uint32 index = 0; index < 7; index++) {
+	for (Uint32 index = 0; index < GFXACCELHOSTPROGRAMATTRIBUTES; index++) {
 		attributes[index].location = index;
 		attributes[index].buffer_slot = 0;
 		attributes[index].format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
@@ -2508,6 +2601,10 @@ static SDL_GPUGraphicsPipeline *SDLGPUGetPipeline(GLenum mode, bool has_depth)
 	attributes[5].offset = (Uint32)offsetof(CompatVertex, fog_coord);
 	attributes[5].format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT;
 	attributes[6].offset = (Uint32)offsetof(CompatVertex, eye_position);
+	attributes[GFXACCELHOSTATTRIBUTENORMAL].offset = (Uint32)offsetof(CompatVertex, normal);
+	attributes[GFXACCELHOSTATTRIBUTEWEIGHT].offset = (Uint32)offsetof(CompatVertex, weight);
+	attributes[GFXACCELHOSTATTRIBUTEGENERIC6].offset = (Uint32)offsetof(CompatVertex, generic6);
+	attributes[GFXACCELHOSTATTRIBUTEGENERIC7].offset = (Uint32)offsetof(CompatVertex, generic7);
 	SDL_GPUColorTargetDescription color_description;
 	std::memset(&color_description, 0, sizeof(color_description));
 	color_description.format = SDLGPUFramebufferColorFormat(s_bound_framebuffer);
@@ -2530,11 +2627,12 @@ static SDL_GPUGraphicsPipeline *SDLGPUGetPipeline(GLenum mode, bool has_depth)
 		info.vertex_shader = program_vertex->shader;
 		info.fragment_shader = program_fragment->shader;
 		attributes[5].format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
+		attribute_count = GFXACCELHOSTPROGRAMATTRIBUTES;
 	}
 	info.vertex_input_state.vertex_buffer_descriptions = &buffer_description;
 	info.vertex_input_state.num_vertex_buffers = 1;
 	info.vertex_input_state.vertex_attributes = attributes;
-	info.vertex_input_state.num_vertex_attributes = 7;
+	info.vertex_input_state.num_vertex_attributes = attribute_count;
 	info.primitive_type = SDLGPUMapPrimitive(mode);
 	info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
 	if (s_state.polygon_mode == GL_LINE)
@@ -2730,10 +2828,33 @@ static TextureObject *SDLGPUGetSelectedTexture(int unit, bool texture_3d)
 	return object;
 }
 
-static bool SDLGPUUploadPendingVertices(SDL_GPUCommandBuffer *command, Uint32 *base_offset)
+static bool SDLGPUUploadPendingVertices(SDL_GPUCommandBuffer *command, Uint32 *base_offset, Uint32 *index_offset)
 {
-	if (s_pending_vertex_bytes == 0 || s_pending_vertex_bytes > s_vertex_capacity)
+	if (s_pending_vertex_bytes == 0 || s_pending_vertex_bytes > s_vertex_capacity ||
+		s_pending_index_bytes > s_index_capacity)
 		return false;
+	Uint32 index_base = 0;
+	bool index_cycle = false;
+	if (s_pending_index_bytes) {
+		index_base = SDLGPUAlignRing(s_index_ring_offset);
+		if (s_index_ring_offset == 0 || index_base >= s_index_capacity ||
+			s_pending_index_bytes > s_index_capacity - index_base) {
+			index_base = 0;
+			index_cycle = true;
+			SDLGPUNoteCycledBuffer(s_index_capacity * 2);
+		}
+		void *indexmapped = SDL_MapGPUTransferBuffer(s_device, s_index_transfer, index_cycle);
+		if (!indexmapped)
+			return false;
+		unsigned char *index_bytes = static_cast<unsigned char *>(indexmapped) + index_base;
+		for (size_t index = 0; index < s_pending_draws.size(); index++) {
+			const PendingDraw &draw = s_pending_draws[index];
+			if (!draw.indices.empty())
+				std::memcpy(index_bytes + draw.index_offset, &draw.indices[0], draw.indices.size() * sizeof(Uint32));
+		}
+		SDL_UnmapGPUTransferBuffer(s_device, s_index_transfer);
+	}
+	*index_offset = index_base;
 	Uint32 base = SDLGPUAlignRing(s_vertex_ring_offset);
 	bool cycle = false;
 	if (s_vertex_ring_offset == 0 || base >= s_vertex_capacity ||
@@ -2765,6 +2886,15 @@ static bool SDLGPUUploadPendingVertices(SDL_GPUCommandBuffer *command, Uint32 *b
 	destination.offset = base;
 	destination.size = s_pending_vertex_bytes;
 	SDL_UploadToGPUBuffer(copy, &source, &destination, cycle);
+	if (s_pending_index_bytes) {
+		source.transfer_buffer = s_index_transfer;
+		source.offset = index_base;
+		destination.buffer = s_index_buffer;
+		destination.offset = index_base;
+		destination.size = s_pending_index_bytes;
+		SDL_UploadToGPUBuffer(copy, &source, &destination, index_cycle);
+		s_index_ring_offset = index_base + s_pending_index_bytes;
+	}
 	SDL_EndGPUCopyPass(copy);
 	s_vertex_ring_offset = base + s_pending_vertex_bytes;
 	*base_offset = base;
@@ -2809,10 +2939,13 @@ static bool SDLGPUFlushPendingDrawsNow()
 		return false;
 	}
 	Uint32 vertex_base = 0;
-	if (!SDLGPUUploadPendingVertices(command, &vertex_base)) {
+	Uint32 index_base = 0;
+	const bool have_indices = s_pending_index_bytes != 0;
+	if (!SDLGPUUploadPendingVertices(command, &vertex_base, &index_base)) {
 		SDLGPUCancelDeferredCommand();
 		s_pending_draws.clear();
 		s_pending_vertex_bytes = 0;
+		s_pending_index_bytes = 0;
 #if SDLGPU_TRANSITION_LOGGING_ENABLED
 		s_transition_profile.draw_flush_ticks +=
 			SDLGPUProfileNow() - profile_start_tick;
@@ -2852,6 +2985,7 @@ static bool SDLGPUFlushPendingDrawsNow()
 			SDLGPUCancelDeferredCommand();
 			s_pending_draws.clear();
 			s_pending_vertex_bytes = 0;
+			s_pending_index_bytes = 0;
 #if SDLGPU_TRANSITION_LOGGING_ENABLED
 			s_transition_profile.draw_flush_ticks +=
 				SDLGPUProfileNow() - profile_start_tick;
@@ -2866,6 +3000,12 @@ static bool SDLGPUFlushPendingDrawsNow()
 		vertex_binding.buffer = s_vertex_buffer;
 		vertex_binding.offset = vertex_base;
 		SDL_BindGPUVertexBuffers(pass, 0, &vertex_binding, 1);
+		if (have_indices) {
+			SDL_GPUBufferBinding index_binding;
+			index_binding.buffer = s_index_buffer;
+			index_binding.offset = index_base;
+			SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+		}
 		SDL_GPUGraphicsPipeline *last_pipeline = NULL;
 		SDL_GPUTextureSamplerBinding last_bindings[SDLGPUTEXTUREUNITS];
 		int last_binding_count = 0;
@@ -2965,14 +3105,20 @@ static bool SDLGPUFlushPendingDrawsNow()
 				SDL_SetGPUStencilReference(pass, (Uint8)draw.state.stencil_ref);
 				last_stencil = (int)(Uint8)draw.state.stencil_ref;
 			}
-			SDL_DrawGPUPrimitives(pass, (Uint32)draw.vertices.size(), 1,
-				draw.vertex_offset / (Uint32)sizeof(CompatVertex), 0);
+			if (!draw.indices.empty())
+				SDL_DrawGPUIndexedPrimitives(pass, (Uint32)draw.indices.size(), 1,
+					draw.index_offset / (Uint32)sizeof(Uint32),
+					(Sint32)(draw.vertex_offset / (Uint32)sizeof(CompatVertex)), 0);
+			else
+				SDL_DrawGPUPrimitives(pass, (Uint32)draw.vertices.size(), 1,
+					draw.vertex_offset / (Uint32)sizeof(CompatVertex), 0);
 		}
 		SDL_EndGPURenderPass(pass);
 		first = last;
 	}
 	s_pending_draws.clear();
 	s_pending_vertex_bytes = 0;
+	s_pending_index_bytes = 0;
 #if SDLGPU_TRANSITION_LOGGING_ENABLED
 	s_transition_profile.draw_flush_ticks += SDLGPUProfileNow() - profile_start_tick;
 #endif
@@ -3061,14 +3207,17 @@ static void SDLGPUFillProgramUniforms(PendingDraw &draw, ArbProgram *vertex_prog
 	}
 }
 
-static bool SDLGPUQueueVertices(GLenum mode, std::vector<CompatVertex> &vertices)
+static bool SDLGPUQueueVertices(GLenum mode, std::vector<CompatVertex> &vertices,
+	                         std::vector<Uint32> *indices = NULL)
 {
 	if (!s_device || vertices.empty())
 		return false;
 	size_t byte_count = vertices.size() * sizeof(CompatVertex);
-	if (byte_count > s_vertex_capacity)
+	size_t index_bytes = indices ? indices->size() * sizeof(Uint32) : 0;
+	if (byte_count > s_vertex_capacity || index_bytes > s_index_capacity)
 		return false;
-	if ((size_t)s_pending_vertex_bytes + byte_count > s_vertex_capacity) {
+	if ((size_t)s_pending_vertex_bytes + byte_count > s_vertex_capacity ||
+		(size_t)s_pending_index_bytes + index_bytes > s_index_capacity) {
 		if (!SDLGPUFlushPendingDraws())
 			return false;
 	}
@@ -3130,6 +3279,12 @@ static bool SDLGPUQueueVertices(GLenum mode, std::vector<CompatVertex> &vertices
 	}
 	draw.vertex_offset = s_pending_vertex_bytes;
 	s_pending_vertex_bytes += (Uint32)byte_count;
+	draw.index_offset = 0;
+	if (index_bytes) {
+		draw.indices.swap(*indices);
+		draw.index_offset = s_pending_index_bytes;
+		s_pending_index_bytes += (Uint32)index_bytes;
+	}
 	return true;
 }
 
@@ -3313,16 +3468,23 @@ static void SDLGPUAppendAttributes(void)
 	std::memcpy(vertex.texcoord1, s_state.current_attributes[GFXACCELHOSTATTRIBUTETEXCOORD + 1], sizeof(vertex.texcoord1));
 	vertex.fog_coord = s_state.current_attributes[GFXACCELHOSTATTRIBUTEFOG][0];
 	std::memcpy(vertex.padding, &s_state.current_attributes[GFXACCELHOSTATTRIBUTEFOG][1], sizeof(vertex.padding));
-	std::memcpy(vertex.eye_position, s_state.current_attributes[GFXACCELHOSTPROGRAMATTRIBUTES - 1], sizeof(vertex.eye_position));
+	std::memcpy(vertex.eye_position, s_state.current_attributes[GFXACCELHOSTATTRIBUTEEYE], sizeof(vertex.eye_position));
+	std::memcpy(vertex.normal, s_state.current_attributes[GFXACCELHOSTATTRIBUTENORMAL], sizeof(vertex.normal));
+	std::memcpy(vertex.weight, s_state.current_attributes[GFXACCELHOSTATTRIBUTEWEIGHT], sizeof(vertex.weight));
+	std::memcpy(vertex.generic6, s_state.current_attributes[GFXACCELHOSTATTRIBUTEGENERIC6], sizeof(vertex.generic6));
+	std::memcpy(vertex.generic7, s_state.current_attributes[GFXACCELHOSTATTRIBUTEGENERIC7], sizeof(vertex.generic7));
 	s_vertices.push_back(vertex);
 }
 
+/* glVertexAttrib4fvARB: index is an ARB generic attribute number, as the guest
+ * and the desktop-GL host use it, not one of our shader input slots. */
 static void SDLGPUVertexAttribEntry(GLuint index, const GLfloat *value)
 {
-	if (index >= GFXACCELHOSTPROGRAMATTRIBUTES)
+	int slot = GfxAccelHostArbAttributeSlot((int)index);
+	if (slot < 0)
 		return;
-	std::memcpy(s_state.current_attributes[index], value, sizeof(s_state.current_attributes[index]));
-	if (index != GFXACCELHOSTATTRIBUTEPOSITION || s_begin_mode == 0)
+	std::memcpy(s_state.current_attributes[slot], value, sizeof(s_state.current_attributes[slot]));
+	if (slot != GFXACCELHOSTATTRIBUTEPOSITION || s_begin_mode == 0)
 		return;
 	s_state.generic_vertices = true;
 	SDLGPUAppendAttributes();
@@ -3342,6 +3504,8 @@ static void SDLGPUAppendVertex(float x, float y, float z, float w)
 		std::memcpy(s_state.current_attributes[GFXACCELHOSTATTRIBUTETEXCOORD], s_state.current_texcoord[0], sizeof(s_state.current_texcoord[0]));
 		std::memcpy(s_state.current_attributes[GFXACCELHOSTATTRIBUTETEXCOORD + 1], s_state.current_texcoord[1], sizeof(s_state.current_texcoord[1]));
 		s_state.current_attributes[GFXACCELHOSTATTRIBUTEFOG][0] = s_state.current_fog_coord;
+		std::memcpy(s_state.current_attributes[GFXACCELHOSTATTRIBUTENORMAL], s_state.current_normal, sizeof(s_state.current_normal));
+		s_state.current_attributes[GFXACCELHOSTATTRIBUTENORMAL][3] = 1.0f;
 		SDLGPUAppendAttributes();
 		return;
 	}
@@ -4250,6 +4414,50 @@ extern "C" void SDLGPUglEnd(void)
 	s_begin_mode = 0;
 }
 
+/* glEnd for an indexed draw: the vertices given since glBegin are the distinct
+ * ones, and slots says which of them each primitive vertex is. Lets the guest
+ * GL engine convert and submit a shared vertex once instead of once per use. */
+extern "C" void SDLGPUglEndIndexed(const GLuint *slots, GLsizei count)
+{
+	if (s_begin_mode == 0) {
+		SDLGPUSetError(GL_INVALID_OPERATION);
+		return;
+	}
+	GLenum mode = s_begin_mode;
+	if (count > 0 && !s_vertices.empty() && (mode == GL_TRIANGLES || mode == GL_POINTS || mode == GL_LINES)) {
+		/* Drawn indexed on the GPU: the distinct vertices are uploaded once. */
+		std::vector<Uint32> indices((size_t)count);
+		const Uint32 limit = (Uint32)s_vertices.size();
+		for (GLsizei index = 0; index < count; index++)
+			indices[(size_t)index] = slots[index] < limit ? slots[index] : 0;
+		std::vector<CompatVertex> vertices;
+		vertices.swap(s_vertices);
+		SDLGPUQueueVertices(mode, vertices, &indices);
+		s_vertices.clear();
+		s_begin_mode = 0;
+		return;
+	}
+	std::vector<CompatVertex> gathered;
+	if (count > 0)
+		gathered.resize((size_t)count);
+	for (GLsizei index = 0; index < count; index++) {
+		if (slots[index] < s_vertices.size())
+			gathered[(size_t)index] = s_vertices[slots[index]];
+		else
+			std::memset(&gathered[(size_t)index], 0, sizeof(CompatVertex));
+	}
+	if (mode == GL_TRIANGLES || mode == GL_POINTS || mode == GL_LINES) {
+		SDLGPUQueueVertices(mode, gathered);
+	} else {
+		GLenum output_mode = mode;
+		std::vector<CompatVertex> output;
+		SDLGPUExpandPrimitive(mode, gathered, output_mode, output);
+		SDLGPUQueueVertices(output_mode, output);
+	}
+	s_vertices.clear();
+	s_begin_mode = 0;
+}
+
 extern "C" void SDLGPUglVertex2f(GLfloat x, GLfloat y)
 {
 	SDLGPUAppendVertex(x, y, 0.0f, 1.0f);
@@ -4340,6 +4548,11 @@ extern "C" void SDLGPUglMultiTexCoord4f(GLenum target, GLfloat s, GLfloat t,
 	s_state.current_texcoord[unit][1] = t;
 	s_state.current_texcoord[unit][2] = r;
 	s_state.current_texcoord[unit][3] = q;
+}
+
+extern "C" void SDLGPUglVertexAttrib4fvARB(GLuint index, const GLfloat *value)
+{
+	SDLGPUVertexAttribEntry(index, value);
 }
 
 extern "C" void SDLGPUglFogCoordf(GLfloat coordinate)
@@ -5898,6 +6111,7 @@ struct ProgramCounts {
 	GLint temporaries;
 	GLint parameters;
 	GLint attributes;
+	GLint addresses;
 };
 
 static ProgramCounts SDLGPUCountProgram(const std::string &text)
@@ -5934,6 +6148,8 @@ static ProgramCounts SDLGPUCountProgram(const std::string &text)
 		statement = statement.substr(first);
 		if (statement.compare(0, 5, "TEMP ") == 0) {
 			counts.temporaries += 1 + (GLint)std::count(statement.begin(), statement.end(), ',');
+		} else if (statement.compare(0, 8, "ADDRESS ") == 0) {
+			counts.addresses += 1 + (GLint)std::count(statement.begin(), statement.end(), ',');
 		} else if (statement.compare(0, 6, "PARAM ") == 0) {
 			counts.parameters++;
 		} else if (statement.compare(0, 7, "ATTRIB ") == 0) {
@@ -5986,24 +6202,37 @@ static void SDLGPUGetProgramQueryEntry(GLenum target, GLenum name, void *value)
 	case SDLGPUPROGRAMNATIVEATTRIBUTES:
 		result = counts.attributes;
 		break;
+	case SDLGPUPROGRAMADDRESSREGISTERS:
+	case SDLGPUPROGRAMNATIVEADDRESSREGISTERS:
+		result = counts.addresses;
+		break;
 	case SDLGPUPROGRAMBINDING:
 		result = (GLint)SDLGPUArbState()->bound_program[SDLGPUProgramType(target)];
 		break;
+	case SDLGPUPROGRAMMAXINSTRUCTIONS:
 	case SDLGPUPROGRAMMAXNATIVEALUINSTRUCTIONS:
 	case SDLGPUPROGRAMMAXNATIVETEXINSTRUCTIONS:
 	case SDLGPUPROGRAMMAXNATIVETEXINDIRECTIONS:
 	case SDLGPUPROGRAMMAXNATIVEINSTRUCTIONS:
 		result = SDLGPUPROGRAMLIMITINSTRUCTIONS;
 		break;
+	case SDLGPUPROGRAMMAXTEMPORARIES:
 	case SDLGPUPROGRAMMAXNATIVETEMPORARIES:
 		result = SDLGPUPROGRAMLIMITTEMPORARIES;
 		break;
+	case SDLGPUPROGRAMMAXPARAMETERS:
 	case SDLGPUPROGRAMMAXNATIVEPARAMETERS:
 	case SDLGPUPROGRAMMAXLOCALPARAMETERS:
+	case SDLGPUPROGRAMMAXENVPARAMETERS:
 		result = SDLGPUPROGRAMLIMITPARAMETERS;
 		break;
+	case SDLGPUPROGRAMMAXATTRIBUTES:
 	case SDLGPUPROGRAMMAXNATIVEATTRIBUTES:
 		result = SDLGPUPROGRAMLIMITATTRIBUTES;
+		break;
+	case SDLGPUPROGRAMMAXADDRESSREGISTERS:
+	case SDLGPUPROGRAMMAXNATIVEADDRESSREGISTERS:
+		result = SDLGPUPROGRAMLIMITADDRESSREGISTERS;
 		break;
 	case SDLGPUPROGRAMUNDERNATIVELIMITS:
 		result = 1;
