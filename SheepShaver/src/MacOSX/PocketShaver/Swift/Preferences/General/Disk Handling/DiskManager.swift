@@ -137,10 +137,20 @@ private struct DiskConfig: Codable {
 }
 
 
+extension Notification.Name {
+	/// Posted on the main thread after the Mac OS X guest ejected a CD and the disk was unmounted to match.
+	static let diskManagerGuestEjectedDisk = Notification.Name("DiskManagerGuestEjectedDisk")
+}
+
 class DiskManager {
 
 	@MainActor
 	static let shared = DiskManager()
+
+	/// The path the emulator prefs use for a disk file.
+	static func filePath(forFilename filename: String) -> String {
+		(FileManager.documentUrl.path as NSString).appendingPathComponent(filename)
+	}
 
 	static let supportedFileExtensions = ["dsk", "dmg", "cdr", "iso", "cue", "toast", "img", "qcow2"]
 	static let assumedCdRomFileExtensions = ["iso", "cdr", "toast", "cue"]
@@ -166,6 +176,26 @@ class DiskManager {
 	@MainActor
 	init() {
 		loadDiskData()
+
+		// A disc ejected inside Mac OS X leaves the drive, so unmount it here too. It then stays
+		// out on the next boot, and the preferences screen can offer it again.
+		objc_osxGuestSetMediaEjectedHandler { [weak self] path in
+			Task { @MainActor in
+				self?.guestDidEjectDisk(atPath: path)
+			}
+		}
+	}
+
+	@MainActor
+	private func guestDidEjectDisk(atPath path: String) {
+		guard var disk = diskArray.first(where: { Self.filePath(forFilename: $0.filename) == path }),
+			  disk.isEnabled else {
+			return
+		}
+
+		disk.isEnabled = false
+		set(disk)
+		NotificationCenter.default.post(name: .diskManagerGuestEjectedDisk, object: nil)
 	}
 
 	@MainActor

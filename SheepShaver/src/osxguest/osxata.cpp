@@ -20,6 +20,9 @@
 #include "sysdeps.h"
 #include "sys.h"
 #include "osxmachine.h"
+#include "prefs.h"
+#include <atomic>
+#include <mutex>
 #if defined(BINCUE)
 #include "bincue.h"
 #endif
@@ -45,6 +48,25 @@
 #define SENSEUNITATTENTION 0x06
 
 static void OsxGuestInsertNextMedia(OsxMachine *machine, OsxAtaDrive *drive);
+static void OsxGuestProcessMediaRequests(OsxMachine *machine);
+
+/* CD images can change while the guest runs: the host (the iOS preferences screen) asks for a
+   disc to go in or come out from its own thread. Requests are queued under mediamutex and carried
+   out on the emulator thread in OsxGuestAtaPoll. The same mutex guards each drive's mediapath and
+   the machine's queue of discs waiting for a free drive, so the host can ask where a disc is. */
+#define OSXMEDIAREQUESTS 32
+
+typedef struct OsxMediaRequest {
+	int insert;
+	char path[512];
+} OsxMediaRequest;
+
+static std::mutex mediamutex;
+static std::atomic<OsxMachine *> mediamachine(NULL);
+static std::atomic<int> mediarequestpending(0);
+static OsxMediaRequest mediarequests[OSXMEDIAREQUESTS];
+static int mediarequestcount;
+void (*OsxGuestMediaEjectedHook)(const char *path);
 
 static OsxAtaDrive *OsxGuestSelectedDrive(OsxAtaBus *bus)
 {
@@ -63,6 +85,8 @@ void OsxGuestAtaPoll(OsxMachine *machine, uint64 now)
 	OsxAtaBus *bus;
 	int index;
 	int unit;
+	if (mediarequestpending)
+		OsxGuestProcessMediaRequests(machine);
 	for (index = 0; index < OSXATABUSES; index++) {
 		bus = &machine->ata[index];
 		for (unit = 0; unit < 2; unit++)
@@ -102,6 +126,25 @@ static void OsxGuestSetSignature(OsxAtaBus *bus, OsxAtaDrive *drive)
 	bus->select &= 0x10;
 }
 
+/* Real ATA devices each hold their own task file, so after a reset each one reports its own
+   signature when selected. This bus has one shared register set, so until the host writes a
+   register or issues a command, reload the newly selected drive's signature on a device switch.
+   Without this an ATAPI slave behind an ATA master reads as ATA and the guest never finds it. */
+static void OsxGuestSelectDevice(OsxAtaBus *bus, uint8 value)
+{
+	OsxAtaDrive *drive;
+	int changed;
+	changed = ((bus->select ^ value) & 0x10) != 0;
+	bus->select = value;
+	if (!bus->signaturepending || !changed)
+		return;
+	drive = OsxGuestSelectedDrive(bus);
+	bus->count = 1;
+	bus->sector = 1;
+	bus->cylinderlow = drive->present && drive->atapi ? 0x14 : 0;
+	bus->cylinderhigh = drive->present && drive->atapi ? 0xeb : 0;
+}
+
 static void OsxGuestResetBus(OsxAtaBus *bus)
 {
 	bus->error = 1;
@@ -117,6 +160,7 @@ static void OsxGuestResetBus(OsxAtaBus *bus)
 	bus->remaining = 0;
 	bus->select = 0xa0;
 	OsxGuestSetSignature(bus, &bus->drives[0]);
+	bus->signaturepending = 1;
 }
 
 void OsxGuestAtaReset(OsxMachine *machine)
@@ -287,21 +331,47 @@ void OsxGuestAtaCloseMedia(OsxAtaDrive *drive)
 	drive->imagepath = NULL;
 }
 
+
+static void OsxGuestCopyPath(char *target, const char *path)
+{
+	strncpy(target, path, 511);
+	target[511] = 0;
+}
+
+static int OsxGuestIsImagePath(const char *path)
+{
+	return path != NULL && path[0] != 0 && strncmp(path, "/dev/", 5) != 0;
+}
+
 int OsxGuestAtaAttach(OsxMachine *machine, int busindex, int unit, const char *path, int atapi)
 {
 	OsxAtaDrive *drive;
 	drive = &machine->ata[busindex].drives[unit];
-	if (!OsxGuestOpenMedia(drive, path, atapi))
-		return 0;
+	if (path != NULL) {
+		if (!OsxGuestOpenMedia(drive, path, atapi))
+			return 0;
+	} else {
+		// An empty CD drive, ready for a disc the host inserts later
+		drive->file = NULL;
+		drive->sectors = 0;
+		drive->readonly = 1;
+		drive->dvd = 0;
+		drive->mediapresent = 0;
+	}
 	drive->atapi = atapi;
 	drive->present = 1;
 	drive->multiple = 16;
 	drive->sensekey = SENSENONE;
 	drive->asc = 0;
 	drive->ascq = 0;
-	drive->mediaindex = 0;
 	drive->mediachanged = 0;
 	drive->insertdeadline = 0;
+	{
+		std::lock_guard<std::mutex> lock(mediamutex);
+		drive->mediapath[0] = 0;
+		if (atapi && OsxGuestIsImagePath(path))
+			OsxGuestCopyPath(drive->mediapath, path);
+	}
 	if (atapi)
 		strcpy(drive->model, "SheepShaver ATAPI CD-ROM");
 	else
@@ -311,30 +381,292 @@ int OsxGuestAtaAttach(OsxMachine *machine, int busindex, int unit, const char *p
 	return 1;
 }
 
-static void OsxGuestEjectMedia(OsxMachine *machine, OsxAtaDrive *drive)
+// Caller holds mediamutex or runs on the emulator thread
+static OsxAtaDrive *OsxGuestFindMediaDrive(OsxMachine *machine, const char *path)
 {
-	if (!drive->mediapresent)
-		return;
+	OsxAtaDrive *drive;
+	int index;
+	for (index = 0; index < OSXATABUSES * 2; index++) {
+		drive = &machine->ata[index >> 1].drives[index & 1];
+		if (drive->present && drive->atapi && drive->mediapath[0] && strcmp(drive->mediapath, path) == 0)
+			return drive;
+	}
+	return NULL;
+}
+
+// Caller holds mediamutex
+static int OsxGuestFindQueuedMedia(OsxMachine *machine, const char *path)
+{
+	int index;
+	for (index = 0; index < machine->cdromqueued; index++)
+		if (strcmp(machine->cdromqueue[index], path) == 0)
+			return index;
+	return -1;
+}
+
+// Primary drive first, then the extra drives in the order they were handed out at boot
+static OsxAtaDrive *OsxGuestFindEmptyDrive(OsxMachine *machine)
+{
+	static const int order[4] = { 2, 3, 1, 0 };
+	OsxAtaDrive *drive;
+	int index;
+	for (index = 0; index < 4; index++) {
+		drive = &machine->ata[order[index] >> 1].drives[order[index] & 1];
+		if (drive->present && drive->atapi && !drive->mediapresent && !drive->mediapath[0] && !drive->insertdeadline)
+			return drive;
+	}
+	return NULL;
+}
+
+static void OsxGuestNotifyMediaGone(const char *path)
+{
+	if (path[0] && OsxGuestMediaEjectedHook)
+		OsxGuestMediaEjectedHook(path);
+}
+
+static int OsxGuestLoadMedia(OsxMachine *machine, OsxAtaDrive *drive, const char *path)
+{
+	OsxGuestAtaCloseMedia(drive);
+	drive->mediapresent = 0;
+	if (!OsxGuestOpenMedia(drive, path, 1) || !drive->mediapresent) {
+		OsxGuestAtaCloseMedia(drive);
+		drive->mediapresent = 0;
+		drive->sectors = 0;
+		if (machine->log)
+			fprintf(machine->log, "cdrom could not open %s\n", path);
+		return 0;
+	}
+	{
+		std::lock_guard<std::mutex> lock(mediamutex);
+		OsxGuestCopyPath(drive->mediapath, path);
+	}
+	drive->unitattention = 1;
+	drive->mediachanged = 1;
+	if (machine->log)
+		fprintf(machine->log, "cdrom inserted %s\n", path);
+	return 1;
+}
+
+// Empties a drive; a queued disc follows a few seconds later, like a person swapping discs
+static void OsxGuestUnloadMedia(OsxMachine *machine, OsxAtaDrive *drive, char *removed)
+{
+	int queued;
 	OsxGuestAtaCloseMedia(drive);
 	drive->mediapresent = 0;
 	drive->mediachanged = 1;
 	drive->sectors = 0;
-	if (machine->cdromcount > 0)
+	{
+		std::lock_guard<std::mutex> lock(mediamutex);
+		OsxGuestCopyPath(removed, drive->mediapath);
+		drive->mediapath[0] = 0;
+		queued = machine->cdromqueued;
+	}
+	if (queued > 0)
 		drive->insertdeadline = OsxGuestCpuTimebase(machine->cpu) + (uint64)OSXTIMEBASEFREQUENCY * 3;
+}
+
+static void OsxGuestEjectMedia(OsxMachine *machine, OsxAtaDrive *drive)
+{
+	char removed[512];
+	if (!drive->mediapresent)
+		return;
+	OsxGuestUnloadMedia(machine, drive, removed);
 	if (machine->log)
-		fprintf(machine->log, "cdrom ejected\n");
+		fprintf(machine->log, "cdrom ejected %s\n", removed);
+	OsxGuestNotifyMediaGone(removed);
 }
 
 static void OsxGuestInsertNextMedia(OsxMachine *machine, OsxAtaDrive *drive)
 {
+	char path[512];
 	drive->insertdeadline = 0;
-	drive->mediaindex = (drive->mediaindex + 1) % machine->cdromcount;
-	if (!OsxGuestOpenMedia(drive, machine->cdrompaths[drive->mediaindex], 1))
-		return;
-	drive->unitattention = 1;
-	drive->mediachanged = 1;
+	for (;;) {
+		{
+			std::lock_guard<std::mutex> lock(mediamutex);
+			if (machine->cdromqueued == 0)
+				return;
+			OsxGuestCopyPath(path, machine->cdromqueue[0]);
+			machine->cdromqueued--;
+			memmove(machine->cdromqueue[0], machine->cdromqueue[1], (size_t)machine->cdromqueued * sizeof(machine->cdromqueue[0]));
+		}
+		if (OsxGuestLoadMedia(machine, drive, path))
+			return;
+		OsxGuestNotifyMediaGone(path);
+	}
+}
+
+static void OsxGuestQueueMedia(OsxMachine *machine, const char *path)
+{
+	int queued = 0;
+	{
+		std::lock_guard<std::mutex> lock(mediamutex);
+		if (machine->cdromqueued < OSXCDROMQUEUE) {
+			OsxGuestCopyPath(machine->cdromqueue[machine->cdromqueued], path);
+			machine->cdromqueued++;
+			queued = 1;
+		}
+	}
 	if (machine->log)
-		fprintf(machine->log, "cdrom inserted %s\n", machine->cdrompaths[drive->mediaindex]);
+		fprintf(machine->log, queued ? "cdrom queued %s\n" : "cdrom queue full, dropped %s\n", path);
+	if (!queued)
+		OsxGuestNotifyMediaGone(path);
+}
+
+static void OsxGuestInsertMediaNow(OsxMachine *machine, const char *path)
+{
+	OsxAtaDrive *drive;
+	{
+		std::lock_guard<std::mutex> lock(mediamutex);
+		if (OsxGuestFindMediaDrive(machine, path) || OsxGuestFindQueuedMedia(machine, path) >= 0)
+			return;
+	}
+	drive = OsxGuestFindEmptyDrive(machine);
+	if (drive == NULL) {
+		OsxGuestQueueMedia(machine, path);
+		return;
+	}
+	if (!OsxGuestLoadMedia(machine, drive, path))
+		OsxGuestNotifyMediaGone(path);
+}
+
+static void OsxGuestRemoveMediaNow(OsxMachine *machine, const char *path)
+{
+	OsxAtaDrive *drive;
+	char removed[512];
+	int index;
+	drive = OsxGuestFindMediaDrive(machine, path);
+	if (drive) {
+		OsxGuestUnloadMedia(machine, drive, removed);
+		if (machine->log)
+			fprintf(machine->log, "cdrom removed by host %s\n", removed);
+		return;
+	}
+	std::lock_guard<std::mutex> lock(mediamutex);
+	index = OsxGuestFindQueuedMedia(machine, path);
+	if (index < 0)
+		return;
+	machine->cdromqueued--;
+	memmove(machine->cdromqueue[index], machine->cdromqueue[index + 1], (size_t)(machine->cdromqueued - index) * sizeof(machine->cdromqueue[0]));
+}
+
+static void OsxGuestProcessMediaRequests(OsxMachine *machine)
+{
+	OsxMediaRequest requests[OSXMEDIAREQUESTS];
+	int count;
+	int index;
+	{
+		std::lock_guard<std::mutex> lock(mediamutex);
+		count = mediarequestcount;
+		memcpy(requests, mediarequests, (size_t)count * sizeof(requests[0]));
+		mediarequestcount = 0;
+		mediarequestpending = 0;
+	}
+	for (index = 0; index < count; index++) {
+		if (requests[index].insert)
+			OsxGuestInsertMediaNow(machine, requests[index].path);
+		else
+			OsxGuestRemoveMediaNow(machine, requests[index].path);
+	}
+}
+
+/* Boot layout: slot = bus * 2 + unit. Hard disks already sit in slots 0, 1 and 3 in order. The first
+   CD image goes in the primary drive (slot 2, which the boot and NVRAM boot-device code expect),
+   and every slot the disks left free becomes a CD drive, filled with further images in order.
+   Free slots stay as empty drives so the host can insert discs while the guest runs; images
+   beyond that wait in the queue. Host devices (/dev/poll/cdrom) only ever use the primary drive. */
+void OsxGuestAtaLoadCdroms(OsxMachine *machine)
+{
+	static const int extraslots[2] = { 3, 1 };
+	OsxAtaDrive *drive;
+	const char *path;
+	int index;
+	int slot;
+	path = PrefsFindString("cdrom", 0);
+	if (path == NULL || !OsxGuestAtaAttach(machine, 1, 0, path, 1))
+		OsxGuestAtaAttach(machine, 1, 0, NULL, 1);
+	for (index = 0; index < 2; index++) {
+		slot = extraslots[index];
+		if (!machine->ata[slot >> 1].drives[slot & 1].present)
+			OsxGuestAtaAttach(machine, slot >> 1, slot & 1, NULL, 1);
+	}
+	machine->cdromqueued = 0;
+	for (index = 1; (path = PrefsFindString("cdrom", index)) != NULL; index++) {
+		if (!OsxGuestIsImagePath(path))
+			continue;
+		for (slot = 0; slot < 2; slot++) {
+			drive = &machine->ata[extraslots[slot] >> 1].drives[extraslots[slot] & 1];
+			if (drive->present && drive->atapi && !drive->mediapresent && !drive->mediapath[0])
+				break;
+		}
+		if (slot < 2 && OsxGuestAtaAttach(machine, extraslots[slot] >> 1, extraslots[slot] & 1, path, 1)) {
+			if (machine->log)
+				fprintf(machine->log, "cdrom attached %s on ata %d unit %d\n", path, extraslots[slot] >> 1, extraslots[slot] & 1);
+			continue;
+		}
+		OsxGuestQueueMedia(machine, path);
+	}
+	mediamachine = machine;
+}
+
+void OsxGuestMediaShutdown(void)
+{
+	std::lock_guard<std::mutex> lock(mediamutex);
+	mediamachine = NULL;
+	mediarequestcount = 0;
+	mediarequestpending = 0;
+}
+
+int OsxGuestMediaAvailable(void)
+{
+	return mediamachine.load() != NULL;
+}
+
+int OsxGuestMediaRequest(const char *path, int insert)
+{
+	std::lock_guard<std::mutex> lock(mediamutex);
+	if (mediamachine.load() == NULL || !OsxGuestIsImagePath(path) || mediarequestcount >= OSXMEDIAREQUESTS)
+		return 0;
+	mediarequests[mediarequestcount].insert = insert;
+	OsxGuestCopyPath(mediarequests[mediarequestcount].path, path);
+	mediarequestcount++;
+	mediarequestpending = 1;
+	return 1;
+}
+
+// Whether a disc the host inserts now would go straight into a drive rather than wait in the queue
+int OsxGuestMediaHasFreeDrive(void)
+{
+	OsxMachine *machine;
+	OsxAtaDrive *drive;
+	int freedrives = 0;
+	int index;
+	std::lock_guard<std::mutex> lock(mediamutex);
+	machine = mediamachine.load();
+	if (machine == NULL || machine->cdromqueued > 0)
+		return 0;
+	for (index = 0; index < OSXATABUSES * 2; index++) {
+		drive = &machine->ata[index >> 1].drives[index & 1];
+		if (drive->present && drive->atapi && !drive->mediapath[0])
+			freedrives++;
+	}
+	// Inserts the emulator has not picked up yet take a drive each
+	for (index = 0; index < mediarequestcount; index++)
+		if (mediarequests[index].insert)
+			freedrives--;
+	return freedrives > 0;
+}
+
+// 1 = in a drive, 2 = waiting for a free drive, 0 = neither (or no guest running)
+int OsxGuestMediaLocation(const char *path)
+{
+	OsxMachine *machine;
+	std::lock_guard<std::mutex> lock(mediamutex);
+	machine = mediamachine.load();
+	if (machine == NULL)
+		return 0;
+	if (OsxGuestFindMediaDrive(machine, path))
+		return 1;
+	return OsxGuestFindQueuedMedia(machine, path) >= 0 ? 2 : 0;
 }
 
 static void OsxGuestCompleteCommand(OsxMachine *machine, OsxAtaBus *bus, int failed)
@@ -1393,6 +1725,7 @@ static void OsxGuestExecuteCommand(OsxMachine *machine, OsxAtaBus *bus, uint8 co
 			return;
 		case 0x90:
 			OsxGuestSetSignature(bus, drive);
+			bus->signaturepending = 1;
 			bus->error = 1;
 			bus->status = ATAREADY | ATASEEK;
 			OsxGuestRaiseIrq(machine, bus);
@@ -1460,6 +1793,7 @@ static void OsxGuestExecuteCommand(OsxMachine *machine, OsxAtaBus *bus, uint8 co
 		return;
 	case 0x90:
 		OsxGuestSetSignature(bus, drive);
+		bus->signaturepending = 1;
 		bus->error = 1;
 		bus->status = ATAREADY | ATASEEK;
 		OsxGuestRaiseIrq(machine, bus);
@@ -1658,13 +1992,14 @@ void OsxGuestAtaWrite(OsxMachine *machine, int busindex, uint32 offset, int size
 			OsxGuestWriteData(machine, bus, value);
 		}
 		return;
-	case 0x10: bus->feature = (uint8)value; return;
-	case 0x20: bus->count = (uint8)value; return;
-	case 0x30: bus->sector = (uint8)value; return;
-	case 0x40: bus->cylinderlow = (uint8)value; return;
-	case 0x50: bus->cylinderhigh = (uint8)value; return;
-	case 0x60: bus->select = (uint8)value; return;
+	case 0x10: bus->signaturepending = 0; bus->feature = (uint8)value; return;
+	case 0x20: bus->signaturepending = 0; bus->count = (uint8)value; return;
+	case 0x30: bus->signaturepending = 0; bus->sector = (uint8)value; return;
+	case 0x40: bus->signaturepending = 0; bus->cylinderlow = (uint8)value; return;
+	case 0x50: bus->signaturepending = 0; bus->cylinderhigh = (uint8)value; return;
+	case 0x60: OsxGuestSelectDevice(bus, (uint8)value); return;
 	case 0x70:
+		bus->signaturepending = 0;
 		OsxGuestExecuteCommand(machine, bus, (uint8)value);
 		return;
 	case 0x160:

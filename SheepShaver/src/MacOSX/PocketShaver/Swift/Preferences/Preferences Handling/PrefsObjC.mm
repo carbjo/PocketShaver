@@ -140,3 +140,48 @@ double catalyst_screen_top_inset(void) {
 #endif
 }
 
+
+// Mac OS X guest CD swapping (osxguest/osxata.cpp)
+int OsxGuestMediaAvailable(void);
+int OsxGuestMediaRequest(const char *path, int insert);
+int OsxGuestMediaLocation(const char *path);
+int OsxGuestMediaHasFreeDrive(void);
+extern void (*OsxGuestMediaEjectedHook)(const char *path);
+
+static void (^osxGuestMediaEjectedHandler)(NSString *path);
+
+// Emulator thread
+static void OsxGuestMediaEjectedOnEmulatorThread(const char *path)
+{
+	// Same encoding objc_addString hands the emulator, so paths compare equal on both sides
+	NSString *string = [NSString stringWithCString:path encoding:NSISOLatin1StringEncoding];
+	if (string == nil)
+		return;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (osxGuestMediaEjectedHandler)
+			osxGuestMediaEjectedHandler(string);
+	});
+}
+
+BOOL objc_osxGuestMediaAvailable(void) {
+	return OsxGuestMediaAvailable() != 0;
+}
+
+BOOL objc_osxGuestMediaRequest(NSString * _Nonnull path, BOOL insert) {
+	const char *cpath = [path cStringUsingEncoding:NSISOLatin1StringEncoding];
+	return cpath != NULL && OsxGuestMediaRequest(cpath, insert ? 1 : 0) != 0;
+}
+
+BOOL objc_osxGuestMediaIsInDrive(NSString * _Nonnull path) {
+	const char *cpath = [path cStringUsingEncoding:NSISOLatin1StringEncoding];
+	return cpath != NULL && OsxGuestMediaLocation(cpath) == 1;
+}
+
+BOOL objc_osxGuestMediaHasFreeDrive(void) {
+	return OsxGuestMediaHasFreeDrive() != 0;
+}
+
+void objc_osxGuestSetMediaEjectedHandler(void (^ _Nullable handler)(NSString * _Nonnull path)) {
+	osxGuestMediaEjectedHandler = [handler copy];
+	OsxGuestMediaEjectedHook = handler ? OsxGuestMediaEjectedOnEmulatorThread : NULL;
+}

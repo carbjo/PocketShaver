@@ -891,12 +891,14 @@ static void OsxGuestParseScreen(OsxMachine *machine)
 
 static void OsxGuestAttachDisks(OsxMachine *machine, const char **bootimage, int *bootbus, int *bootunit)
 {
+	// Slot = bus * 2 + unit. Disks use 0, 1, 3 in order; the primary CD drive is always slot 2
+	// (the classic boot path and NVRAM boot-device mapping rely on this layout). CD drives fill
+	// the rest, see OsxGuestAtaLoadCdroms.
 	static const int diskslots[3] = { 0, 1, 3 };
 	const char *path;
 	int diskindex;
 	int index;
 	int used;
-	int cdromattached;
 	*bootimage = NULL;
 	*bootbus = 0;
 	*bootunit = 0;
@@ -912,12 +914,9 @@ static void OsxGuestAttachDisks(OsxMachine *machine, const char **bootimage, int
 		}
 		used++;
 	}
-	for (index = 0; index < 8 && (path = PrefsFindString("cdrom", index)) != NULL; index++)
-		strncpy(machine->cdrompaths[index], path, 511);
-	machine->cdromcount = index;
+	OsxGuestAtaLoadCdroms(machine);
 	path = PrefsFindString("cdrom", 0);
-	cdromattached = path != NULL && OsxGuestAtaAttach(machine, 1, 0, path, 1);
-	if (cdromattached && diskindex == -1) {
+	if (path != NULL && machine->ata[1].drives[0].file != NULL && diskindex == -1) {
 		*bootimage = path;
 		*bootbus = 1;
 		*bootunit = 0;
@@ -1794,6 +1793,7 @@ static void OsxGuestDestroySession(OsxSession *session)
 				fclose(machine->cpu->watchfile);
 			free(machine->cpu);
 		}
+		OsxGuestMediaShutdown();
 		for (busindex = 0; busindex < OSXATABUSES; busindex++) {
 			for (unitindex = 0; unitindex < 2; unitindex++) {
 				OsxGuestAtaCloseMedia(&machine->ata[busindex].drives[unitindex]);

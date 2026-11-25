@@ -137,6 +137,7 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		}.store(in: &anyCancellables)
 
 		NotificationCenter.default.addObserver(self, selector: #selector(appDidResume), name: UIScene.didActivateNotification, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(guestDidEjectDisk), name: .diskManagerGuestEjectedDisk, object: nil)
 	}
 
 	private func setupDataSource() {
@@ -272,30 +273,15 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 					didSetIsEnabled: { [weak self] filename, isOn in
 						guard let self else { return }
 
-						if #unavailable(iOS 16.0) {
-							// iOS 15 can't handle code below
-							model.setDiskEnabled(filename: filename, isEnabled: isOn)
-							reloadData()
+						if !isOn && model.disablingRemovesDiscFromGuestDrive(filename: filename) {
+							confirmRemovingDiscFromGuest(filename: filename)
 							return
 						}
 
-						// The following muddle instead of a simple call to reloadData() is to make the
-						// cell do a _move_ animation rather than fade when switching the mount toggle.
-						let baselineDisk = model.disk(forIndex: 0)
-						let baselineDiskEntry = model.diskEntry(for: baselineDisk)
-						let baselineDiskIndexPath = dataSource.indexPath(for: .disksDisk(baselineDiskEntry))!
-						let baselineDiskRowIndex = baselineDiskIndexPath.row
-						let diskSectionIndex = baselineDiskIndexPath.section
-
-						let change = model.setDiskEnabled(filename: filename, isEnabled: isOn)
-
-						let prevIndexPath = IndexPath(row: baselineDiskRowIndex + change.prevIndex, section: diskSectionIndex)
-						let newIndexPath = IndexPath(row: baselineDiskRowIndex + change.newIndex, section: diskSectionIndex)
-
-						tableView.performBatchUpdates {
-							self.dataSource.tableView(tableView, moveRowAt: prevIndexPath, to: newIndexPath) { [weak self] in
-								self?.reloadData(animatingDifferences: false) // To update snapshot
-							}
+						let willWaitForDrive = isOn && model.enablingQueuesDiscInGuest(filename: filename)
+						applyDiskEnabled(filename: filename, isOn: isOn)
+						if willWaitForDrive {
+							displayAllDrivesInUseAlert(filename: filename)
 						}
 					},
 					didSetDiskType: { [weak self] filename, diskType in
@@ -513,6 +499,82 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		tableView.dataSource = dataSource
 
 		reloadData()
+	}
+
+	private func applyDiskEnabled(filename: String, isOn: Bool) {
+		if #unavailable(iOS 16.0) {
+			// iOS 15 can't handle code below
+			model.setDiskEnabled(filename: filename, isEnabled: isOn)
+			reloadData()
+			return
+		}
+
+		// The following muddle instead of a simple call to reloadData() is to make the
+		// cell do a _move_ animation rather than fade when switching the mount toggle.
+		let baselineDisk = model.disk(forIndex: 0)
+		let baselineDiskEntry = model.diskEntry(for: baselineDisk)
+		let baselineDiskIndexPath = dataSource.indexPath(for: .disksDisk(baselineDiskEntry))!
+		let baselineDiskRowIndex = baselineDiskIndexPath.row
+		let diskSectionIndex = baselineDiskIndexPath.section
+
+		let change = model.setDiskEnabled(filename: filename, isEnabled: isOn)
+
+		let prevIndexPath = IndexPath(row: baselineDiskRowIndex + change.prevIndex, section: diskSectionIndex)
+		let newIndexPath = IndexPath(row: baselineDiskRowIndex + change.newIndex, section: diskSectionIndex)
+
+		tableView.performBatchUpdates {
+			self.dataSource.tableView(self.tableView, moveRowAt: prevIndexPath, to: newIndexPath) { [weak self] in
+				self?.reloadData(animatingDifferences: false) // To update snapshot
+			}
+		}
+	}
+
+	private func displayAllDrivesInUseAlert(filename: String) {
+		let alertVC = UIAlertController(
+			title: "All CD drives in use",
+			message: "\(filename) will go in as soon as a drive is free. Eject a disc in Mac OS X (drag it to the Trash), and \(filename) is inserted a few seconds later.",
+			preferredStyle: .alert
+		)
+		alertVC.addAction(.init(title: "OK", style: .default))
+		present(alertVC, animated: true)
+	}
+
+	private func confirmRemovingDiscFromGuest(filename: String) {
+		// Mac OS X locks a mounted disc in its drive and never notices it vanishing, so pulling it
+		// from here leaves a dead volume on the guest desktop. Ejecting in the guest is the clean way.
+		let alertVC = UIAlertController(
+			title: "Eject in Mac OS X first",
+			message: "\(filename) is in a drive. To swap it, eject it in Mac OS X (drag it to the Trash); this switch then turns off by itself.\n\nRemoving it from here instead leaves a broken disc icon in Mac OS X, and files open on it may be lost.",
+			preferredStyle: .alert
+		)
+		alertVC.addAction(.init(title: "Remove Anyway", style: .destructive, handler: { [weak self] _ in
+			self?.applyDiskEnabled(filename: filename, isOn: false)
+		}))
+		alertVC.addAction(.init(title: "OK", style: .cancel, handler: { [weak self] _ in
+			self?.reloadDiskRow(filename: filename)
+		}))
+		present(alertVC, animated: true)
+	}
+
+	/// Redraws disk rows from the model (all of them when filename is nil), e.g. to flip a switch
+	/// back after a cancelled change. Rows are identified by position and name, not by the switch.
+	private func reloadDiskRow(filename: String?) {
+		var snapshot = dataSource.snapshot()
+		let rows = snapshot.itemIdentifiers.filter {
+			if case .disksDisk(let entry) = $0 {
+				return filename == nil || entry.filename == filename
+			}
+			return false
+		}
+		snapshot.reloadItems(rows)
+		dataSource.apply(snapshot, animatingDifferences: false)
+	}
+
+	@objc
+	private func guestDidEjectDisk() {
+		reloadData(animatingDifferences: false) { [weak self] in
+			self?.reloadDiskRow(filename: nil)
+		}
 	}
 
 	private func reloadData(

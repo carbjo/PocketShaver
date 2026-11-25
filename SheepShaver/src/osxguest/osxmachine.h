@@ -73,6 +73,7 @@
 #define OSXBMACSIZE 0x1000
 
 #define OSXATABUSES 2
+#define OSXCDROMQUEUE 16
 #define OSXATASECTOR 512
 #define OSXATAPISECTOR 2048
 #define OSXATAPICDSECTORS 405000
@@ -171,7 +172,8 @@ typedef struct OsxAtaDrive {
 	int unitattention;
 	int mediapresent;
 	int mediachanged;
-	int mediaindex;
+	// Image in the drive (CD drives only, empty when none or a host device); guarded by the media lock
+	char mediapath[512];
 	int dvd;
 	uint64 insertdeadline;
 	uint8 sensekey;
@@ -233,6 +235,7 @@ typedef struct OsxAtaBus {
 	OsxDiskPatch *patches;
 	int patchcount;
 	uint8 pendingstatus;
+	int signaturepending;
 	uint64 irqdeadline;
 } OsxAtaBus;
 
@@ -576,8 +579,9 @@ struct OsxMachine {
 	uint8 flash[OSXFLASHSIZE];
 	int flashmode;
 	int flashdirty;
-	char cdrompaths[8][512];
-	int cdromcount;
+	// CD images waiting for a free drive, oldest first; guarded by the media lock
+	char cdromqueue[OSXCDROMQUEUE][512];
+	int cdromqueued;
 	int dmatrace;
 	FILE *log;
 	FILE *console;
@@ -670,6 +674,14 @@ uint32 OsxGuestAtaRead(OsxMachine *machine, int bus, uint32 offset, int size);
 void OsxGuestAtaWrite(OsxMachine *machine, int bus, uint32 offset, int size, uint32 value);
 void OsxGuestAtaDmaReady(OsxMachine *machine, int bus);
 void OsxGuestAtaPoll(OsxMachine *machine, uint64 now);
+void OsxGuestAtaLoadCdroms(OsxMachine *machine);
+void OsxGuestMediaShutdown(void);
+// Host side (any thread): swap CD images while the guest runs
+int OsxGuestMediaAvailable(void);
+int OsxGuestMediaRequest(const char *path, int insert);
+int OsxGuestMediaLocation(const char *path);
+int OsxGuestMediaHasFreeDrive(void);
+extern void (*OsxGuestMediaEjectedHook)(const char *path);
 int OsxGuestDbdmaTransfer(OsxMachine *machine, int channel, uint8 *data, uint32 length, int towardmemory);
 void OsxGuestDbdmaFinish(OsxMachine *machine, int channel);
 void OsxGuestDbdmaDump(OsxMachine *machine, int channel);

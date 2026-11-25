@@ -309,13 +309,56 @@ class PreferencesGeneralModel {
 		let newWillBootFromCD = DiskManager.shared.willBootFromCD
 		let willBootFromCDChanged = prevWillBootFromCD != newWillBootFromCD
 
-		changeSubject.send(.changeRequiringRestartAfterBootMade)
+		if !applyDuringEmulation(disk) {
+			changeSubject.send(.changeRequiringRestartAfterBootMade)
+		}
 
 		return .init(
 			prevIndex: prevIndex,
 			newIndex: newIndex,
 			willBootFromCDChanged: willBootFromCDChanged
 		)
+	}
+
+	/// A running Mac OS X guest takes CDs in and out without a restart: an enabled CD goes in a
+	/// free drive (or waits for one), a disabled one comes out of its drive.
+	@MainActor
+	private func applyDuringEmulation(_ disk: Disk) -> Bool {
+		guard mode == .duringEmulation,
+			  disk.type == .cd,
+			  objc_osxGuestMediaAvailable() else {
+			return false
+		}
+
+		return objc_osxGuestMediaRequest(DiskManager.filePath(forFilename: disk.filename), disk.isEnabled)
+	}
+
+	/// True when switching this disk on during Mac OS X emulation finds every CD drive taken, so the
+	/// disc waits until one is ejected in the guest.
+	@MainActor
+	func enablingQueuesDiscInGuest(filename: String) -> Bool {
+		guard mode == .duringEmulation,
+			  let disk = disk(forFilename: filename),
+			  !disk.isEnabled,
+			  disk.type == .cd,
+			  objc_osxGuestMediaAvailable() else {
+			return false
+		}
+
+		return !objc_osxGuestMediaHasFreeDrive()
+	}
+
+	/// True when switching this disk off pulls a CD out of a running Mac OS X guest's drive.
+	@MainActor
+	func disablingRemovesDiscFromGuestDrive(filename: String) -> Bool {
+		guard mode == .duringEmulation,
+			  let disk = disk(forFilename: filename),
+			  disk.isEnabled,
+			  disk.type == .cd else {
+			return false
+		}
+
+		return objc_osxGuestMediaIsInDrive(DiskManager.filePath(forFilename: filename))
 	}
 
 	@MainActor

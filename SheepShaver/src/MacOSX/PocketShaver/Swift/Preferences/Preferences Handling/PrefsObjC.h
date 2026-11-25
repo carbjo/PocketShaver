@@ -109,3 +109,35 @@ void jit_ios_note(const char * _Nonnull message);
 extern "C"
 #endif
 BOOL objc_isDebugConfiguration(void);
+
+// Mac OS X guest CD images that can change while the guest runs (osxguest/osxata.cpp).
+// Available is NO before a Mac OS X guest has booted, and for the classic Mac OS guest.
+#ifdef __cplusplus
+extern "C"
+#endif
+BOOL objc_osxGuestMediaAvailable(void);
+
+// Asks the running guest to put an image in a free CD drive (or queue it), or to take it out.
+#ifdef __cplusplus
+extern "C"
+#endif
+BOOL objc_osxGuestMediaRequest(NSString * _Nonnull path, BOOL insert);
+
+// YES while the image sits in one of the guest's CD drives (as opposed to waiting for a free one).
+#ifdef __cplusplus
+extern "C"
+#endif
+BOOL objc_osxGuestMediaIsInDrive(NSString * _Nonnull path);
+
+// YES when a CD switched on now would go straight into an empty drive instead of waiting for one.
+#ifdef __cplusplus
+extern "C"
+#endif
+BOOL objc_osxGuestMediaHasFreeDrive(void);
+
+// Called on the main thread with the image path whenever a disc leaves the guest on its own
+// (ejected in Mac OS X, or an image that could not be opened).
+#ifdef __cplusplus
+extern "C"
+#endif
+void objc_osxGuestSetMediaEjectedHandler(void (^ _Nullable handler)(NSString * _Nonnull path));
