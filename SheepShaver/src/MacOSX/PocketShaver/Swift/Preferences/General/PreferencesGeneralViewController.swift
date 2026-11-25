@@ -838,6 +838,105 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		present(alertVC, animated: true)
 	}
 
+	// MARK: - Resize disk
+
+	private func resizeDiskMenu(filename: String) -> UIMenu? {
+		guard model.isResizableFormat(filename: filename) else {
+			return nil
+		}
+
+		let action = UIAction(
+			title: "Resize…",
+			image: UIImage(systemName: "arrow.up.left.and.arrow.down.right")
+		) { [weak self] _ in
+			self?.displayResizeDiskDialogue(filename: filename)
+		}
+
+		if !model.canResizeDisks {
+			action.attributes = .disabled
+			if #available(iOS 16.0, *) {
+				action.subtitle = "Only possible before the emulator boots"
+			}
+		}
+
+		return UIMenu(children: [action])
+	}
+
+	private func displayResizeDiskDialogue(filename: String) {
+		guard let currentSize = model.resizableDiskSize(filename: filename) else {
+			present(UIAlertController.withMessage("This disk file can't be resized"), animated: true)
+			return
+		}
+
+		let bytesPerMb: Int64 = 1048576
+		let currentSizeInMb = Int(currentSize / bytesPerMb)
+
+		let alertVC = UIAlertController(
+			title: "Resize disk",
+			message: "\(filename) is \(currentSizeInMb) MB.\n\nThis changes the size of the disk, not of the volume on it. After making the disk larger, expand the volume from within Mac OS X (Disk Utility, or diskutil resizeVolume in Terminal) to use the new space.",
+			preferredStyle: .alert
+		)
+		alertVC.addTextField { textField in
+			textField.text = "\(currentSizeInMb)"
+			textField.keyboardType = .numberPad
+
+			let unitLabel = UILabel()
+			unitLabel.text = "MB"
+			unitLabel.font = textField.font
+			unitLabel.textColor = .gray
+			textField.rightView = unitLabel
+			textField.rightViewMode = .always
+		}
+
+		alertVC.addAction(.init(title: "Cancel", style: .cancel))
+		alertVC.addAction(.init(title: "Resize", style: .default) { [weak self, weak alertVC] _ in
+			guard let self else { return }
+
+			let newSizeInMb = Int(alertVC?.textFields?.first?.text ?? "") ?? 0
+			guard newSizeInMb > 0 else {
+				present(UIAlertController.withMessage("An invalid file size was given"), animated: true)
+				return
+			}
+
+			let newSize = Int64(newSizeInMb) * bytesPerMb
+			if newSize == currentSize {
+				return
+			}
+
+			if newSize < currentSize {
+				confirmShrinkingDisk(filename: filename, sizeInMb: newSizeInMb)
+			} else {
+				resizeDisk(filename: filename, sizeInMb: newSizeInMb)
+			}
+		})
+
+		present(alertVC, animated: true)
+	}
+
+	private func confirmShrinkingDisk(filename: String, sizeInMb: Int) {
+		let alertVC = UIAlertController(
+			title: "Make disk smaller?",
+			message: "Everything stored past \(sizeInMb) MB on the disk is permanently removed. Unless the volume on it has first been shrunk to fit from within Mac OS X, the volume will be damaged and its data lost.",
+			preferredStyle: .alert
+		)
+
+		alertVC.addAction(.init(title: "Cancel", style: .cancel))
+		alertVC.addAction(.init(title: "Make smaller", style: .destructive) { [weak self] _ in
+			self?.resizeDisk(filename: filename, sizeInMb: sizeInMb)
+		})
+
+		present(alertVC, animated: true)
+	}
+
+	private func resizeDisk(filename: String, sizeInMb: Int) {
+		do {
+			try model.resizeDisk(filename: filename, sizeInMb: sizeInMb)
+			UINotificationFeedbackGenerator().notificationOccurred(.success)
+		} catch {
+			present(UIAlertController.withMessage("Something went wrong when trying to resize the disk"), animated: true)
+		}
+	}
+
 	private func reloadFileList() {
 		Task { [weak self] in
 			guard let self else { return }
@@ -928,6 +1027,17 @@ extension PreferencesGeneralViewController {
 			return true
 		default:
 			return false
+		}
+	}
+
+	override func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
+		guard case .disksDisk(let diskEntry) = dataSource.itemIdentifier(for: indexPath),
+			  let menu = resizeDiskMenu(filename: diskEntry.filename) else {
+			return nil
+		}
+
+		return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+			menu
 		}
 	}
 

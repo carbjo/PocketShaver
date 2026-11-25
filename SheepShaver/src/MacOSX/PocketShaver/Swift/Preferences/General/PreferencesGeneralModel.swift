@@ -13,6 +13,7 @@ enum PreferencesGeneralError: Error {
 	case fileCreationFailedOtherError
 	case fileCreationInvalidSize
 	case fileImportWrongSuffix
+	case fileResizeFailed
 }
 
 enum PreferencesGeneralRamSetting: Int, CaseIterable {
@@ -228,6 +229,38 @@ class PreferencesGeneralModel {
 		)
 
 		return disk(forFilename: fixedName)
+	}
+
+	/// Disks can only be resized before boot: once booted, the emulator holds every disk it
+	/// mounted open (even after it is switched off here) and caches its layout.
+	var canResizeDisks: Bool {
+		mode == .startup
+	}
+
+	func isResizableFormat(filename: String) -> Bool {
+		filename.lowercased().hasSuffix(".qcow2")
+	}
+
+	/// Current size in bytes of a qcow2 disk that can be resized, otherwise nil.
+	@MainActor
+	func resizableDiskSize(filename: String) -> Int64? {
+		guard canResizeDisks, isResizableFormat(filename: filename) else {
+			return nil
+		}
+
+		let size = objc_resizableDiskSize(filename)
+		return size >= 0 ? size : nil
+	}
+
+	@MainActor
+	func resizeDisk(filename: String, sizeInMb: Int) throws {
+		guard sizeInMb > 0 else {
+			throw PreferencesGeneralError.fileCreationInvalidSize
+		}
+
+		guard canResizeDisks, objc_resizeDiskWithName(filename, sizeInMb) else {
+			throw PreferencesGeneralError.fileResizeFailed
+		}
 	}
 
 	@MainActor

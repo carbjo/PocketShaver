@@ -24,6 +24,11 @@
 #include <string.h>
 #include "qcow.h"
 #include "imageio.h"
+#if defined(_WIN32)
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 #define QCOWMAGIC 0x514649fbu
 #define QCOWHEADER 112
@@ -511,4 +516,227 @@ loff_t QcowSize(QcowImage *image)
 int QcowReadOnly(QcowImage *image)
 {
 	return image->readonly;
+}
+
+/*
+ *  Resizing
+ */
+
+static int GetRefcount(QcowImage *image, uint64 host, uint32 *value)
+{
+	uint64 index;
+	uint64 perblock;
+	uint64 tableindex;
+	uint64 block;
+	uint8 count[2];
+	*value = 0;
+	index = host >> image->clusterbits;
+	perblock = image->clustersize / 2;
+	tableindex = index / perblock;
+	if (tableindex >= image->refcountentries)
+		return 1;
+	block = image->refcounttable[tableindex] & QCOWREFCOUNTMASK;
+	if (block == 0)
+		return 1;
+	if (!ImageReadAt(image->file, block + (index % perblock) * 2, count, 2))
+		return 0;
+	*value = ((uint32)count[0] << 8) | count[1];
+	return 1;
+}
+
+static void ReleaseEntry(QcowImage *image, uint64 entry)
+{
+	if (entry & QCOWCOMPRESSED)
+		ReleaseCompressed(image, entry);
+	else if ((entry & QCOWOFFSETMASK) != 0)
+		AdjustRefcount(image, entry & QCOWOFFSETMASK, -1);
+}
+
+static int WriteL1Geometry(QcowImage *image)
+{
+	uint8 stored[12];
+	ImageStoreBig32(stored, image->l1size);
+	ImageStoreBig64(stored + 4, image->l1offset);
+	return ImageWriteAt(image->file, 36, stored, 12);
+}
+
+// Makes room for newl1size L1 entries, moving the table to the end of the file when the
+// clusters it occupies are too small.
+static int GrowL1(QcowImage *image, uint32 newl1size)
+{
+	uint64 clustersize;
+	uint64 oldclusters;
+	uint64 newclusters;
+	uint64 oldoffset;
+	uint64 host;
+	uint64 index;
+	uint64 *l1;
+	uint8 *table;
+	int ok;
+	clustersize = image->clustersize;
+	oldclusters = ((uint64)image->l1size * 8 + clustersize - 1) / clustersize;
+	newclusters = ((uint64)newl1size * 8 + clustersize - 1) / clustersize;
+	l1 = (uint64 *)realloc(image->l1, (size_t)newl1size * 8 + 8);
+	if (l1 == NULL)
+		return 0;
+	memset(l1 + image->l1size, 0, (size_t)(newl1size - image->l1size) * 8);
+	image->l1 = l1;
+	if (newclusters <= oldclusters) {
+		// The clusters already hold the extra entries; make sure they read as unallocated.
+		uint64 position = image->l1offset + (uint64)image->l1size * 8;
+		uint64 remaining = (uint64)(newl1size - image->l1size) * 8;
+		while (remaining > 0) {
+			size_t chunk = remaining > clustersize ? (size_t)clustersize : (size_t)remaining;
+			if (!ImageWriteAt(image->file, position, image->zeros, chunk))
+				return 0;
+			position += chunk;
+			remaining -= chunk;
+		}
+		image->l1size = newl1size;
+		return WriteL1Geometry(image);
+	}
+	table = (uint8 *)calloc((size_t)newclusters, (size_t)clustersize);
+	if (table == NULL)
+		return 0;
+	for (index = 0; index < newl1size; index++)
+		ImageStoreBig64(table + index * 8, l1[index]);
+	host = image->fileend;
+	image->fileend += newclusters * clustersize;
+	ok = ImageWriteAt(image->file, host, table, (size_t)(newclusters * clustersize));
+	free(table);
+	for (index = 0; ok && index < newclusters; index++)
+		ok = AdjustRefcount(image, host + index * clustersize, 1);
+	if (!ok)
+		return 0;
+	oldoffset = image->l1offset;
+	image->l1offset = host;
+	image->l1size = newl1size;
+	if (!WriteL1Geometry(image))
+		return 0;
+	fflush(image->file);
+	for (index = 0; index < oldclusters; index++)
+		AdjustRefcount(image, oldoffset + index * clustersize, -1);
+	return 1;
+}
+
+// Drops every guest cluster at or past keepclusters, then the L2 tables left empty.
+static int DiscardTail(QcowImage *image, uint64 keepclusters)
+{
+	uint64 perl2;
+	uint64 l1index;
+	uint64 first;
+	uint64 start;
+	uint64 index;
+	uint64 l2offset;
+	uint64 entry;
+	uint8 stored[8];
+	perl2 = 1ULL << image->l2bits;
+	for (l1index = 0; l1index < image->l1size; l1index++) {
+		l2offset = image->l1[l1index] & QCOWOFFSETMASK;
+		first = l1index << image->l2bits;
+		if (l2offset == 0 || first + perl2 <= keepclusters)
+			continue;
+		if (!LoadL2(image, l2offset))
+			return 0;
+		start = keepclusters > first ? keepclusters - first : 0;
+		memcpy(image->cluster, image->l2, image->clustersize);
+		if (start == 0) {
+			image->l1[l1index] = 0;
+			memset(stored, 0, sizeof(stored));
+			if (!ImageWriteAt(image->file, image->l1offset + l1index * 8, stored, 8))
+				return 0;
+			image->l2offset = 0;
+		} else {
+			memset(image->l2 + start * 8, 0, (size_t)((perl2 - start) * 8));
+			if (!ImageWriteAt(image->file, l2offset + start * 8, image->l2 + start * 8, (size_t)((perl2 - start) * 8)))
+				return 0;
+		}
+		fflush(image->file);
+		for (index = start; index < perl2; index++) {
+			entry = ImageLoadBig64(image->cluster + index * 8);
+			if (entry != 0)
+				ReleaseEntry(image, entry);
+		}
+		if (start == 0)
+			AdjustRefcount(image, l2offset, -1);
+	}
+	return 1;
+}
+
+// Cuts unreferenced clusters off the end of the file. New clusters are always appended,
+// so space freed in the middle of the file is only reclaimed by a full image conversion.
+static int TrimFile(QcowImage *image)
+{
+	uint64 end;
+	uint32 count;
+	end = image->fileend;
+	while (end > image->clustersize) {
+		if (!GetRefcount(image, end - image->clustersize, &count))
+			return 0;
+		if (count != 0)
+			break;
+		end -= image->clustersize;
+	}
+	if (end >= ImageFileSize(image->file))
+		return 1;
+	fflush(image->file);
+#if defined(_WIN32)
+	if (_chsize_s(_fileno(image->file), (__int64)end) != 0)
+		return 0;
+#else
+	if (ftruncate(fileno(image->file), (off_t)end) != 0)
+		return 0;
+#endif
+	image->fileend = end;
+	return 1;
+}
+
+int QcowResize(const char *path, uint64 newsize)
+{
+	QcowImage *image;
+	uint64 oldsize;
+	uint64 l1coverage;
+	uint64 l1needed;
+	uint64 tail;
+	uint8 stored[8];
+	int status;
+	int ok;
+	if (newsize == 0 || (newsize & 511) != 0 || newsize > (1ULL << 41))
+		return 0;
+	image = OpenChain(path, 0, 0, &status);
+	if (image == NULL)
+		return 0;
+	if (image->raw || image->readonly) {
+		QcowClose(image);
+		return 0;
+	}
+	oldsize = image->size;
+	l1coverage = (uint64)image->clustersize << image->l2bits;
+	l1needed = (newsize + l1coverage - 1) / l1coverage;
+	ImageStoreBig64(stored, newsize);
+	ok = 1;
+	if (newsize > oldsize) {
+		if (l1needed > image->l1size)
+			ok = l1needed <= 0xffffffffULL && GrowL1(image, (uint32)l1needed);
+		// Bytes past the old end that share its last cluster may hold stale data.
+		tail = oldsize & (image->clustersize - 1);
+		if (ok && tail != 0 && ClusterEntry(image, oldsize) != 0) {
+			image->size = newsize;
+			size_t length = (size_t)(image->clustersize - tail);
+			if (length > newsize - oldsize)
+				length = (size_t)(newsize - oldsize);
+			ok = QcowWrite(image, image->zeros, (loff_t)oldsize, length) == length;
+		}
+		ok = ok && ImageWriteAt(image->file, 24, stored, 8);
+	} else if (newsize < oldsize) {
+		// Shrink the visible size first, so an interruption only leaks clusters.
+		ok = ImageWriteAt(image->file, 24, stored, 8);
+		fflush(image->file);
+		image->size = newsize;
+		ok = ok && DiscardTail(image, (newsize + image->clustersize - 1) >> image->clusterbits);
+		ok = ok && TrimFile(image);
+	}
+	ok = (fflush(image->file) == 0) && ok;
+	QcowClose(image);
+	return ok;
 }
