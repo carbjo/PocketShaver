@@ -877,9 +877,22 @@ static int OsxGuestReadCDSector(OsxAtaDrive *drive, void *buffer, uint32 sector,
 		return ReadCDSectorBinCue(drive->cdimage, buffer, sector, type, flags);
 #endif
 #if HAVE_SYS_CD_READ_SECTOR
-	return SysCDReadSector(drive->file, buffer, sector, type, flags);
+	int length = SysCDReadSector(drive->file, buffer, sector, type, flags);
+	if (length >= 0)
+		return length;
+#endif
+	/* No raw sector access (a host folder or qcow2 disc): treat it as a Mode 1 data disc whose user
+	   data is what READ(10) returns, and generate the rest of each raw sector */
+	uint8 data[OSXATAPISECTOR];
+	if (Sys_read(drive->file, data, (loff_t)sector * OSXATAPISECTOR, OSXATAPISECTOR) != OSXATAPISECTOR)
+		return -1;
+#if defined(BINCUE)
+	return ReadCDSectorFromUserData(data, buffer, sector, type, flags);
 #else
-	return -1;
+	if ((type != 0 && type != 2) || flags != 0x10)
+		return -1;
+	memcpy(buffer, data, OSXATAPISECTOR);
+	return OSXATAPISECTOR;
 #endif
 }
 static int OsxGuestFillBuffer(OsxAtaBus *bus, OsxAtaDrive *drive)

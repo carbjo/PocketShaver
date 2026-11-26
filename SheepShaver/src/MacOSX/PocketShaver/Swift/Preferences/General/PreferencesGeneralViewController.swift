@@ -14,6 +14,7 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		case bootstrap
 		case welcome
 		case disks
+		case shareFolder
 		case gamepadOverlays
 		case iPadMouse
 		case twoFingerSteering
@@ -40,6 +41,10 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		case disksEmptyState
 		case disksDisk(PreferencesGeneralModel.DiskEntry)
 		case disksError
+
+		// Share folder
+		case shareFolderToggle(Bool)
+		case shareFolderInformation
 
 		// gamepadOverlays
 		case gamepadOverlays
@@ -297,6 +302,18 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 				return PreferencesGeneralErrorCell(
 					title: "Must select to mount at least one disk file"
 				)
+			case .shareFolderToggle(let isOn):
+				return PreferencesEnabledSettingCell(
+					title: "Share Documents folder",
+					isOn: isOn
+				) { [weak self] isOn in
+					self?.didSetShareFolderEnabled(isOn)
+				}
+			case .shareFolderInformation:
+				let filesApp = UIDevice.deviceType == .mac ? "Finder" : "the Files app"
+				return PreferencesCardInformationCell(
+					text: "PocketShaver's Documents folder appears in Mac OS as a read-only CD named <b>\(DiskManager.shareFolderVolumeName)</b>. Put files in the folder with \(filesApp) to copy them into Mac OS. The CD shows the folder as it was when it was inserted: to see later changes, switch this off and on again."
+				)
 			case .gamepadOverlays:
 				return PreferencesGeneralGamepadOverlaysCell(
 					containerVC: self,
@@ -452,6 +469,8 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 			case .disks:
 				// iPhone stays unlabeled for space; iPad and Mac get the heading.
 				return UIDevice.deviceType == .iPhone ? nil : "Disks"
+			case .shareFolder:
+				return "Share folder"
 			case .gamepadOverlays:
 				return "Gamepad overlays"
 			case .iPadMouse:
@@ -540,20 +559,67 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 	}
 
 	private func confirmRemovingDiscFromGuest(filename: String) {
+		confirmRemovingDiscFromGuest(
+			discName: filename,
+			remove: { [weak self] in
+				self?.applyDiskEnabled(filename: filename, isOn: false)
+			},
+			cancel: { [weak self] in
+				self?.reloadDiskRow(filename: filename)
+			}
+		)
+	}
+
+	private func confirmRemovingDiscFromGuest(discName: String, remove: @escaping () -> Void, cancel: @escaping () -> Void) {
 		// Mac OS X locks a mounted disc in its drive and never notices it vanishing, so pulling it
 		// from here leaves a dead volume on the guest desktop. Ejecting in the guest is the clean way.
 		let alertVC = UIAlertController(
 			title: "Eject in Mac OS X first",
-			message: "\(filename) is in a drive. To swap it, eject it in Mac OS X (drag it to the Trash); this switch then turns off by itself.\n\nRemoving it from here instead leaves a broken disc icon in Mac OS X, and files open on it may be lost.",
+			message: "\(discName) is in a drive. To swap it, eject it in Mac OS X (drag it to the Trash); this switch then turns off by itself.\n\nRemoving it from here instead leaves a broken disc icon in Mac OS X, and files open on it may be lost.",
 			preferredStyle: .alert
 		)
-		alertVC.addAction(.init(title: "Remove Anyway", style: .destructive, handler: { [weak self] _ in
-			self?.applyDiskEnabled(filename: filename, isOn: false)
+		alertVC.addAction(.init(title: "Remove Anyway", style: .destructive, handler: { _ in
+			remove()
 		}))
-		alertVC.addAction(.init(title: "OK", style: .cancel, handler: { [weak self] _ in
-			self?.reloadDiskRow(filename: filename)
+		alertVC.addAction(.init(title: "OK", style: .cancel, handler: { _ in
+			cancel()
 		}))
 		present(alertVC, animated: true)
+	}
+
+	private func didSetShareFolderEnabled(_ isOn: Bool) {
+		let discName = DiskManager.shareFolderVolumeName
+
+		if !isOn && model.disablingShareFolderRemovesDiscFromGuestDrive {
+			confirmRemovingDiscFromGuest(
+				discName: discName,
+				remove: { [weak self] in
+					self?.applyShareFolderEnabled(false)
+				},
+				cancel: { [weak self] in
+					self?.reloadShareFolderToggle()
+				}
+			)
+			return
+		}
+
+		let willWaitForDrive = isOn && model.enablingShareFolderQueuesDiscInGuest
+		applyShareFolderEnabled(isOn)
+		if willWaitForDrive {
+			displayAllDrivesInUseAlert(filename: discName)
+		}
+	}
+
+	private func applyShareFolderEnabled(_ isOn: Bool) {
+		model.setShareFolderEnabled(isOn)
+		reloadData()
+	}
+
+	/// Flips the share folder switch back to the model's state after a cancelled change.
+	private func reloadShareFolderToggle() {
+		var snapshot = dataSource.snapshot()
+		snapshot.reloadItems([.shareFolderToggle(model.isShareFolderEnabled)])
+		dataSource.apply(snapshot, animatingDifferences: false)
 	}
 
 	/// Redraws disk rows from the model (all of them when filename is nil), e.g. to flip a switch
@@ -618,6 +684,12 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 
 		if model.isDisplayingNoDiskFilesError {
 			snapshot.appendItems([.disksError])
+		}
+
+		snapshot.appendSections([.shareFolder])
+		snapshot.appendItems([.shareFolderToggle(model.isShareFolderEnabled)])
+		if model.isShareFolderEnabled {
+			snapshot.appendItems([.shareFolderInformation])
 		}
 
 		if UIDevice.deviceType != .mac {

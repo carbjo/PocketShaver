@@ -79,6 +79,7 @@ const char* document_directory();
 #include "debug.h"
 #include "qcow.h"
 #include "chd.h"
+#include "folderiso.h"
 
 struct disk_qcow : disk_generic {
 	disk_qcow(QcowImage *qcowimage) : image(qcowimage) { }
@@ -124,8 +125,32 @@ static disk_generic::status DiskChdFactory(const char *path, bool read_only, dis
 	return disk_generic::DISK_VALID;
 }
 
+// A host folder, shown to the guest as a read-only ISO 9660 + Joliet CD
+struct disk_folderiso : disk_generic {
+	disk_folderiso(FolderIso *folderimage) : image(folderimage) { }
+	virtual ~disk_folderiso() { FolderIsoClose(image); }
+	virtual bool is_read_only() { return true; }
+	virtual size_t read(void *buffer, loff_t offset, size_t length) { return FolderIsoRead(image, buffer, offset, length); }
+	virtual size_t write(void *buffer, loff_t offset, size_t length) { return 0; }
+	virtual loff_t size() { return FolderIsoSize(image); }
+	FolderIso *image;
+};
+
+static disk_generic::status DiskFolderIsoFactory(const char *path, bool read_only, disk_generic **disk)
+{
+	FolderIso *image;
+	int status = FolderIsoOpen(path, PrefsFindString("foldercdname"), &image);
+	if (status == FOLDERISOFAILED)
+		return disk_generic::DISK_INVALID;
+	if (status == FOLDERISONOTFOLDER)
+		return disk_generic::DISK_UNKNOWN;
+	*disk = new disk_folderiso(image);
+	return disk_generic::DISK_VALID;
+}
+
 static disk_factory *disk_factories[] = {
 #ifndef STANDALONE_GUI
+	DiskFolderIsoFactory,
 	DiskQcowFactory,
 	DiskChdFactory,
 	disk_sparsebundle_factory,
@@ -673,7 +698,9 @@ void *Sys_open(const char *name, bool read_only, bool is_cdrom)
 
 #if defined(BINCUE)
 	void *binfd = NULL;
-	if (is_file && (is_cdrom || IsCueSheetPath(name)))
+	struct stat name_status;
+	bool is_directory = is_file && stat(name, &name_status) == 0 && S_ISDIR(name_status.st_mode);
+	if (is_file && !is_directory && (is_cdrom || IsCueSheetPath(name)))
 		binfd = OpenCDImage(name);
 	if (binfd) {
 		mac_file_handle *fh = open_filehandle(name);

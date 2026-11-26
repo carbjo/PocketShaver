@@ -222,6 +222,7 @@ else()
 	"${B2_SRC}/Unix/main_unix.cpp"
 	"${B2_SRC}/Unix/prefs_unix.cpp"
 	"${B2_SRC}/Unix/sys_unix.cpp"
+	"${B2_SRC}/folderiso.cpp"
 	"${B2_SRC}/Unix/xpram_unix.cpp"
 	"${B2_SRC}/Unix/timer_unix.cpp"
 	"${B2_SRC}/Unix/serial_unix.cpp"

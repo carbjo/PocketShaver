@@ -357,13 +357,21 @@ class PreferencesGeneralModel {
 	/// free drive (or waits for one), a disabled one comes out of its drive.
 	@MainActor
 	private func applyDuringEmulation(_ disk: Disk) -> Bool {
+		guard disk.type == .cd else {
+			return false
+		}
+
+		return applyCDDuringEmulation(path: DiskManager.filePath(forFilename: disk.filename), isEnabled: disk.isEnabled)
+	}
+
+	@MainActor
+	private func applyCDDuringEmulation(path: String, isEnabled: Bool) -> Bool {
 		guard mode == .duringEmulation,
-			  disk.type == .cd,
 			  objc_osxGuestMediaAvailable() else {
 			return false
 		}
 
-		return objc_osxGuestMediaRequest(DiskManager.filePath(forFilename: disk.filename), disk.isEnabled)
+		return objc_osxGuestMediaRequest(path, isEnabled)
 	}
 
 	/// True when switching this disk on during Mac OS X emulation finds every CD drive taken, so the
@@ -392,6 +400,48 @@ class PreferencesGeneralModel {
 		}
 
 		return objc_osxGuestMediaIsInDrive(DiskManager.filePath(forFilename: filename))
+	}
+
+	// MARK: - Share folder
+
+	/// Documents shown to the guest as a read-only CD.
+	@MainActor
+	var isShareFolderEnabled: Bool {
+		DiskManager.shared.isShareFolderEnabled
+	}
+
+	@MainActor
+	func setShareFolderEnabled(_ isEnabled: Bool) {
+		DiskManager.shared.set(shareFolderEnabled: isEnabled)
+
+		// Mid-emulation the disc goes straight in or out of a Mac OS X guest's drive
+		if !applyCDDuringEmulation(path: DiskManager.shareFolderPath, isEnabled: isEnabled) {
+			changeSubject.send(.changeRequiringRestartAfterBootMade)
+		}
+	}
+
+	/// True when switching the share folder on during Mac OS X emulation finds every CD drive
+	/// taken, so the disc waits until one is ejected in the guest.
+	@MainActor
+	var enablingShareFolderQueuesDiscInGuest: Bool {
+		guard mode == .duringEmulation,
+			  !isShareFolderEnabled,
+			  objc_osxGuestMediaAvailable() else {
+			return false
+		}
+
+		return !objc_osxGuestMediaHasFreeDrive()
+	}
+
+	/// True when switching the share folder off pulls its CD out of a running Mac OS X guest's drive.
+	@MainActor
+	var disablingShareFolderRemovesDiscFromGuestDrive: Bool {
+		guard mode == .duringEmulation,
+			  isShareFolderEnabled else {
+			return false
+		}
+
+		return objc_osxGuestMediaIsInDrive(DiskManager.shareFolderPath)
 	}
 
 	@MainActor

@@ -88,6 +88,8 @@ struct DiskDataChange {
 @MainActor
 private struct DiskConfig: Codable {
 	var disks: [Disk]
+	/// Documents is shown to the guest as a read-only CD (see DiskManager.shareFolderPath).
+	var isShareFolderEnabled = false
 
 	static var current: DiskConfig = {
 		if let data = Storage.shared.load(from: .diskConfig),
@@ -95,8 +97,28 @@ private struct DiskConfig: Codable {
 			return settings
 		}
 
-		return DiskConfig(disks: [])
+		return DiskConfig()
 	}()
+
+	init() {
+		disks = []
+	}
+
+	init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		// Entries that no longer decode (such as a disk type from an earlier build) are dropped
+		// rather than failing the whole config; loadDiskData lists their files again.
+		disks = try container.decode([DecodableDisk].self, forKey: .disks).compactMap { $0.disk }
+		isShareFolderEnabled = try container.decodeIfPresent(Bool.self, forKey: .isShareFolderEnabled) ?? false
+	}
+
+	private struct DecodableDisk: Decodable {
+		let disk: Disk?
+
+		init(from decoder: Decoder) throws {
+			disk = try? Disk(from: decoder)
+		}
+	}
 
 	mutating func processAndSaveAsCurrent() {
 		sortDisks()
@@ -136,7 +158,6 @@ private struct DiskConfig: Codable {
 	}
 }
 
-
 extension Notification.Name {
 	/// Posted on the main thread after the Mac OS X guest ejected a CD and the disk was unmounted to match.
 	static let diskManagerGuestEjectedDisk = Notification.Name("DiskManagerGuestEjectedDisk")
@@ -155,12 +176,26 @@ class DiskManager {
 	static let supportedFileExtensions = ["dsk", "dmg", "cdr", "iso", "cue", "toast", "img", "qcow2"]
 	static let assumedCdRomFileExtensions = ["iso", "cdr", "toast", "cue"]
 
+	/// The share folder is the whole Documents folder, shown to the guest as a read-only CD
+	/// (built on the fly as an ISO 9660 + Joliet image, see folderiso.cpp).
+	static var shareFolderPath: String {
+		FileManager.documentUrl.path
+	}
+
+	/// The share folder CD's name in the guest.
+	static let shareFolderVolumeName = "Share"
+
 	@MainActor
 	private var diskConfig = DiskConfig.current
 
 	@MainActor
 	var diskArray: [Disk] {
 		diskConfig.disks
+	}
+
+	@MainActor
+	var isShareFolderEnabled: Bool {
+		diskConfig.isShareFolderEnabled
 	}
 
 	@MainActor
@@ -188,6 +223,15 @@ class DiskManager {
 
 	@MainActor
 	private func guestDidEjectDisk(atPath path: String) {
+		if path == Self.shareFolderPath {
+			guard isShareFolderEnabled else {
+				return
+			}
+			set(shareFolderEnabled: false)
+			NotificationCenter.default.post(name: .diskManagerGuestEjectedDisk, object: nil)
+			return
+		}
+
 		guard var disk = diskArray.first(where: { Self.filePath(forFilename: $0.filename) == path }),
 			  disk.isEnabled else {
 			return
@@ -210,10 +254,10 @@ class DiskManager {
 		let allElements = (try? FileManager.default.contentsOfDirectory(atPath: FileManager.documentUrl.path)) ?? []
 
 		let candidateFilePaths = allElements.filter({
-			$0.lowercased().hasSuffixMatchingSuffixes(in: Self.supportedFileExtensions)
+			$0.lowercased().hasSuffixMatchingSuffixes(in: Self.supportedFileExtensions) &&
+			!Self.isDirectory(atPath: Self.filePath(forFilename: $0))
 		})
 		let candidateFilenames = candidateFilePaths.map({ $0.lastPathComponent })
-
 
 		diskArray = diskArray.filter({ candidateFilenames.contains($0.filename) })
 
@@ -244,6 +288,19 @@ class DiskManager {
 		let newDiskArray = diskConfig.disks
 
 		return .init(oldArray: oldDiskArray, newArray: newDiskArray)
+	}
+
+	static func isDirectory(atPath path: String) -> Bool {
+		var isDirectory: ObjCBool = false
+		return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
+	}
+
+	@MainActor
+	func set(shareFolderEnabled: Bool) {
+		diskConfig.isShareFolderEnabled = shareFolderEnabled
+		diskConfig.saveAsCurrent()
+
+		PreferencesManager.shared.writePreferences()
 	}
 
 	@MainActor

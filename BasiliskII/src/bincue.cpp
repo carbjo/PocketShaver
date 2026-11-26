@@ -976,6 +976,53 @@ static void EncodeCDMode1(uint8 *sector, uint32 lba)
 	EncodeCDParity(sector, 52, 43, 86, 88, 2248);
 }
 
+// Copies the parts of a raw data sector that READ CD's flags byte asks for
+static int CopyCDSectorFields(const uint8 *sector, uint8 *output, int type, int useroffset, int userlength,
+	int checklength, uint8 flags)
+{
+	int length = 0;
+	int header;
+	if (flags & 0x80) {
+		memcpy(output, sector, 12);
+		length += 12;
+	}
+	header = (flags >> 5) & 3;
+	if (header == 1 || header == 3) {
+		memcpy(output + length, sector + 12, 4);
+		length += 4;
+	}
+	if ((header == 2 || header == 3) && type >= 4) {
+		memcpy(output + length, sector + 16, 8);
+		length += 8;
+	}
+	if (flags & 0x10) {
+		memcpy(output + length, sector + useroffset, userlength);
+		length += userlength;
+	}
+	if (flags & 0x08) {
+		memcpy(output + length, sector + useroffset + userlength, checklength);
+		length += checklength;
+	}
+	return length;
+}
+
+/* Answers READ CD for a disc that only stores the 2048 bytes of user data per sector (a host
+   folder or a qcow2 disc): the rest of the Mode 1 sector is generated around it. */
+int ReadCDSectorFromUserData(const uint8 *data, void *buffer, uint32 lba, uint8 expectedtype, uint8 flags)
+{
+	uint8 sector[2352];
+	if (flags & 7 || (expectedtype != 0 && expectedtype != 2))
+		return -1;
+	if (flags == 0x10) {
+		memcpy(buffer, data, 2048);
+		return 2048;
+	}
+	memset(sector, 0, sizeof(sector));
+	memcpy(sector + 16, data, 2048);
+	EncodeCDMode1(sector, lba);
+	return CopyCDSectorFields(sector, (uint8 *)buffer, 2, 16, 2048, 288, flags);
+}
+
 int ReadCDSectorBinCue(void *fh, void *buffer, uint32 lba, uint8 expectedtype, uint8 flags)
 {
 	CueSheet *sheet;
@@ -986,11 +1033,9 @@ int ReadCDSectorBinCue(void *fh, void *buffer, uint32 lba, uint8 expectedtype, u
 	uint32 position;
 	int trackindex;
 	int type;
-	int header;
 	int useroffset;
 	int userlength;
 	int checklength;
-	int length;
 	int index;
 	sheet = (CueSheet *)fh;
 	output = (uint8 *)buffer;
@@ -1060,29 +1105,7 @@ int ReadCDSectorBinCue(void *fh, void *buffer, uint32 lba, uint8 expectedtype, u
 	}
 	if (expectedtype != 0 && expectedtype != type)
 		return -1;
-	length = 0;
-	if (flags & 0x80) {
-		memcpy(output, sector, 12);
-		length += 12;
-	}
-	header = (flags >> 5) & 3;
-	if (header == 1 || header == 3) {
-		memcpy(output + length, sector + 12, 4);
-		length += 4;
-	}
-	if ((header == 2 || header == 3) && type >= 4) {
-		memcpy(output + length, sector + 16, 8);
-		length += 8;
-	}
-	if (flags & 0x10) {
-		memcpy(output + length, sector + useroffset, userlength);
-		length += userlength;
-	}
-	if (flags & 0x08) {
-		memcpy(output + length, sector + useroffset + userlength, checklength);
-		length += checklength;
-	}
-	return length;
+	return CopyCDSectorFields(sector, output, type, useroffset, userlength, checklength, flags);
 }
 
 size_t read_bincue(void *fh, void *buffer, loff_t offset, size_t length)

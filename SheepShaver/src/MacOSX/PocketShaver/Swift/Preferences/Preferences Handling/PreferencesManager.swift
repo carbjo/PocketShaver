@@ -62,6 +62,12 @@ class PreferencesManager {
 			objc_addString(name, filePath)
 		}
 
+		// The share folder goes in as a CD path; the emulator sees it is a folder and builds the disc
+		if DiskManager.shared.isShareFolderEnabled {
+			objc_addString("cdrom", DiskManager.shareFolderPath)
+		}
+		objc_replaceString("foldercdname", DiskManager.shareFolderVolumeName)
+
 		// Ensure that /dev/poll/cdrom is present exactly once.
 		var hasPollCdRom = false
 		var index = 0

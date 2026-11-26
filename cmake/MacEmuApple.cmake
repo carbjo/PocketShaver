@@ -302,6 +302,7 @@ function(macemu_apple_common_sources SHEEPSHAVER_SRC BASILISKII_SRC APPLE_COMMON
 		"${SHEEPSHAVER_SRC}/Unix/prefs_unix.cpp"
 		"${SHEEPSHAVER_SRC}/Unix/user_strings_unix.cpp"
 		"${BASILISKII_SRC}/Unix/sys_unix.cpp"
+		"${BASILISKII_SRC}/folderiso.cpp"
 		"${BASILISKII_SRC}/Unix/xpram_unix.cpp"
 		"${BASILISKII_SRC}/Unix/timer_unix.cpp"
 		"${BASILISKII_SRC}/Unix/serial_unix.cpp"

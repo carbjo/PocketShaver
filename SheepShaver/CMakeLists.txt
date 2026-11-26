@@ -294,6 +294,7 @@ else()
 	"${SS_SRC}/Unix/prefs_unix.cpp"
 	"${SS_SRC}/Unix/user_strings_unix.cpp"
 	"${SS_SRC}/Unix/sys_unix.cpp"
+	"${B2_SRC}/folderiso.cpp"
 	"${SS_SRC}/Unix/xpram_unix.cpp"
 	"${SS_SRC}/Unix/timer_unix.cpp"
 	"${SS_SRC}/Unix/serial_unix.cpp"
@@ -584,6 +585,12 @@ if(ENABLE_OSX_GUEST_TESTS AND ((WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8) OR CMAKE_
 	if(MSVC)
 		target_compile_options(QcowTest PRIVATE /Zc:__STDC__ /FImalloc.h)
 		target_compile_definitions(QcowTest PRIVATE __STDC__ __WIN32__ _CRT_SECURE_NO_WARNINGS)
+	endif()
+	# Writes the ISO a host folder becomes (folderisotest <folder> <output.iso>); POSIX only
+	if(NOT MSVC)
+		add_executable(FolderIsoTest "${SS_SRC}/../../tools/tests/folderisotest.cpp" "${B2_SRC}/folderiso.cpp")
+		target_include_directories(FolderIsoTest PRIVATE
+			${SS_PLATFORM_INC} "${SS_SRC}/include" "${B2_SRC}/include" "${B2_SRC}/CrossPlatform")
 	endif()
 	add_executable(Svq1Test "${SS_SRC}/../../tools/tests/svq1test.cpp" "${SS_SRC}/gfxaccel/svq1_decoder.cpp")
 	target_include_directories(Svq1Test PRIVATE
