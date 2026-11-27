@@ -161,6 +161,8 @@ struct CompatVertex {
 	float weight[4];
 	float generic6[4];
 	float generic7[4];
+	float texcoord2[4];
+	float texcoord3[4];
 };
 
 #define SDLGPUTEXTUREUNITS 8
@@ -229,6 +231,27 @@ struct ArbProgram {
 		std::memset(targets, 0, sizeof(targets));
 	}
 };
+
+static std::string SDLGPUTraceProgramName(const ArbProgram *program)
+{
+	if (!program)
+		return "-";
+	char head[32];
+	snprintf(head, sizeof(head), "%u:", program->id);
+	size_t hash = program->text.find('#');
+	if (hash == std::string::npos)
+		return std::string(head) + "len" + std::to_string(program->text.size());
+	size_t end = program->text.find_first_of("\r\n", hash);
+	std::string name = program->text.substr(hash + 1, end == std::string::npos ? std::string::npos : end - hash - 1);
+	while (!name.empty() && (name[0] == ' ' || name[0] == '\t'))
+		name.erase(0, 1);
+	if (name.size() > 32)
+		name.resize(32);
+	for (size_t index = 0; index < name.size(); index++)
+		if (name[index] == ' ')
+			name[index] = '_';
+	return std::string(head) + name;
+}
 
 struct TextureObject;
 
@@ -493,6 +516,14 @@ struct FixedState {
 	bool raster_valid;
 	float pixel_zoom_x;
 	float pixel_zoom_y;
+	/* glTexGen per unit and coordinate (S, T, R, Q). Eye planes are stored
+	 * already multiplied by the inverse modelview current when they were set. */
+	struct TexGen {
+		bool enabled;
+		GLenum mode;
+		float object_plane[4];
+		float eye_plane[4];
+	} texgen[SDLGPUTEXTUREUNITS][4];
 
 	FixedState();
 };
@@ -1068,6 +1099,13 @@ FixedState::FixedState()
 		current_attributes[attribute][3] = 1.0f;
 	generic_vertices = false;
 	for (int unit = 0; unit < SDLGPUTEXTUREUNITS; unit++) {
+		for (int coord = 0; coord < 4; coord++) {
+			texgen[unit][coord].enabled = false;
+			texgen[unit][coord].mode = GL_EYE_LINEAR;
+			for (int component = 0; component < 4; component++)
+				texgen[unit][coord].object_plane[component] = texgen[unit][coord].eye_plane[component] =
+					component == coord && coord < 2 ? 1.0f : 0.0f;
+		}
 		SDLGPUSetIdentityMatrix(texture_matrix[unit]);
 		bound_texture_2d[unit] = 0;
 		bound_texture_3d[unit] = 0;
@@ -1761,6 +1799,86 @@ static SDL_GPUShader *SDLGPUCompileProgramSource(SDL_GPUShaderStage stage, const
 	return shader;
 }
 #endif
+
+/* osxgltrace.log (OSXGLTRACE=1): every draw and clear of one app frame in
+ * every 300 (frames end at glFlush, which the bridge issues per app flush), up
+ * to 12 frames. For working out which pass of a multipass renderer goes wrong. */
+static FILE *s_trace_file;
+static char s_trace_dir[1024] = ".";
+static std::vector<GLuint> s_trace_textures;
+static void SDLGPUTraceDumpImages(unsigned frame);
+static void SDLGPUTraceSnapshot(void);
+static unsigned s_trace_draws;
+static bool s_trace_saw_program;
+static unsigned s_trace_frame_draws;
+static unsigned s_trace_last;
+static int s_trace_state;
+static bool s_trace_active;
+static unsigned s_trace_flushes;
+static unsigned s_trace_frames;
+static unsigned s_trace_lines;
+
+static FILE *SDLGPUTraceFile(void)
+{
+	if (!s_trace_state) {
+		s_trace_state = -1;
+		if (getenv("OSXGLTRACE") && atoi(getenv("OSXGLTRACE")) > 0) {
+			s_trace_file = fopen("osxgltrace.log", "w");
+#if defined(__APPLE__)
+			if (!s_trace_file) {
+				const char *documents = document_directory();
+				char path[1024];
+				if (documents && documents[0]) {
+					snprintf(path, sizeof(path), "%s/osxgltrace.log", documents);
+					s_trace_file = fopen(path, "w");
+					snprintf(s_trace_dir, sizeof(s_trace_dir), "%s", documents);
+				}
+			}
+#endif
+			if (s_trace_file)
+				s_trace_state = 1;
+		}
+	}
+	return s_trace_state > 0 ? s_trace_file : NULL;
+}
+
+static FILE *SDLGPUTraceLine(void)
+{
+	FILE *file = SDLGPUTraceFile();
+	if (!file || !s_trace_active || s_trace_lines >= 6000)
+		return NULL;
+	s_trace_lines++;
+	return file;
+}
+
+static void SDLGPUTraceFrameBoundary(void)
+{
+	FILE *file = SDLGPUTraceFile();
+	if (!file)
+		return;
+	if (s_trace_active) {
+		s_trace_active = false;
+		fprintf(file, "===== end frame (%u lines)\n", s_trace_lines);
+		SDLGPUTraceDumpImages(s_trace_frames);
+		fflush(file);
+		s_trace_frames++;
+	}
+	s_trace_flushes++;
+	/* Only frames that use ARB programs (in-game in Doom 3), one every 60. */
+	bool start = s_trace_saw_program && s_trace_frame_draws > 300 && s_trace_frames < 8 && s_trace_flushes - s_trace_last >= 60;
+	s_trace_saw_program = false;
+	s_trace_frame_draws = 0;
+	if (start) {
+		s_trace_last = s_trace_flushes;
+		s_trace_active = true;
+		s_trace_lines = 0;
+		s_trace_draws = 0;
+		fprintf(file, "===== frame at flush %u\n", s_trace_flushes);
+	}
+}
+
+/* A program's first comment line, which names Doom 3's programs and most others. */
+static std::string SDLGPUTraceProgramName(const struct ArbProgram *program);
 
 /* osxarb.log (next to osxguest.log/osxhost.log): every ARB program the guest
  * hands us, what it translated to, and whether the host accepted it. A program
@@ -2605,6 +2723,8 @@ static SDL_GPUGraphicsPipeline *SDLGPUGetPipeline(GLenum mode, bool has_depth)
 	attributes[GFXACCELHOSTATTRIBUTEWEIGHT].offset = (Uint32)offsetof(CompatVertex, weight);
 	attributes[GFXACCELHOSTATTRIBUTEGENERIC6].offset = (Uint32)offsetof(CompatVertex, generic6);
 	attributes[GFXACCELHOSTATTRIBUTEGENERIC7].offset = (Uint32)offsetof(CompatVertex, generic7);
+	attributes[GFXACCELHOSTATTRIBUTETEXCOORD2].offset = (Uint32)offsetof(CompatVertex, texcoord2);
+	attributes[GFXACCELHOSTATTRIBUTETEXCOORD2 + 1].offset = (Uint32)offsetof(CompatVertex, texcoord3);
 	SDL_GPUColorTargetDescription color_description;
 	std::memset(&color_description, 0, sizeof(color_description));
 	color_description.format = SDLGPUFramebufferColorFormat(s_bound_framebuffer);
@@ -3212,6 +3332,11 @@ static bool SDLGPUQueueVertices(GLenum mode, std::vector<CompatVertex> &vertices
 {
 	if (!s_device || vertices.empty())
 		return false;
+	if (s_trace_active && s_trace_draws && s_trace_draws % 50 == 0)
+		SDLGPUTraceSnapshot();
+	if (SDLGPUArbState()->program_enabled[1])
+		s_trace_saw_program = true;
+	s_trace_frame_draws++;
 	size_t byte_count = vertices.size() * sizeof(CompatVertex);
 	size_t index_bytes = indices ? indices->size() * sizeof(Uint32) : 0;
 	if (byte_count > s_vertex_capacity || index_bytes > s_index_capacity)
@@ -3277,6 +3402,59 @@ static bool SDLGPUQueueVertices(GLenum mode, std::vector<CompatVertex> &vertices
 			coordinate[1] = coordinate[3] - coordinate[1];
 		}
 	}
+	if (FILE *trace = SDLGPUTraceLine()) {
+		const CompatVertex &first = draw.vertices[0];
+		fprintf(trace, "d%u ", s_trace_draws);
+		fprintf(trace, "draw mode %x verts %zu idx %zu vp %s fp %s depth %d/%x/w%d att%d stencil %d/%x ref %d vm %x wm %x ops %x/%x/%x"
+			" blend %d %x/%x eq %x cmask %d%d%d%d cull %d/%x front %x off %d alpha %d/%x/%.2f fog %d sc %d[%d %d %d %d] vp[%d %d %d %d] tgt %dx%d",
+			mode, draw.vertices.size(), indices ? indices->size() : (size_t)0,
+			draw.uses_program ? SDLGPUTraceProgramName(vertex_program).c_str() : "-",
+			draw.uses_program ? SDLGPUTraceProgramName(fragment_program).c_str() : "-",
+			s_state.depth_test_enabled, s_state.depth_func, s_state.depth_write, depth != NULL,
+			s_state.stencil_test_enabled, s_state.stencil_func, s_state.stencil_ref, s_state.stencil_value_mask, s_state.stencil_write_mask,
+			s_state.stencil_fail, s_state.stencil_depth_fail, s_state.stencil_pass,
+			s_state.blend_enabled, s_state.blend_src_rgb, s_state.blend_dst_rgb, s_state.blend_equation,
+			s_state.color_mask[0], s_state.color_mask[1], s_state.color_mask[2], s_state.color_mask[3],
+			s_state.cull_enabled, s_state.cull_face, s_state.front_face, s_state.polygon_offset_enabled,
+			s_state.alpha_test_enabled, s_state.alpha_func, s_state.alpha_ref, s_state.fog_enabled,
+			s_state.scissor_enabled, s_state.scissor[0], s_state.scissor[1], s_state.scissor[2], s_state.scissor[3],
+			s_state.viewport[0], s_state.viewport[1], s_state.viewport[2], s_state.viewport[3], target_width, target_height);
+		if (draw.uses_program && fragment_program && fragment_program->id)
+			for (int unit = 0; unit < SDLGPUTEXTUREUNITS; unit++) {
+				TextureObject *object = draw.program_textures[unit];
+				if (object && object->name && s_trace_textures.size() < 96 &&
+					std::find(s_trace_textures.begin(), s_trace_textures.end(), object->name) == s_trace_textures.end())
+					s_trace_textures.push_back(object->name);
+			}
+		fprintf(trace, " tex");
+		for (int unit = 0; unit < SDLGPUTEXTUREUNITS; unit++)
+			if (s_state.bound_texture_2d[unit] || s_state.bound_texture_cube[unit] || s_state.texture_2d_enabled[unit] || s_state.texture_cube_enabled[unit])
+				fprintf(trace, " %d:%s%u%s/c%u%s", unit, "", s_state.bound_texture_2d[unit], s_state.texture_2d_enabled[unit] ? "e" : "",
+					s_state.bound_texture_cube[unit], s_state.texture_cube_enabled[unit] ? "e" : "");
+		if (draw.uses_program) {
+			/* Program constants and the first vertex's other program inputs:
+			 * vertex env 4-17 and fragment env 0-1 are Doom 3's interaction set. */
+			const float (*venv)[4] = SDLGPUArbState()->program_env[0];
+			const float (*fenv)[4] = SDLGPUArbState()->program_env[1];
+			fprintf(trace, " venv");
+			for (int slot = 4; slot <= 17; slot++)
+				fprintf(trace, " %d:%.3g,%.3g,%.3g,%.3g", slot, venv[slot][0], venv[slot][1], venv[slot][2], venv[slot][3]);
+			fprintf(trace, " fenv 0:%.3g,%.3g,%.3g,%.3g 1:%.3g,%.3g,%.3g,%.3g", fenv[0][0], fenv[0][1], fenv[0][2], fenv[0][3],
+				fenv[1][0], fenv[1][1], fenv[1][2], fenv[1][3]);
+			fprintf(trace, " t1 %.3g %.3g %.3g %.3g t2 %.3g %.3g %.3g %.3g t3 %.3g %.3g %.3g %.3g n %.3g %.3g %.3g",
+				first.texcoord1[0], first.texcoord1[1], first.texcoord1[2], first.texcoord1[3],
+				first.texcoord2[0], first.texcoord2[1], first.texcoord2[2], first.texcoord2[3],
+				first.texcoord3[0], first.texcoord3[1], first.texcoord3[2], first.texcoord3[3],
+				first.normal[0], first.normal[1], first.normal[2]);
+		}
+		fprintf(trace, " p0 %.4g %.4g %.4g %.4g e0 %.4g %.4g %.4g %.4g c0 %.3g %.3g %.3g %.3g t0 %.3g %.3g %.3g %.3g\n",
+			first.position[0], first.position[1], first.position[2], first.position[3],
+			first.eye_position[0], first.eye_position[1], first.eye_position[2], first.eye_position[3],
+			first.color[0], first.color[1], first.color[2], first.color[3],
+			first.texcoord0[0], first.texcoord0[1], first.texcoord0[2], first.texcoord0[3]);
+	}
+	if (s_trace_active)
+		s_trace_draws++;
 	draw.vertex_offset = s_pending_vertex_bytes;
 	s_pending_vertex_bytes += (Uint32)byte_count;
 	draw.index_offset = 0;
@@ -3458,6 +3636,18 @@ static void SDLGPUNormalizeRectangleCoordinates(int unit, float *coordinates)
 	coordinates[1] /= (float)object->height;
 }
 
+/* Object position to eye and clip space, depth remapped from GL's -1..1 to
+ * 0..1. Fixed-function vertices and ARB_position_invariant program vertices
+ * both come through here, and it is kept out of line so both get the exact
+ * same arithmetic: Doom 3 draws its lights with GL_EQUAL over a fixed-function
+ * depth fill. */
+static __attribute__((noinline)) void SDLGPUClipPosition(const float *object, float *eye, float *clip)
+{
+	SDLGPUTransformVector(s_state.modelview, object, eye);
+	SDLGPUTransformVector(s_state.projection, eye, clip);
+	clip[2] = (clip[2] + clip[3]) * 0.5f;
+}
+
 static void SDLGPUAppendAttributes(void)
 {
 	CompatVertex vertex;
@@ -3468,11 +3658,14 @@ static void SDLGPUAppendAttributes(void)
 	std::memcpy(vertex.texcoord1, s_state.current_attributes[GFXACCELHOSTATTRIBUTETEXCOORD + 1], sizeof(vertex.texcoord1));
 	vertex.fog_coord = s_state.current_attributes[GFXACCELHOSTATTRIBUTEFOG][0];
 	std::memcpy(vertex.padding, &s_state.current_attributes[GFXACCELHOSTATTRIBUTEFOG][1], sizeof(vertex.padding));
-	std::memcpy(vertex.eye_position, s_state.current_attributes[GFXACCELHOSTATTRIBUTEEYE], sizeof(vertex.eye_position));
+	float eye[4];
+	SDLGPUClipPosition(s_state.current_attributes[GFXACCELHOSTATTRIBUTEPOSITION], eye, vertex.eye_position);
 	std::memcpy(vertex.normal, s_state.current_attributes[GFXACCELHOSTATTRIBUTENORMAL], sizeof(vertex.normal));
 	std::memcpy(vertex.weight, s_state.current_attributes[GFXACCELHOSTATTRIBUTEWEIGHT], sizeof(vertex.weight));
 	std::memcpy(vertex.generic6, s_state.current_attributes[GFXACCELHOSTATTRIBUTEGENERIC6], sizeof(vertex.generic6));
 	std::memcpy(vertex.generic7, s_state.current_attributes[GFXACCELHOSTATTRIBUTEGENERIC7], sizeof(vertex.generic7));
+	std::memcpy(vertex.texcoord2, s_state.current_attributes[GFXACCELHOSTATTRIBUTETEXCOORD2], sizeof(vertex.texcoord2));
+	std::memcpy(vertex.texcoord3, s_state.current_attributes[GFXACCELHOSTATTRIBUTETEXCOORD2 + 1], sizeof(vertex.texcoord3));
 	s_vertices.push_back(vertex);
 }
 
@@ -3490,6 +3683,60 @@ static void SDLGPUVertexAttribEntry(GLuint index, const GLfloat *value)
 	SDLGPUAppendAttributes();
 }
 
+/* Replaces the generated components of a fixed-function vertex's texture
+ * coordinate (before the texture matrix), as glTexGen does. */
+static void SDLGPUApplyTexGen(int unit, const float object[4], const float eye[4], float coordinate[4])
+{
+	bool any = false;
+	bool needs_normal = false;
+	for (int coord = 0; coord < 4; coord++) {
+		const FixedState::TexGen &texgen = s_state.texgen[unit][coord];
+		if (!texgen.enabled)
+			continue;
+		any = true;
+		if (texgen.mode != GL_OBJECT_LINEAR && texgen.mode != GL_EYE_LINEAR)
+			needs_normal = true;
+	}
+	if (!any)
+		return;
+	float normal[3] = {0.0f, 0.0f, 1.0f};
+	float reflected[3] = {0.0f, 0.0f, 0.0f};
+	float sphere[2] = {0.5f, 0.5f};
+	if (needs_normal) {
+		for (int row = 0; row < 3; row++)
+			normal[row] = s_state.modelview.m[row] * s_state.current_normal[0] + s_state.modelview.m[4 + row] * s_state.current_normal[1] +
+				s_state.modelview.m[8 + row] * s_state.current_normal[2];
+		SDLGPUNormalizeVector3(normal);
+		float view[3] = {eye[0], eye[1], eye[2]};
+		SDLGPUNormalizeVector3(view);
+		float dot = normal[0] * view[0] + normal[1] * view[1] + normal[2] * view[2];
+		for (int row = 0; row < 3; row++)
+			reflected[row] = view[row] - 2.0f * normal[row] * dot;
+		float length = 2.0f * std::sqrt(reflected[0] * reflected[0] + reflected[1] * reflected[1] + (reflected[2] + 1.0f) * (reflected[2] + 1.0f));
+		if (length > 0.0f) {
+			sphere[0] = reflected[0] / length + 0.5f;
+			sphere[1] = reflected[1] / length + 0.5f;
+		}
+	}
+	for (int coord = 0; coord < 4; coord++) {
+		const FixedState::TexGen &texgen = s_state.texgen[unit][coord];
+		if (!texgen.enabled)
+			continue;
+		if (texgen.mode == GL_OBJECT_LINEAR)
+			coordinate[coord] = texgen.object_plane[0] * object[0] + texgen.object_plane[1] * object[1] +
+				texgen.object_plane[2] * object[2] + texgen.object_plane[3] * object[3];
+		else if (texgen.mode == GL_EYE_LINEAR)
+			coordinate[coord] = texgen.eye_plane[0] * eye[0] + texgen.eye_plane[1] * eye[1] +
+				texgen.eye_plane[2] * eye[2] + texgen.eye_plane[3] * eye[3];
+		else if (texgen.mode == GL_SPHERE_MAP && coord < 2)
+			coordinate[coord] = sphere[coord];
+		else if (texgen.mode == 0x8512 /* GL_REFLECTION_MAP */ && coord < 3)
+			coordinate[coord] = reflected[coord];
+		else if (texgen.mode == 0x8511 /* GL_NORMAL_MAP */ && coord < 3)
+			coordinate[coord] = normal[coord];
+	}
+}
+
 static void SDLGPUAppendVertex(float x, float y, float z, float w)
 {
 	if (s_begin_mode == 0) {
@@ -3501,8 +3748,8 @@ static void SDLGPUAppendVertex(float x, float y, float z, float w)
 		std::memcpy(s_state.current_attributes[GFXACCELHOSTATTRIBUTEPOSITION], object_position, sizeof(object_position));
 		std::memcpy(s_state.current_attributes[GFXACCELHOSTATTRIBUTECOLOR], s_state.current_color, sizeof(s_state.current_color));
 		std::memcpy(s_state.current_attributes[GFXACCELHOSTATTRIBUTESECONDARY], s_state.current_secondary, sizeof(s_state.current_secondary));
-		std::memcpy(s_state.current_attributes[GFXACCELHOSTATTRIBUTETEXCOORD], s_state.current_texcoord[0], sizeof(s_state.current_texcoord[0]));
-		std::memcpy(s_state.current_attributes[GFXACCELHOSTATTRIBUTETEXCOORD + 1], s_state.current_texcoord[1], sizeof(s_state.current_texcoord[1]));
+		for (int texcoord = 0; texcoord < GFXACCELHOSTPROGRAMTEXCOORDINPUTS; texcoord++)
+			std::memcpy(s_state.current_attributes[GfxAccelHostArbTexcoordSlot(texcoord)], s_state.current_texcoord[texcoord], sizeof(s_state.current_texcoord[texcoord]));
 		s_state.current_attributes[GFXACCELHOSTATTRIBUTEFOG][0] = s_state.current_fog_coord;
 		std::memcpy(s_state.current_attributes[GFXACCELHOSTATTRIBUTENORMAL], s_state.current_normal, sizeof(s_state.current_normal));
 		s_state.current_attributes[GFXACCELHOSTATTRIBUTENORMAL][3] = 1.0f;
@@ -3512,12 +3759,15 @@ static void SDLGPUAppendVertex(float x, float y, float z, float w)
 	CompatVertex vertex;
 	std::memset(&vertex, 0, sizeof(vertex));
 	float object_position[4] = {x, y, z, w};
-	SDLGPUTransformVector(s_state.modelview, object_position, vertex.eye_position);
-	SDLGPUTransformVector(s_state.projection, vertex.eye_position, vertex.position);
-	vertex.position[2] = (vertex.position[2] + vertex.position[3]) * 0.5f;
+	SDLGPUClipPosition(object_position, vertex.eye_position, vertex.position);
 	SDLGPUComputeVertexColor(vertex.eye_position, vertex.color, vertex.secondary);
-	SDLGPUTransformVector(s_state.texture_matrix[0], s_state.current_texcoord[0], vertex.texcoord0);
-	SDLGPUTransformVector(s_state.texture_matrix[1], s_state.current_texcoord[1], vertex.texcoord1);
+	float generated[2][4];
+	for (int unit = 0; unit < 2; unit++) {
+		SDLGPUCopyVector4(generated[unit], s_state.current_texcoord[unit]);
+		SDLGPUApplyTexGen(unit, object_position, vertex.eye_position, generated[unit]);
+	}
+	SDLGPUTransformVector(s_state.texture_matrix[0], generated[0], vertex.texcoord0);
+	SDLGPUTransformVector(s_state.texture_matrix[1], generated[1], vertex.texcoord1);
 	SDLGPUNormalizeRectangleCoordinates(0, vertex.texcoord0);
 	SDLGPUNormalizeRectangleCoordinates(1, vertex.texcoord1);
 	if (s_state.fog_source == GL_FOG_COORDINATE)
@@ -3529,6 +3779,8 @@ static void SDLGPUAppendVertex(float x, float y, float z, float w)
 
 static bool SDLGPUIsCapabilityEnabled(GLenum capability)
 {
+	if (capability >= GL_TEXTURE_GEN_S && capability <= GL_TEXTURE_GEN_Q)
+		return s_state.texgen[s_state.active_texture][capability - GL_TEXTURE_GEN_S].enabled;
 	if (capability == GL_BLEND) return s_state.blend_enabled;
 	if (capability == GL_ALPHA_TEST) return s_state.alpha_test_enabled;
 	if (capability == GL_DEPTH_TEST) return s_state.depth_test_enabled;
@@ -3557,6 +3809,10 @@ static bool SDLGPUIsCapabilityEnabled(GLenum capability)
 
 static void SDLGPUSetCapability(GLenum capability, bool enabled)
 {
+	if (capability >= GL_TEXTURE_GEN_S && capability <= GL_TEXTURE_GEN_Q) {
+		s_state.texgen[s_state.active_texture][capability - GL_TEXTURE_GEN_S].enabled = enabled;
+		return;
+	}
 	if (capability == GL_BLEND) s_state.blend_enabled = enabled;
 	else if (capability == GL_ALPHA_TEST) s_state.alpha_test_enabled = enabled;
 	else if (capability == GL_DEPTH_TEST) s_state.depth_test_enabled = enabled;
@@ -4541,8 +4797,9 @@ extern "C" void SDLGPUglMultiTexCoord2f(GLenum target, GLfloat s, GLfloat t)
 extern "C" void SDLGPUglMultiTexCoord4f(GLenum target, GLfloat s, GLfloat t,
 	                                      GLfloat r, GLfloat q)
 {
+	/* Units 2 and up only reach vertex programs; fixed function reads 0 and 1. */
 	int unit = (int)(target - GL_TEXTURE0);
-	if (unit < 0 || unit > 1)
+	if (unit < 0 || unit >= GFXACCELHOSTPROGRAMTEXCOORDINPUTS)
 		return;
 	s_state.current_texcoord[unit][0] = s;
 	s_state.current_texcoord[unit][1] = t;
@@ -4872,13 +5129,41 @@ extern "C" void SDLGPUglVertexPointer(GLint, GLenum, GLsizei, const void *)
 {
 }
 
-extern "C" void SDLGPUglTexGeni(GLenum, GLenum, GLint)
+static FixedState::TexGen *SDLGPUTexGenCoordinate(GLenum coord)
 {
+	if (coord < GL_S || coord > GL_Q) {
+		SDLGPUSetError(GL_INVALID_ENUM);
+		return NULL;
+	}
+	return &s_state.texgen[s_state.active_texture][coord - GL_S];
 }
 
-extern "C" void SDLGPUglTexGenfv(GLenum, GLenum, const GLfloat *)
+extern "C" void SDLGPUglTexGeni(GLenum coord, GLenum name, GLint parameter)
 {
+	FixedState::TexGen *texgen = SDLGPUTexGenCoordinate(coord);
+	if (texgen && name == GL_TEXTURE_GEN_MODE)
+		texgen->mode = (GLenum)parameter;
 }
+
+extern "C" void SDLGPUglTexGenfv(GLenum coord, GLenum name, const GLfloat *parameters)
+{
+	FixedState::TexGen *texgen = SDLGPUTexGenCoordinate(coord);
+	if (!texgen || !parameters)
+		return;
+	if (name == GL_TEXTURE_GEN_MODE)
+		texgen->mode = (GLenum)parameters[0];
+	else if (name == GL_OBJECT_PLANE)
+		std::memcpy(texgen->object_plane, parameters, sizeof(texgen->object_plane));
+	else if (name == GL_EYE_PLANE) {
+		/* GL: the eye plane is (p1 p2 p3 p4) * inverse(modelview) at this call. */
+		Matrix4 inverse;
+		SDLGPUInvertMatrix(s_state.modelview, inverse);
+		for (int column = 0; column < 4; column++)
+			texgen->eye_plane[column] = parameters[0] * inverse.m[column * 4 + 0] + parameters[1] * inverse.m[column * 4 + 1] +
+				parameters[2] * inverse.m[column * 4 + 2] + parameters[3] * inverse.m[column * 4 + 3];
+	}
+}
+
 
 extern "C" void SDLGPUglLightfv(GLenum light_name, GLenum name, const GLfloat *parameters)
 {
@@ -5494,6 +5779,11 @@ extern "C" void SDLGPUglClearStencil(GLint stencil)
 
 extern "C" void SDLGPUglClear(GLbitfield mask)
 {
+	if (FILE *trace = SDLGPUTraceLine())
+		fprintf(trace, "clear mask %x color %.3g %.3g %.3g %.3g depth %.3g stencil %d scissor %d[%d %d %d %d] cmask %d%d%d%d dw %d swm %x\n",
+			mask, s_state.clear_color[0], s_state.clear_color[1], s_state.clear_color[2], s_state.clear_color[3], s_state.clear_depth, s_state.clear_stencil,
+			s_state.scissor_enabled, s_state.scissor[0], s_state.scissor[1], s_state.scissor[2], s_state.scissor[3],
+			s_state.color_mask[0], s_state.color_mask[1], s_state.color_mask[2], s_state.color_mask[3], s_state.depth_write, s_state.stencil_write_mask);
 	if (!SDLGPUFlushPendingDraws())
 		return;
 #if SDLGPU_TRANSITION_LOGGING_ENABLED
@@ -5648,6 +5938,143 @@ static bool SDLGPUDownloadTexture(SDL_GPUTexture *texture, SDL_GPUTextureFormat 
 	return mapped != NULL;
 #endif
 }
+
+namespace {
+
+/* OSXGLTRACE images: the frame as rendered and, once each, the textures ARB
+ * fragment programs sampled, as PPM files next to osxgltrace.log. Cube maps are
+ * written as six faces side by side (+X -X +Y -Y +Z -Z). */
+static void SDLGPUTraceWritePPM(const char *name, const unsigned char *bgra, int width, int height)
+{
+	char path[1200];
+	snprintf(path, sizeof(path), "%s/%s", s_trace_dir, name);
+	FILE *file = fopen(path, "wb");
+	if (!file)
+		return;
+	fprintf(file, "P6\n%d %d\n255\n", width, height);
+	for (int index = 0; index < width * height; index++) {
+		unsigned char rgb[3] = {bgra[index * 4 + 2], bgra[index * 4 + 1], bgra[index * 4 + 0]};
+		fwrite(rgb, 1, 3, file);
+	}
+	fclose(file);
+	if (s_trace_file)
+		fprintf(s_trace_file, "image %s %dx%d\n", name, width, height);
+}
+
+static bool SDLGPUTraceDownload(SDL_GPUTexture *texture, int layer, int width, int height, std::vector<unsigned char> &output)
+{
+	if (!texture || width <= 0 || height <= 0 || !SDLGPUFlushPendingDraws())
+		return false;
+	Uint32 size = (Uint32)width * (Uint32)height * 4;
+	SDL_GPUTransferBufferCreateInfo transfer_info;
+	std::memset(&transfer_info, 0, sizeof(transfer_info));
+	transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+	transfer_info.size = size;
+	SDL_GPUTransferBuffer *transfer = SDL_CreateGPUTransferBuffer(s_device, &transfer_info);
+	if (!transfer)
+		return false;
+	SDL_GPUCommandBuffer *command = SDLGPUAcquireDeferredCommand();
+	if (!command) {
+		SDL_ReleaseGPUTransferBuffer(s_device, transfer);
+		return false;
+	}
+	SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(command);
+	if (!copy) {
+		SDLGPUCancelDeferredCommand();
+		SDL_ReleaseGPUTransferBuffer(s_device, transfer);
+		return false;
+	}
+	SDL_GPUTextureRegion source;
+	SDL_GPUTextureTransferInfo destination;
+	std::memset(&source, 0, sizeof(source));
+	std::memset(&destination, 0, sizeof(destination));
+	source.texture = texture;
+	source.layer = (Uint32)layer;
+	source.w = (Uint32)width;
+	source.h = (Uint32)height;
+	source.d = 1;
+	destination.transfer_buffer = transfer;
+	destination.pixels_per_row = (Uint32)width;
+	destination.rows_per_layer = (Uint32)height;
+	SDL_DownloadFromGPUTexture(copy, &source, &destination);
+	SDL_EndGPUCopyPass(copy);
+	s_deferred_command = NULL;
+	SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(command);
+	if (!fence) {
+		SDL_ReleaseGPUTransferBuffer(s_device, transfer);
+		return false;
+	}
+	SDL_WaitForGPUFences(s_device, true, &fence, 1);
+	void *mapped = SDL_MapGPUTransferBuffer(s_device, transfer, false);
+	if (mapped) {
+		output.assign((unsigned char *)mapped, (unsigned char *)mapped + size);
+		SDL_UnmapGPUTransferBuffer(s_device, transfer);
+	}
+	SDL_ReleaseGPUFence(s_device, fence);
+	SDL_ReleaseGPUTransferBuffer(s_device, transfer);
+	return mapped != NULL;
+}
+
+/* The render target before draw s_trace_draws of the traced frame. */
+static void SDLGPUTraceSnapshot(void)
+{
+	std::vector<unsigned char> pixels;
+	char name[64];
+	SDL_GPUTexture *color = NULL;
+	SDL_GPUTexture *depth = NULL;
+	int width = 0;
+	int height = 0;
+	int level = 0;
+	if (s_trace_frames >= 2 || !SDLGPUGetCurrentTargets(&color, &depth, &width, &height, &level) ||
+		SDLGPUFramebufferColorFormat(s_bound_framebuffer) != SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM ||
+		!SDLGPUTraceDownload(color, 0, width, height, pixels))
+		return;
+	snprintf(name, sizeof(name), "osxgltrace-f%u-d%04u.ppm", s_trace_frames, s_trace_draws);
+	SDLGPUTraceWritePPM(name, &pixels[0], width, height);
+}
+
+static void SDLGPUTraceDumpImages(unsigned frame)
+{
+	static std::vector<GLuint> dumped;
+	std::vector<unsigned char> pixels;
+	char name[64];
+	SDL_GPUTexture *color = NULL;
+	SDL_GPUTexture *depth = NULL;
+	int width = 0;
+	int height = 0;
+	int level = 0;
+	if (SDLGPUGetCurrentTargets(&color, &depth, &width, &height, &level) &&
+		SDLGPUFramebufferColorFormat(s_bound_framebuffer) == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM &&
+		SDLGPUTraceDownload(color, 0, width, height, pixels)) {
+		snprintf(name, sizeof(name), "osxgltrace-frame%u.ppm", frame);
+		SDLGPUTraceWritePPM(name, &pixels[0], width, height);
+	}
+	for (size_t index = 0; index < s_trace_textures.size(); index++) {
+		GLuint texture = s_trace_textures[index];
+		TextureObject *object = SDLGPUFindTexture(texture);
+		if (!object || !object->texture || object->color_format != SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM ||
+			std::find(dumped.begin(), dumped.end(), texture) != dumped.end() || object->width > 2048 || object->height > 2048)
+			continue;
+		dumped.push_back(texture);
+		int faces = object->target == GFXACCELHOSTCUBEMAP ? 6 : 1;
+		if (object->target != GL_TEXTURE_2D && faces == 1)
+			continue;
+		std::vector<unsigned char> strip((size_t)object->width * faces * object->height * 4);
+		bool ok = true;
+		for (int face = 0; face < faces && ok; face++) {
+			ok = SDLGPUTraceDownload(object->texture, face, object->width, object->height, pixels);
+			for (int row = 0; ok && row < object->height; row++)
+				std::memcpy(&strip[((size_t)row * object->width * faces + (size_t)face * object->width) * 4],
+					&pixels[(size_t)row * object->width * 4], (size_t)object->width * 4);
+		}
+		if (!ok)
+			continue;
+		snprintf(name, sizeof(name), "osxgltrace-tex%u%s.ppm", texture, faces == 6 ? "-cube" : "");
+		SDLGPUTraceWritePPM(name, &strip[0], object->width * faces, object->height);
+	}
+	s_trace_textures.clear();
+}
+} // namespace
 
 static float SDLGPUHalfToFloat(Uint16 value)
 {
@@ -5938,6 +6365,9 @@ extern "C" void SDLGPUglCopyTexSubImage2D(GLenum target, GLint level,
 	                                        GLint x, GLint y, GLsizei width,
 	                                        GLsizei height)
 {
+	if (FILE *trace = SDLGPUTraceLine())
+		fprintf(trace, "copytexsub target %x level %d at %d,%d from %d,%d %dx%d tex %u\n", target, level, xoffset, yoffset, x, y, width, height,
+			s_state.bound_texture_2d[s_state.active_texture]);
 #if SDLGPU_TRANSITION_LOGGING_ENABLED
 	Uint64 profile_start_tick = SDLGPUProfileNow();
 #endif
@@ -5955,6 +6385,9 @@ extern "C" void SDLGPUglCopyTexImage2D(GLenum target, GLint level, GLenum intern
 	                                     GLint x, GLint y, GLsizei width, GLsizei height,
 	                                     GLint border)
 {
+	if (FILE *trace = SDLGPUTraceLine())
+		fprintf(trace, "copytex target %x level %d format %x from %d,%d %dx%d tex %u\n", target, level, internal_format, x, y, width, height,
+			s_state.bound_texture_2d[s_state.active_texture]);
 	if (SDLGPUFramebufferColorFormat(s_state.read_framebuffer) == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT) {
 		std::vector<unsigned char> float_pixels;
 		if (SDLGPUReadHalfFloatPixels(x, y, width, height, float_pixels))
@@ -6313,6 +6746,7 @@ extern "C" void SDLGPUglGetIntegerv(GLenum name, GLint *parameters)
 	if (name == GL_MATRIX_MODE) *parameters = (GLint)s_state.matrix_mode;
 	else if (name == GL_ACTIVE_TEXTURE) *parameters = GL_TEXTURE0 + s_state.active_texture;
 	else if (name == GL_MAX_TEXTURE_UNITS_ARB) *parameters = SDLGPUFIXEDUNITS;
+	else if (name == 0x8872 /* GL_MAX_TEXTURE_IMAGE_UNITS_ARB */) *parameters = SDLGPUTEXTUREUNITS;
 	else if (name == GFXACCELHOSTPROGRAMERRORPOSITION) *parameters = -1;
 	else if (name == GL_TEXTURE_BINDING_2D)
 		*parameters = (GLint)s_state.bound_texture_2d[s_state.active_texture];
@@ -6432,6 +6866,7 @@ extern "C" void SDLGPUglFinish(void)
 
 extern "C" void SDLGPUglFlush(void)
 {
+	SDLGPUTraceFrameBoundary();
 	SDLGPUFlushPendingDraws();
 	SDLGPUSubmitDeferredCommand();
 #if SDLGPU_TRANSITION_LOGGING_ENABLED

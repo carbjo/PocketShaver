@@ -279,11 +279,7 @@ static int GfxAccelHostArbVertexItem(const std::string &text, size_t *position, 
 		items->push_back(GfxAccelHostArbVector(GfxAccelHostArbVertexInput(GFXACCELHOSTATTRIBUTEFOG) + ".x", "0.0", "0.0", "1.0"));
 	else if (GfxAccelHostArbPrefix(text, position, "vertex.texcoord")) {
 		GfxAccelHostArbIndex(text, position, &first, &last);
-		if (first >= GFXACCELHOSTATTRIBUTETEXCOORDS)
-			first = GFXACCELHOSTPROGRAMATTRIBUTES;
-		else
-			first += GFXACCELHOSTATTRIBUTETEXCOORD;
-		items->push_back(GfxAccelHostArbVertexInput(first));
+		items->push_back(GfxAccelHostArbVertexInput(GfxAccelHostArbTexcoordSlot(first)));
 	} else if (GfxAccelHostArbPrefix(text, position, "vertex.attrib")) {
 		if (!GfxAccelHostArbIndex(text, position, &first, &last))
 			return 0;
@@ -1077,10 +1073,14 @@ static std::string GfxAccelHostArbVertexEpilogue(GfxAccelHostArbProgram *program
 	std::string zero;
 	int index;
 	text = "\tProgramVarying output;\n";
+	/* ARB_position_invariant must give the exact fixed-function position, or
+	 * multipass GL_EQUAL depth tests fail (Doom 3 draws every light that way
+	 * over a fixed-function depth fill). Fixed function transforms on the CPU,
+	 * so the host computes the same clip position there and passes it in the
+	 * eye-position slot, which program draws don't otherwise use. */
 	if (program->invariant)
-		text += "\tresultposition = float4(dot(" + GfxAccelHostArbUniform(program, "State", GFXACCELHOSTSTATEMATRICES) + ", input.attr0), dot(" + GfxAccelHostArbUniform(program, "State", GFXACCELHOSTSTATEMATRICES + 1) +
-			", input.attr0), dot(" + GfxAccelHostArbUniform(program, "State", GFXACCELHOSTSTATEMATRICES + 2) + ", input.attr0), dot(" + GfxAccelHostArbUniform(program, "State", GFXACCELHOSTSTATEMATRICES + 3) + ", input.attr0));\n";
-	if (program->invariant || program->position)
+		text += "\toutput.position = input.attr" + GfxAccelHostArbNumber(GFXACCELHOSTATTRIBUTEINVARIANTPOSITION) + ";\n";
+	else if (program->position)
 		text += "\toutput.position = float4(resultposition.x, resultposition.y, (resultposition.z + resultposition.w) * 0.5, resultposition.w);\n";
 	else
 		text += "\toutput.position = input.attr0;\n";
@@ -1146,8 +1146,8 @@ char *GfxAccelHostTranslateProgram(const char *programtext, uint32_t length, int
 	} else if (program.body.empty() && !program.invariant) {
 		results = "\tfloat4 resultposition = input.attr0;\n\tfloat4 resultcolor = input.attr1;\n\tfloat4 resultsecondary = input.attr2;\n\tfloat4 resultfog = input.attr5;\n\tfloat4 resultunused = float4(0.0, 0.0, 0.0, 0.0);\n";
 		for (index = 0; index < GFXACCELHOSTPROGRAMTEXCOORDS; index++) {
-			if (index < GFXACCELHOSTATTRIBUTETEXCOORDS)
-				results += "\tfloat4 resulttex" + GfxAccelHostArbNumber(index) + " = input.attr" + GfxAccelHostArbNumber(GFXACCELHOSTATTRIBUTETEXCOORD + index) + ";\n";
+			if (GfxAccelHostArbTexcoordSlot(index) >= 0)
+				results += "\tfloat4 resulttex" + GfxAccelHostArbNumber(index) + " = input.attr" + GfxAccelHostArbNumber(GfxAccelHostArbTexcoordSlot(index)) + ";\n";
 			else
 				results += "\tfloat4 resulttex" + GfxAccelHostArbNumber(index) + " = float4(0.0, 0.0, 0.0, 1.0);\n";
 		}

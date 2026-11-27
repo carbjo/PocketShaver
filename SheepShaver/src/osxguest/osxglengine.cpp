@@ -383,6 +383,7 @@ void *OsxGuestEngineCreate(void *share)
 	created = new OsxGuestContext();
 	GLContextInitialize(created, 640, 480);
 	context = created;
+	context->generic_aliases_conventional = true;
 	OsxGuestStateOf(context)->guesttarget = GfxAccelHostTargetCreate();
 	if (share) {
 		OsxGuestStateOf(context)->sharedtextures = OsxGuestStateOf((GLContext *)share)->sharedtextures;
@@ -471,6 +472,8 @@ void OsxGuestEngineResize(void *engine, OsxCpu *cpu, uint32 width, uint32 height
 	GfxAccelHostOverlayBind((int32_t)width, (int32_t)height);
 }
 
+static uint32 OsxGuestStackWord(OsxCpu *cpu, uint32 offset);
+
 static void OsxGuestEngineDispatch(OsxCpu *cpu, uint32 sub, int first)
 {
 	uint32 floats[13];
@@ -496,9 +499,15 @@ static void OsxGuestEngineDispatch(OsxCpu *cpu, uint32 sub, int first)
 	gl_ppc_sp = cpu->gpr[1];
 	gl_ppc_stack_arg_offset = first - 3;
 	OsxGuestWrite32(gl_scratch_addr, sub);
+	/* GLDispatch takes eight integer arguments. With the engine pointer in r3
+	 * (first == 4) the eighth is the caller's first stack parameter, not a
+	 * register: glCopyTexSubImage2D's height, which Doom 3 needs to fill
+	 * _currentRender. */
 	last = 0;
 	if (first == 3)
 		last = cpu->gpr[10];
+	else if (first == 4)
+		last = OsxGuestStackWord(cpu, 56);
 	last = GLDispatch(cpu->gpr[first], cpu->gpr[first + 1], cpu->gpr[first + 2], cpu->gpr[first + 3],
 		cpu->gpr[first + 4], cpu->gpr[first + 5], cpu->gpr[first + 6], last, floats, count);
 	if (!OsxGuestStateOf(gl_current_context)->guestfaultraised)
@@ -1631,6 +1640,8 @@ void OsxGuestEngineProgramEnable(void *engine, OsxCpu *cpu, uint32 capability, i
 	GfxAccelHostProgramEnable(OsxGuestTargetOf((GLContext *)engine), capability, enable);
 	if (capability == GFXACCELHOSTVERTEXPROGRAM)
 		((GLContext *)engine)->vertex_program_enabled = enable != 0;
+	else if (capability == GFXACCELHOSTFRAGMENTPROGRAM)
+		((GLContext *)engine)->fragment_program_enabled = enable != 0;
 }
 
 static double OsxGuestArgumentFloat(OsxCpu *cpu, int index)
@@ -1882,11 +1893,30 @@ static void OsxGuestDrawAttributes(GLContext *context, uint32 mode, uint32 first
 	OsxGlProfEnd(OSXGLPROFDRAWATTRIBUTES, profilestart, count);
 }
 
+/* ARB_vertex_program aliasing as Apple's GL does it: generic attribute 0 is the
+ * vertex array, 2 the normal, 3 the color, 4 the secondary color and 8+n
+ * texture coordinate array n, so setting or enabling one sets the other. Doom 3
+ * relies on it: its interaction pass sets generic 8-11 while the texcoord array
+ * it enabled for an earlier pass is still on. */
+static GLVertexArrayPointer *OsxGuestAliasedArray(GLContext *context, uint32 index)
+{
+	switch (index) {
+	case 0: return &context->vertex_array;
+	case 2: return &context->normal_array;
+	case 3: return &context->color_array;
+	case 4: return &context->secondary_color_array;
+	}
+	if (index >= 8 && index < 12)
+		return &context->texcoord_array[index - 8];
+	return NULL;
+}
+
 int OsxGuestEngineAttributeCall(void *engine, OsxCpu *cpu, uint32 call)
 {
 	GLContext *context;
 	OsxGuestState *state;
 	GLVertexArrayPointer *array;
+	GLVertexArrayPointer *alias;
 	uint32 *arguments;
 	if ((call < GUESTATTRIBUTEPOINTER || call > GUESTATTRIBUTEDISABLE) && call != GUESTDRAWARRAYS && call != GUESTDRAWELEMENTS && call != GUESTDRAWRANGEELEMENTS)
 		return 0;
@@ -1913,6 +1943,14 @@ int OsxGuestEngineAttributeCall(void *engine, OsxCpu *cpu, uint32 call)
 		 * through the engine's own vertex fetch. */
 		context->generic_array[arguments[0]] = *array;
 		context->generic_normalized = state->guestattributenormalized;
+		alias = OsxGuestAliasedArray(context, arguments[0]);
+		if (alias && call == GUESTATTRIBUTEPOINTER) {
+			alias->size = array->size;
+			alias->type = array->type;
+			alias->stride = array->stride;
+			alias->pointer = array->pointer;
+		} else if (alias)
+			alias->enabled = array->enabled;
 		return 1;
 	}
 	if (!state->guestattributes[0].enabled || !GfxAccelHostProgramEnabled(OsxGuestTargetOf(context), GFXACCELHOSTVERTEXPROGRAM))

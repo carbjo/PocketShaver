@@ -1162,13 +1162,27 @@ static int OsxGuestSyscallObserver(OsxCpu *cpu, void *context, uint32 instructio
 #endif
 	if (OsxGuestClipSyscall(session->machine, cpu))
 		return 1;
-	if (cpu->gpr[0] == 4 && session->machine->log && session->writelogs < 2000) {
+	/* Guest write() trace. Binary writes (a game copying a dylib, say) are
+	   skipped so they don't use up the budget, and stdout/stderr get a much
+	   larger one, so an app's console output near the end of a session survives. */
+	if (cpu->gpr[0] == 4 && session->machine->log &&
+		session->writelogs < ((cpu->gpr[3] == 1 || cpu->gpr[3] == 2) ? 50000 : 5000)) {
+		int binary;
+		int index;
 		OsxGuestString(cpu, cpu->gpr[4], text, sizeof(text));
 		if (cpu->gpr[5] < sizeof(text))
 			text[cpu->gpr[5]] = 0;
-		fprintf(session->machine->log, "write fd %u: %s\n", cpu->gpr[3], text);
-		session->writelogs++;
+		binary = 0;
+		for (index = 0; text[index]; index++)
+			if ((unsigned char)text[index] < 0x20 && text[index] != '\n' && text[index] != '\r' && text[index] != '\t')
+				binary = 1;
+		if (!binary) {
+			fprintf(session->machine->log, "write fd %u: %s\n", cpu->gpr[3], text);
+			session->writelogs++;
+		}
 	}
+	if (cpu->gpr[0] == 1 && session->machine->log)
+		fprintf(session->machine->log, "exit status %d segment %08x\n", (int)cpu->gpr[3], cpu->sr[0]);
 #if OSXMSGTRACE
 	if (session->msglog) {
 		index = ((cpu->sr[0] * 31u) ^ (cpu->gpr[1] >> 14)) & 255;

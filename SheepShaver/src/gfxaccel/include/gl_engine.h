@@ -929,6 +929,10 @@ static inline float GLMaterialExponent(const GLMaterial &material)
  *  the Metal backend exposes only the two units it can sample.
  */
 enum { GL_RENDER_TEXTURE_UNITS = 2 };
+/* Units a context stores bindings, matrices and enables for. Fixed function
+ * still samples GL_RENDER_TEXTURE_UNITS; ARB fragment programs can read all of
+ * them (Doom 3 samples units 0-6 in its interaction pass). */
+enum { GL_TEXTURE_UNIT_STORAGE = 8 };
 struct GLTextureUnit {
     uint32_t bound_texture_1d;   // name of bound GL_TEXTURE_1D
     uint32_t bound_texture_2d;   // name of bound GL_TEXTURE_2D
@@ -1323,8 +1327,8 @@ struct GLContext {
     float    projection_stack[32][16];  // 32 deep; Cro-Mag Rally nests past the
                                         // spec minimum of 2
     int      projection_depth;
-    float    texture_stack[4][32][16];  // per unit, 32 deep
-    int      texture_depth[4];
+    float    texture_stack[GL_TEXTURE_UNIT_STORAGE][32][16];  // per unit, 32 deep
+    int      texture_depth[GL_TEXTURE_UNIT_STORAGE];
     float    color_stack[32][16];       // 32 deep (imaging subset)
     int      color_depth;
     uint32_t matrix_mode;              // GL_MODELVIEW, GL_PROJECTION, etc.
@@ -1332,7 +1336,7 @@ struct GLContext {
     // ---- Current vertex state (immediate mode) ----
     float    current_color[4];         // glColor
     float    current_normal[3];        // glNormal
-    float    current_texcoord[4][4];   // per unit: glTexCoord / glMultiTexCoord
+    float    current_texcoord[GL_TEXTURE_UNIT_STORAGE][4];   // per unit: glTexCoord / glMultiTexCoord
     float    current_secondary_color[3];
     float    current_fog_coord;
 
@@ -1353,7 +1357,7 @@ struct GLContext {
     bool     light_model_local_viewer;
 
     // ---- Texture units ----
-    GLTextureUnit tex_units[4];
+    GLTextureUnit tex_units[GL_TEXTURE_UNIT_STORAGE];
     int      active_texture;           // index 0-3 (from GL_TEXTURE0_ARB)
     int      client_active_texture;    // for client state
 
@@ -1436,15 +1440,23 @@ struct GLContext {
     GLVertexArrayPointer generic_array[GL_GENERIC_ATTRIBS];
     uint32_t generic_normalized;
     bool vertex_program_enabled;
+    // An ARB fragment program samples every unit's bound texture whether or not
+    // the unit has GL_TEXTURE_2D enabled; Doom 3 only enables units below
+    // GL_MAX_TEXTURE_UNITS (2) but binds its interaction textures on 0-6.
+    bool fragment_program_enabled = false;
+    // Set by the OS X guest engine, which mirrors the aliased generic arrays
+    // (0, 2-4, 8-11) onto the conventional ones; the fetch then reads those
+    // indices only from the conventional arrays.
+    bool generic_aliases_conventional = false;
 
     // ---- Legacy draw-state bookkeeping ----
     // Retained for state-stack compatibility. These fields never override a
     // guest texture/client-array disable; strict GL state controls submission.
     uint32_t completed_draw_serial;
-    uint32_t texture_2d_enable_draw_serial[4];
+    uint32_t texture_2d_enable_draw_serial[GL_TEXTURE_UNIT_STORAGE];
     uint32_t texcoord_array_enable_draw_serial[4];
-    bool     prepared_texture_2d_for_draw[4];
-    bool     latched_texture_2d_for_array_draw[4];
+    bool     prepared_texture_2d_for_draw[GL_TEXTURE_UNIT_STORAGE];
+    bool     latched_texture_2d_for_array_draw[GL_TEXTURE_UNIT_STORAGE];
     bool     prepared_texcoord_array_for_draw[4];
     GLVertexArrayPointer prepared_texcoord_array[4];
 
@@ -1639,7 +1651,7 @@ static inline std::shared_ptr<GLTextureObject> &GLRetiredTextureBinding(GLTextur
 
 static inline const GLTextureObject *GLBoundTextureObject(const GLContext *ctx, int unit, uint32_t target)
 {
-    if (!ctx || unit < 0 || unit >= 4 ||
+    if (!ctx || unit < 0 || unit >= GL_TEXTURE_UNIT_STORAGE ||
         (target != 0x0de0 && target != 0x0de1 && target != 0x806f)) return nullptr;
     const GLTextureUnit &binding = ctx->tex_units[unit];
     const auto &retired = target == 0x0de0 ? binding.retired_texture_1d :

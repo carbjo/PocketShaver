@@ -74,13 +74,13 @@ static GLMetalOffscreenCache s_off_latest;
  * mutated by the compositor present or another engine between our frames. */
 struct GLMetalStateCache {
 	bool valid;
-	GLuint tex[4];
-	bool tex_enabled[4];
-	GLint tex_env[4];
-	float tex_env_color[4][4];
-	bool texgen_enabled[4][4];
-	GLint texgen_mode[4][4];
-	float texgen_object_plane[4][4][4];
+	GLuint tex[GL_TEXTURE_UNIT_STORAGE];
+	bool tex_enabled[GL_TEXTURE_UNIT_STORAGE];
+	GLint tex_env[GL_TEXTURE_UNIT_STORAGE];
+	float tex_env_color[GL_TEXTURE_UNIT_STORAGE][4];
+	bool texgen_enabled[GL_TEXTURE_UNIT_STORAGE][4];
+	GLint texgen_mode[GL_TEXTURE_UNIT_STORAGE][4];
+	float texgen_object_plane[GL_TEXTURE_UNIT_STORAGE][4][4];
 	/* NOTE: sampler state (filter/wrap) is deliberately NOT cached here. It is
 	 * per texture OBJECT, so a single global slot gets it wrong the moment the
 	 * guest alternates between two textures with different filters. It lives on
@@ -334,7 +334,7 @@ static void GLMetalInvalidateTextureBindings(GLContext *ctx)
 {
 	GLMetalStateCache *cache = GLMetalGetStateCache(ctx);
 	if(cache) {
-		for(int unit = 0; unit < 4; ++unit)
+		for(int unit = 0; unit < GL_TEXTURE_UNIT_STORAGE; ++unit)
 			cache->tex[unit] = (GLuint)~0u;
 	}
 }
@@ -450,14 +450,12 @@ static bool GLMetalApplyTextureUnit(GLContext *ctx,int unit,
 	GLTextureObject *boundobject = TU.bound_object_2d;
 	if(!boundobject)
 		boundobject = GLBoundTextureObject(ctx, unit, GL_TEXTURE_2D);
-	if(TU.enabled_2d && boundobject &&
-		boundobject->metal_texture) {
-		const GLuint tex = (GLuint)(uintptr_t)boundobject->metal_texture;
-		const GLint env = GLMetalMapTextureEnvMode(TU.env_mode);
-		if(!cache_ok || !C.tex_enabled[unit]) glEnable(GL_TEXTURE_2D);
+	/* Binds the unit's texture with its sampler state; the host texture unit
+	 * is already selected. */
+	auto bindsampled = [&](GLTextureObject &TO) -> GLuint {
+		const GLuint tex = (GLuint)(uintptr_t)TO.metal_texture;
 		if(!cache_ok || C.tex[unit] != tex) glBindTexture(GL_TEXTURE_2D,tex);
-
-		GLTextureObject &TO = *boundobject;
+		C.tex[unit] = tex;
 		const GLint magf = GLMetalMapTextureMagFilter(TO.mag_filter);
 		const GLint minf = GLMetalMapBoundMinFilter(TO);
 		const GLint ws = GLMetalMapTextureWrap(TO.wrap_s);
@@ -479,6 +477,13 @@ static bool GLMetalApplyTextureUnit(GLContext *ctx,int unit,
 			TO.applied_wrap_t = (uint32_t)wt;
 		}
 		TO.sampler_applied = true;
+		return tex;
+	};
+	if(TU.enabled_2d && boundobject &&
+		boundobject->metal_texture) {
+		const GLint env = GLMetalMapTextureEnvMode(TU.env_mode);
+		if(!cache_ok || !C.tex_enabled[unit]) glEnable(GL_TEXTURE_2D);
+		const GLuint tex = bindsampled(*boundobject);
 
 		if(!cache_ok || C.tex_env[unit] != env)
 			glTexEnvi(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,env);
@@ -497,6 +502,10 @@ static bool GLMetalApplyTextureUnit(GLContext *ctx,int unit,
 
 	if(!cache_ok || C.tex_enabled[unit]) glDisable(GL_TEXTURE_2D);
 	C.tex_enabled[unit] = false;
+	/* A fragment program samples the bound texture of every unit, enabled or
+	 * not, so the host needs the binding even though fixed function won't use it. */
+	if(ctx->fragment_program_enabled && boundobject && boundobject->metal_texture)
+		bindsampled(*boundobject);
 	return false;
 }
 
@@ -741,10 +750,15 @@ void GLMetalInit(GLContext *ctx)
 		ms->dumpCount = 0;
 		ms->textureUnitCount = 1;
 		if(gfx_gl_ext().multitex) {
+			/* Fragment programs sample image units beyond the fixed-function
+			 * ones, so use the larger of the two limits. */
 			GLint units = 1;
+			GLint imageunits = 0;
 			glGetIntegerv(0x84E2 /*GL_MAX_TEXTURE_UNITS_ARB*/,&units);
+			glGetIntegerv(0x8872 /*GL_MAX_TEXTURE_IMAGE_UNITS_ARB*/,&imageunits);
+			if(imageunits > units) units = imageunits;
 			if(units < 1) units = 1;
-			if(units > 4) units = 4;
+			if(units > GL_TEXTURE_UNIT_STORAGE) units = GL_TEXTURE_UNIT_STORAGE;
 			ms->textureUnitCount = (int)units;
 		}
 		ctx->metal = ms;
@@ -1453,6 +1467,13 @@ static void GLMetalComputeFogDepth(GLContext *ctx)
 	}
 }
 
+/* Texture coordinate sets to send per vertex. Fixed function only needs the
+ * units that have a texture applied. A vertex program reads its inputs whatever
+ * is enabled: Doom 3 keeps its tangents and normal in generic attributes 9-11
+ * (texture coordinates 1-3) and binds a cube map, not a 2D texture, on unit 0. */
+static unsigned GLMetalTexcoordMask(const GLContext *ctx,unsigned texture_unit_mask){
+	return ctx->vertex_program_enabled ? 0xfu : texture_unit_mask;
+}
 void GLMetalFlushImmediateMode(GLContext*ctx){
 	if(!ctx||!SharedMetalDevice()||ctx->im_vertices.empty())return;
 	if(ctx->fog_enabled)
@@ -1467,6 +1488,7 @@ void GLMetalFlushImmediateMode(GLContext*ctx){
 	 */
 	const GfxGLExt &ext=gfx_gl_ext();
 	const bool unit1_live=(texture_unit_mask&(1u<<1))!=0;
+	const unsigned texcoord_mask=GLMetalTexcoordMask(ctx,texture_unit_mask);
 
 	const std::vector<GLVertex> &in=ctx->im_vertices;
 	const uint32_t mode=ctx->im_mode;
@@ -1479,26 +1501,26 @@ void GLMetalFlushImmediateMode(GLContext*ctx){
 
 	switch(mode){
 	case GL_QUADS:
-		GLMetalFlushQuads(ext,in,texture_unit_mask);
+		GLMetalFlushQuads(ext,in,texcoord_mask);
 		break;
 	case GL_TRIANGLE_FAN:
 	case GL_POLYGON:
 		/* A filled convex polygon is the same fan rooted at vertex zero.
 		 * Summoner uses four vertices here for its fullscreen texture pass. */
-		GLMetalFlushTriangleFan(ext,in,texture_unit_mask);
+		GLMetalFlushTriangleFan(ext,in,texcoord_mask);
 		break;
 	case GL_TRIANGLE_STRIP:
-		GLMetalFlushTriangleStrip(ext,in,texture_unit_mask);
+		GLMetalFlushTriangleStrip(ext,in,texcoord_mask);
 		break;
 	case GL_QUAD_STRIP:
-		GLMetalFlushQuadStrip(ext,in,texture_unit_mask);
+		GLMetalFlushQuadStrip(ext,in,texcoord_mask);
 		break;
 	case GL_POINTS:
 	case GL_LINES:
 	case GL_LINE_LOOP:
 	case GL_LINE_STRIP:
 	case GL_TRIANGLES:
-		GLMetalFlushPrimitive(ext,in,(GLenum)mode,texture_unit_mask);
+		GLMetalFlushPrimitive(ext,in,(GLenum)mode,texcoord_mask);
 		break;
 	default:
 		/* Do not turn an invalid primitive into triangles as the former catch-all
@@ -1535,7 +1557,7 @@ static bool GLMetalFlushIndexed(GLContext*ctx,uint32_t mode,std::vector<GLVertex
 		GLMetalDumpDrawState(ctx,"flush",mode,slots.size(),(texture_unit_mask&(1u<<1))!=0);
 	glBegin(mode);
 	for(size_t i=0;i<ctx->im_vertices.size();i++)
-		GLMetalEmitVertex(ext,ctx->im_vertices[i],texture_unit_mask);
+		GLMetalEmitVertex(ext,ctx->im_vertices[i],GLMetalTexcoordMask(ctx,texture_unit_mask));
 	ext.EndIndexed(slots.data(),(GLsizei)slots.size());
 	ctx->im_vertices.clear();
 	return true;
@@ -2059,6 +2081,10 @@ static void gl_fetch_vertex(GLContext *ctx,int32_t index,GLVertex &out)
 	 * 1, 6 and 7 have no conventional slot and travel in out.attrib. World of
 	 * Warcraft keeps its bone indices in generic attribute 7. */
 	for(int a=0;a<GL_GENERIC_ATTRIBS;a++){
+		/* The OS X guest mirrors aliased generic arrays (0, 2-4, 8-11) onto the
+		 * conventional ones, which were read above and are the only up-to-date
+		 * copy: glDisableClientState does not clear generic_array. */
+		if(ctx->generic_aliases_conventional && (a==0 || (a>=2 && a<=4) || (a>=8 && a<12))) continue;
 		const GLVertexArrayPointer &array=ctx->generic_array[a];
 		if(!array.enabled || !array.pointer) continue;
 		float value[4]={0.f,0.f,0.f,1.f};

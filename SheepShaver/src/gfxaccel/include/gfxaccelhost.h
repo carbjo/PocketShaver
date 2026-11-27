@@ -28,7 +28,7 @@
 /* Shader input slots of a translated vertex program (SDL-GPU vertex layout).
  * These are NOT ARB attribute numbers: GfxAccelHostArbAttributeSlot maps an
  * ARB generic index to its slot. Slots 0-6 are what the fixed-function
- * pipeline also uses; 7-10 only exist for program draws. */
+ * pipeline also uses; 7-12 only exist for program draws. */
 #define GFXACCELHOSTATTRIBUTEPOSITION 0
 #define GFXACCELHOSTATTRIBUTECOLOR 1
 #define GFXACCELHOSTATTRIBUTESECONDARY 2
@@ -36,12 +36,31 @@
 #define GFXACCELHOSTATTRIBUTETEXCOORDS 2
 #define GFXACCELHOSTATTRIBUTEFOG 5
 #define GFXACCELHOSTATTRIBUTEEYE 6
+/* In program draws the eye slot carries the CPU-computed clip position (depth
+ * already remapped to 0..1) that ARB_position_invariant programs output. */
+#define GFXACCELHOSTATTRIBUTEINVARIANTPOSITION GFXACCELHOSTATTRIBUTEEYE
 #define GFXACCELHOSTATTRIBUTENORMAL 7
 #define GFXACCELHOSTATTRIBUTEWEIGHT 8
 #define GFXACCELHOSTATTRIBUTEGENERIC6 9
 #define GFXACCELHOSTATTRIBUTEGENERIC7 10
+/* Texture coordinates 2 and 3, program draws only. Doom 3 keeps its tangents
+ * and normal in generic attributes 9-11, which alias texture coordinates 1-3. */
+#define GFXACCELHOSTATTRIBUTETEXCOORD2 11
 #define GFXACCELHOSTFIXEDATTRIBUTES 7
-#define GFXACCELHOSTPROGRAMATTRIBUTES 11
+#define GFXACCELHOSTPROGRAMATTRIBUTES 13
+/* Texture coordinate sets a vertex program can read (vertex.texcoord[0..3],
+ * generic attributes 8-11); matches GLVertex.texcoord. */
+#define GFXACCELHOSTPROGRAMTEXCOORDINPUTS 4
+
+/* Shader input slot of texture coordinate set n, or -1. */
+static inline int GfxAccelHostArbTexcoordSlot(int texcoord)
+{
+	if (texcoord >= 0 && texcoord < GFXACCELHOSTATTRIBUTETEXCOORDS)
+		return GFXACCELHOSTATTRIBUTETEXCOORD + texcoord;
+	if (texcoord >= GFXACCELHOSTATTRIBUTETEXCOORDS && texcoord < GFXACCELHOSTPROGRAMTEXCOORDINPUTS)
+		return GFXACCELHOSTATTRIBUTETEXCOORD2 + texcoord - GFXACCELHOSTATTRIBUTETEXCOORDS;
+	return -1;
+}
 
 /* ARB_vertex_program generic attribute aliasing: 0 position, 1 weight,
  * 2 normal, 3 color, 4 secondary color, 5 fog coordinate, 6 and 7 generic
@@ -58,8 +77,8 @@ static inline int GfxAccelHostArbAttributeSlot(int attribute)
 	case 6: return GFXACCELHOSTATTRIBUTEGENERIC6;
 	case 7: return GFXACCELHOSTATTRIBUTEGENERIC7;
 	}
-	if (attribute >= 8 && attribute < 8 + GFXACCELHOSTATTRIBUTETEXCOORDS)
-		return GFXACCELHOSTATTRIBUTETEXCOORD + attribute - 8;
+	if (attribute >= 8)
+		return GfxAccelHostArbTexcoordSlot(attribute - 8);
 	return -1;
 }
 #define GFXACCELHOSTSTATEMATRICES 0

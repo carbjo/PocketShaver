@@ -447,6 +447,8 @@ OsxQuartzBridge *OsxGuestCreateQuartzBridge(uint32 width, uint32 height, uint32 
 	return bridge;
 }
 
+static void OsxGuestQuartzEndAdopt(OsxQuartzBridge *bridge);
+
 void OsxGuestQuartzResize(OsxQuartzBridge *bridge, uint32 width, uint32 height)
 {
 	DMCModeDesc mode;
@@ -459,6 +461,12 @@ void OsxGuestQuartzResize(OsxQuartzBridge *bridge, uint32 width, uint32 height)
 	moved = 0;
 	bridge->width = width;
 	bridge->height = height;
+	// A fullscreen frame belongs to the old mode. Drop it, so the desktop shows
+	// again when an app restores the mode and stops presenting (Doom 3 does this
+	// before its fatal-error dialog). A live game re-adopts on its next present.
+	OsxGuestQuartzEndAdopt(bridge);
+	for (OsxQuartzContext *context = bridge->contexts; context; context = context->next)
+		context->fullscreen = 0;
 	if (!MetalCompositorIsInitialized())
 		return;
 	// The present buffer was sized for the mode the host started in. The guest

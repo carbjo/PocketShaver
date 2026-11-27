@@ -573,7 +573,7 @@ static void GLContextInitialize(GLContext *ctx, int width, int height)
 	setIdentity(ctx->projection_stack[0]);
 	ctx->projection_depth = 0;
 
-	for (int u = 0; u < 4; u++) {
+	for (int u = 0; u < GL_TEXTURE_UNIT_STORAGE; u++) {
 		setIdentity(ctx->texture_stack[u][0]);
 		ctx->texture_depth[u] = 0;
 	}
@@ -595,7 +595,7 @@ static void GLContextInitialize(GLContext *ctx, int width, int height)
 	ctx->current_edge_flag = true;  // GL default; LINE/POINT polygon mode draws only flagged edges
 
 	// texcoords default to (0,0,0,1)
-	for (int u = 0; u < 4; u++) {
+	for (int u = 0; u < GL_TEXTURE_UNIT_STORAGE; u++) {
 		ctx->current_texcoord[u][0] = 0.0f;
 		ctx->current_texcoord[u][1] = 0.0f;
 		ctx->current_texcoord[u][2] = 0.0f;
@@ -651,7 +651,7 @@ static void GLContextInitialize(GLContext *ctx, int width, int height)
 	}
 
 	// ---- Texture units ----
-	for (int u = 0; u < 4; u++) {
+	for (int u = 0; u < GL_TEXTURE_UNIT_STORAGE; u++) {
 		GLTextureUnit &T = ctx->tex_units[u];
 		T.bound_texture_1d = 0;
 		T.bound_texture_2d = 0;
@@ -678,11 +678,13 @@ static void GLContextInitialize(GLContext *ctx, int width, int height)
 	ctx->active_texture = 0;
 	ctx->client_active_texture = 0;
 	ctx->completed_draw_serial = 0;
-	for (int u = 0; u < 4; u++) {
+	for (int u = 0; u < GL_TEXTURE_UNIT_STORAGE; u++) {
 		ctx->texture_2d_enable_draw_serial[u] = 0;
-		ctx->texcoord_array_enable_draw_serial[u] = 0;
 		ctx->prepared_texture_2d_for_draw[u] = false;
 		ctx->latched_texture_2d_for_array_draw[u] = false;
+	}
+	for (int u = 0; u < 4; u++) {
+		ctx->texcoord_array_enable_draw_serial[u] = 0;
 		ctx->prepared_texcoord_array_for_draw[u] = false;
 	}
 
@@ -1338,7 +1340,7 @@ uint32_t NativeAGLDestroyContext(uint32_t ctx)
 	// The Metal backend empties texture_objects in there, so a unit's resolved
 	// GLTextureObject pointer must not outlive it. Kept on this side of the
 	// call so one line covers both backends.
-	for (int u = 0; u < 4; u++)
+	for (int u = 0; u < GL_TEXTURE_UNIT_STORAGE; u++)
 		context->tex_units[u].bound_object_2d = NULL;
 
 	if (agl_ctx_state[idx].agl_drawable != 0) {

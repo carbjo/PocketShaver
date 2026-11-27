@@ -823,7 +823,7 @@ static int gl_eval_target_index(uint32_t target);
 static inline int gl_clamp_texture_unit(int unit)
 {
 	if (unit < 0) return 0;
-	if (unit > 3) return 3;
+	if (unit >= GL_TEXTURE_UNIT_STORAGE) return GL_TEXTURE_UNIT_STORAGE - 1;
 	return unit;
 }
 
@@ -2313,7 +2313,7 @@ void GLContextInit(GLContext *ctx)
 	// Matrix stacks: load identity
 	mat4_identity(ctx->modelview_stack[0]);
 	mat4_identity(ctx->projection_stack[0]);
-	for (int u = 0; u < 4; u++)
+	for (int u = 0; u < GL_TEXTURE_UNIT_STORAGE; u++)
 		mat4_identity(ctx->texture_stack[u][0]);
 	mat4_identity(ctx->color_stack[0]);
 	ctx->matrix_mode = GL_MODELVIEW;
@@ -2321,7 +2321,7 @@ void GLContextInit(GLContext *ctx)
 	// Default colors
 	ctx->current_color[0] = ctx->current_color[1] = ctx->current_color[2] = ctx->current_color[3] = 1.0f;
 	ctx->current_normal[2] = 1.0f;
-	for (int u = 0; u < 4; u++)
+	for (int u = 0; u < GL_TEXTURE_UNIT_STORAGE; u++)
 		ctx->current_texcoord[u][3] = 1.0f;
 
 	// Depth
@@ -2409,7 +2409,7 @@ void GLContextInit(GLContext *ctx)
 	ctx->color_material_mode = GL_AMBIENT_AND_DIFFUSE;
 
 	// Texture units
-	for (int u = 0; u < 4; u++) {
+	for (int u = 0; u < GL_TEXTURE_UNIT_STORAGE; u++) {
 		GLInitTextureGeneration(ctx->tex_units[u]);
 		ctx->tex_units[u].env_mode = GL_MODULATE;
 		ctx->tex_units[u].env_color[3] = 1.0f;
@@ -2551,7 +2551,7 @@ void NativeGLDeleteTextures(GLContext *ctx, uint32_t n, uint32_t mac_ptr)
 			    [destroy](GLTextureObject *texture) { destroy(texture); delete texture; });
 			GLRetainDeletedTextureBindings(ctx, name, object);
 
-			for (int u = 0; u < 4; u++) {
+			for (int u = 0; u < GL_TEXTURE_UNIT_STORAGE; u++) {
 				if (ctx->tex_units[u].bound_texture_2d == name && !ctx->tex_units[u].retired_texture_2d) {
 					ctx->tex_units[u].bound_texture_2d = 0;
 					gl_clear_prepared_texture_2d_for_draw(ctx, u);
@@ -2664,7 +2664,7 @@ void NativeGLActiveTextureARB(GLContext *ctx, uint32_t texture)
 {
 	if (!ctx) return;
 	int unit = (int)(texture - GL_TEXTURE0_ARB);
-	if (unit < 0 || unit >= GL_RENDER_TEXTURE_UNITS) {
+	if (unit < 0 || unit >= GL_TEXTURE_UNIT_STORAGE) {
 		if (!ctx->last_error) ctx->last_error = GL_INVALID_ENUM;
 		return;
 	}
@@ -5127,7 +5127,7 @@ void NativeGLUnlockArraysEXT(GLContext *ctx)
 static inline void gl_set_texcoord(GLContext *ctx, uint32_t target, float s, float t, float r, float q)
 {
 	int unit = (int)(target - GL_TEXTURE0_ARB);
-	if (unit < 0 || unit >= GL_RENDER_TEXTURE_UNITS) {
+	if (unit < 0 || unit >= GL_TEXTURE_UNIT_STORAGE) {
 		if (!ctx->last_error) ctx->last_error = GL_INVALID_ENUM;
 		return;
 	}
@@ -5375,8 +5375,14 @@ static inline void dxt_rgb565_to_rgb(uint16_t c, uint8_t *r, uint8_t *g, uint8_t
 	*b = (uint8_t)(((c)       & 0x1F) * 255 / 31);
 }
 
+// How a DXT colour block is decoded. DXT1 picks 4- or 3-colour mode from
+// c0 > c1; in 3-colour mode index 3 is black, transparent only for the RGBA
+// format. DXT3/DXT5 colour blocks always use 4-colour mode (as D3D, which
+// authored the DDS files games ship, decodes them).
+enum DxtColorMode { DXT_COLOR_RGB, DXT_COLOR_RGBA, DXT_COLOR_FOUR };
+
 // Decompress one DXT1 4×4 block (8 bytes) to 16 BGRA8 pixels
-static void dxt1_decompress_block(const uint8_t *src, uint8_t *dst, bool has_alpha)
+static void dxt1_decompress_block(const uint8_t *src, uint8_t *dst, DxtColorMode mode)
 {
 	uint16_t c0 = src[0] | (src[1] << 8);
 	uint16_t c1 = src[2] | (src[3] << 8);
@@ -5391,7 +5397,7 @@ static void dxt1_decompress_block(const uint8_t *src, uint8_t *dst, bool has_alp
 	colors[0][0] = b0; colors[0][1] = g0; colors[0][2] = r0; colors[0][3] = 255;
 	colors[1][0] = b1; colors[1][1] = g1; colors[1][2] = r1; colors[1][3] = 255;
 
-	if (c0 > c1 || !has_alpha) {
+	if (c0 > c1 || mode == DXT_COLOR_FOUR) {
 		colors[2][0] = (2*b0 + b1) / 3; colors[2][1] = (2*g0 + g1) / 3;
 		colors[2][2] = (2*r0 + r1) / 3; colors[2][3] = 255;
 		colors[3][0] = (b0 + 2*b1) / 3; colors[3][1] = (g0 + 2*g1) / 3;
@@ -5399,7 +5405,8 @@ static void dxt1_decompress_block(const uint8_t *src, uint8_t *dst, bool has_alp
 	} else {
 		colors[2][0] = (b0 + b1) / 2; colors[2][1] = (g0 + g1) / 2;
 		colors[2][2] = (r0 + r1) / 2; colors[2][3] = 255;
-		colors[3][0] = 0; colors[3][1] = 0; colors[3][2] = 0; colors[3][3] = 0; // transparent black
+		colors[3][0] = 0; colors[3][1] = 0; colors[3][2] = 0;
+		colors[3][3] = mode == DXT_COLOR_RGBA ? 0 : 255; // black, transparent for DXT1 RGBA
 	}
 
 	for (int i = 0; i < 16; i++) {
@@ -5419,7 +5426,7 @@ static void dxt3_decompress_block(const uint8_t *src, uint8_t *dst)
 	const uint8_t *color_block = src + 8;
 
 	// Color block as DXT1, without 1-bit alpha
-	dxt1_decompress_block(color_block, dst, false);
+	dxt1_decompress_block(color_block, dst, DXT_COLOR_FOUR);
 
 	for (int i = 0; i < 16; i++) {
 		int byte_idx = i / 2;
@@ -5463,7 +5470,7 @@ static void dxt5_decompress_block(const uint8_t *src, uint8_t *dst)
 	}
 
 	const uint8_t *color_block = src + 8;
-	dxt1_decompress_block(color_block, dst, false);
+	dxt1_decompress_block(color_block, dst, DXT_COLOR_FOUR);
 
 	for (int i = 0; i < 16; i++) {
 		int aidx = (alpha_bits >> (i * 3)) & 7;
@@ -5509,7 +5516,9 @@ static uint8_t *dxt_decompress_image(uint32_t sourceAddress, int w, int h, uint3
 				block_src[i] = ReadMacInt8(sourceAddress + offset + uint32_t(i));
 
 			if (format == 0x83F0)      // GL_COMPRESSED_RGB_S3TC_DXT1_EXT
-				dxt1_decompress_block(block_src, block_pixels, true);
+				dxt1_decompress_block(block_src, block_pixels, DXT_COLOR_RGB);
+			else if (format == 0x83F1) // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
+				dxt1_decompress_block(block_src, block_pixels, DXT_COLOR_RGBA);
 			else if (format == 0x83F2) // GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
 				dxt3_decompress_block(block_src, block_pixels);
 			else if (format == 0x83F3) // GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
