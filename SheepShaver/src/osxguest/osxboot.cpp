@@ -1670,7 +1670,7 @@ static int OsxGuestPrepareQuartz(OsxMachine *machine, OsxHfsVolume *volume, OsxA
 		573388, 0x295fd7ed200daf77ULL, rendererpatch, sizeof(rendererpatch) / sizeof(rendererpatch[0])))
 		bus->patchcount = renderercount;
 	if (machine->log)
-		fprintf(machine->log, "quartz prepared %d disk overlays base %08x strings %x\n", bus->patchcount - originalcount, machine->quartzbase, machine->quartzstrings);
+		fprintf(machine->log, "quartz prepared %d disk overlays base %08x strings %x extensions %s\n", bus->patchcount - originalcount, machine->quartzbase, machine->quartzstrings, machine->quartzextensions ? "embedded" : "allocated");
 	return 1;
 }
 

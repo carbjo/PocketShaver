@@ -1273,7 +1273,14 @@ static uint32 OsxGuestQuartzHostStringAddress(OsxQuartzContext *context)
 
 static int OsxGuestQuartzHostString(OsxQuartzBridge *bridge, OsxCpu *cpu, OsxQuartzContext *context)
 {
-	if ((cpu->gpr[4] != GLBRIDGERENDERER && cpu->gpr[4] != GLBRIDGEVENDOR && !(cpu->gpr[4] == GLBRIDGEEXTENSIONS && !context->extensions && bridge->allocatedextensions)) || !context->strings || !bridge->allocate || !bridge->clear)
+	int extensions;
+	/* Extensions come from a guest-allocated copy whenever libGL had no room for OSXQUARTZEXTENSIONS
+	   (Tiger's latest libGL, and Panther, where at most the renderer/vendor/version strings fit).
+	   Otherwise the guest's own software renderer list leaks through, which lacks cube maps,
+	   fragment programs and S3TC. */
+	extensions = cpu->gpr[4] == GLBRIDGEEXTENSIONS && !context->extensions;
+	if ((!extensions && ((cpu->gpr[4] != GLBRIDGERENDERER && cpu->gpr[4] != GLBRIDGEVENDOR) || !context->strings)) ||
+		!bridge->allocate || !bridge->clear)
 		return 0;
 	context->hoststringname = cpu->gpr[4];
 	if (context->hoststrings) {
