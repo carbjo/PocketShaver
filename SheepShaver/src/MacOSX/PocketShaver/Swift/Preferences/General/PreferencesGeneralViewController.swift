@@ -638,13 +638,12 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 
 	@objc
 	private func guestDidEjectDisk() {
-		reloadData(animatingDifferences: false) { [weak self] in
-			self?.reloadDiskRow(filename: nil)
-		}
+		reloadData(animatingDifferences: false, reloadingDiskRows: true)
 	}
 
 	private func reloadData(
 		animatingDifferences: Bool = true,
+		reloadingDiskRows: Bool = false,
 		completion: (() -> Void)? = nil
 	) {
 		var snapshot = NSDiffableDataSourceSnapshot<Section, Row>()
@@ -756,6 +755,17 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 			.resourcesRelativeMouseModeOnboarding,
 			.resourcesLicenses
 		])
+
+		if reloadingDiskRows {
+			let currentItems = Set(dataSource.snapshot().itemIdentifiers)
+			let diskRows = snapshot.itemIdentifiers.filter {
+				if case .disksDisk = $0 {
+					return currentItems.contains($0)
+				}
+				return false
+			}
+			snapshot.reloadItems(diskRows)
+		}
 
 		dataSource.apply(
 			snapshot,
