@@ -91,7 +91,10 @@ static inline int GfxAccelHostArbAttributeSlot(int attribute)
 #define GFXACCELHOSTSTATEALPHA 2
 #define GFXACCELHOSTSTATETEXENV 3
 #define GFXACCELHOSTSTATEFRAGMENTZERO 11
-#define GFXACCELHOSTSTATEFRAGMENTCOUNT 12
+/* x = render target height, for turning the host's top-left fragment
+ * position into GL's bottom-left window coordinates. */
+#define GFXACCELHOSTSTATEWINDOW 12
+#define GFXACCELHOSTSTATEFRAGMENTCOUNT 13
 #define GFXACCELHOSTFOGLINEAR 1
 #define GFXACCELHOSTFOGEXP 2
 #define GFXACCELHOSTFOGEXP2 3

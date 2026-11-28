@@ -601,6 +601,7 @@ struct OsxMachine {
 	uint32 quartztails[OSXQUARTZSLOTS];
 	uint32 quartzbase;
 	uint32 quartzwindow[OSXQUARTZWINDOWCALLS];
+	uint32 quartzmove;
 	uint32 quartzstrings;
 	int quartzextensions;
 	int quartzallocatedextensions;

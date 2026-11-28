@@ -1677,6 +1677,7 @@ static int OsxGuestPrepareQuartz(OsxMachine *machine, OsxHfsVolume *volume, OsxA
 static void OsxGuestFindClipboardFunctions(OsxMachine *machine, OsxHfsVolume *volume)
 {
 	static const char *const systemnames[3] = { "_malloc", "_free", "_bzero" };
+	static const char *const movename[1] = { "_memmove" };
 	static const char *const windownames[OSXQUARTZWINDOWCALLS] = { "_CGSGetScreenRectForWindow", "_CGSGetSurfaceBounds", "_CGSGetOnScreenWindowList",
 		"_CGSGetWindowLevel", "_CGSGetWindowOpaqueShape", "_CGSGetRegionBounds", "_CGSReleaseRegion" };
 	static const char *const toolboxnames[5] = {
@@ -1689,9 +1690,12 @@ static void OsxGuestFindClipboardFunctions(OsxMachine *machine, OsxHfsVolume *vo
 	clip = &machine->clip;
 	free(clip->pending);
 	memset(clip, 0, sizeof(OsxClip));
+	machine->quartzmove = 0;
 	image = OsxGuestReadFile(volume, CLIPSYSTEM, &size);
-	if (image && OsxGuestThinPowerPC(image, &size))
+	if (image && OsxGuestThinPowerPC(image, &size)) {
 		OsxGuestFindSymbols(image, size, OsxGuestCacheBase(volume, CLIPSYSTEM), systemnames, 3, clip->functions + OSXCLIPMALLOC, NULL, NULL);
+		OsxGuestFindSymbols(image, size, OsxGuestCacheBase(volume, CLIPSYSTEM), movename, 1, &machine->quartzmove, NULL, NULL);
+	}
 	free(image);
 	image = OsxGuestReadFile(volume, CLIPTOOLBOX, &size);
 	if (image && OsxGuestThinPowerPC(image, &size))
@@ -1713,7 +1717,7 @@ static void OsxGuestFindClipboardFunctions(OsxMachine *machine, OsxHfsVolume *vo
 		if (clip->functions[index] == 0)
 			clip->ready = 0;
 	if (machine->log)
-		fprintf(machine->log, "clipboard ready %d toolbox %08x-%08x scrap %08x malloc %08x dock %08x\n", clip->ready, clip->textlow, clip->texthigh, clip->functions[OSXCLIPGETCURRENT], clip->functions[OSXCLIPMALLOC], clip->functions[OSXCLIPDOCK]);
+		fprintf(machine->log, "clipboard ready %d toolbox %08x-%08x scrap %08x malloc %08x memmove %08x dock %08x\n", clip->ready, clip->textlow, clip->texthigh, clip->functions[OSXCLIPGETCURRENT], clip->functions[OSXCLIPMALLOC], machine->quartzmove, clip->functions[OSXCLIPDOCK]);
 }
 
 static int OsxGuestPlistString(const uint8 *plist, const char *key, char *output, uint32 size)

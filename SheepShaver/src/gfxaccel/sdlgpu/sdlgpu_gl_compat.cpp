@@ -3317,6 +3317,7 @@ static void SDLGPUFillProgramUniforms(PendingDraw &draw, ArbProgram *vertex_prog
 	fragment.state[GFXACCELHOSTSTATEALPHA][1] = s_state.alpha_ref;
 	if (s_state.alpha_test_enabled)
 		fragment.state[GFXACCELHOSTSTATEALPHA][2] = 1.0f;
+	fragment.state[GFXACCELHOSTSTATEWINDOW][0] = (float)draw.target_height;
 	for (int unit = 0; unit < SDLGPUTEXTUREUNITS; unit++) {
 		std::memcpy(fragment.state[GFXACCELHOSTSTATETEXENV + unit], s_state.texenv[unit].color, sizeof(float) * 4);
 		TextureObject *object = SDLGPUProgramTexture(fragment_program->targets[unit], unit);

@@ -28,6 +28,8 @@
 #include "display_mode_controller.h"
 #include "gfxaccel_resources.h"
 #include "osxglprofile.h"
+#include <map>
+#include <new>
 
 #define GLBRIDGEDEPTH32 0x85
 #define GLBRIDGEVIEWPORT 0x0ba2u
@@ -119,6 +121,8 @@ typedef struct OsxQuartzPbuffer {
 #define QUARTZMARKFLOAT 0
 #define QUARTZMARKSAMPLES 1
 
+struct OsxQuartzBuffers;
+
 typedef struct OsxQuartzContext {
 	struct OsxQuartzContext *next;
 	void *gl;
@@ -182,6 +186,12 @@ typedef struct OsxQuartzContext {
 	uint32 targetheight;
 	uint8 *pixels;
 	uint32 pixelssize;
+	struct OsxQuartzBuffers *buffers;
+	uint32 arraybuffer;
+	uint32 elementbuffer;
+	uint32 pendingbuffer;
+	uint32 pendingdata;
+	uint32 pendingsize;
 } OsxQuartzContext;
 
 struct OsxQuartzBridge {
@@ -199,6 +209,7 @@ struct OsxQuartzBridge {
 	uint32 strings;
 	uint32 allocate;
 	uint32 clear;
+	uint32 move;
 	uint8 **present;
 	uint32 presentheight;
 	const uint32 *windowcalls;
@@ -224,6 +235,7 @@ struct OsxQuartzBridge {
 #define QUARTZFLUSHOFFSCREEN 11
 #define QUARTZFLUSHHOSTALLOCATE 12
 #define QUARTZFLUSHHOSTZERO 13
+#define QUARTZFLUSHBUFFERALLOCATE 14
 #define QUARTZFLUSHFRAME 0x200
 #define QUARTZFLUSHSCRATCH 0x40
 #define QUARTZHOSTSTRINGSIZE 128
@@ -259,6 +271,62 @@ struct OsxQuartzBridge {
 #define QUARTZSTOREMULTIPLE 47
 #define QUARTZSTACKREGISTER 1
 #define QUARTZPROLOGUESCAN 3
+#define QUARTZSLOTCOLORPOINTER 52
+#define QUARTZSLOTDRAWELEMENTS 68
+#define QUARTZSLOTEDGEFLAGPOINTER 71
+#define QUARTZSLOTINDEXPOINTER 131
+#define QUARTZSLOTINTERLEAVEDARRAYS 143
+#define QUARTZSLOTNORMALPOINTER 189
+#define QUARTZSLOTTEXCOORDPOINTER 290
+#define QUARTZSLOTVERTEXPOINTER 335
+#define QUARTZSLOTSECONDARYCOLORPOINTER 403
+#define QUARTZSLOTDRAWRANGEELEMENTS 406
+#define QUARTZSLOTATTRIBUTEPOINTER 512
+#define QUARTZSLOTFOGCOORDPOINTER 549
+#define QUARTZSLOTBINDBUFFER 643
+#define QUARTZSLOTDELETEBUFFERS 644
+#define QUARTZSLOTGENBUFFERS 645
+#define QUARTZSLOTISBUFFER 646
+#define QUARTZSLOTBUFFERDATA 647
+#define QUARTZSLOTBUFFERSUBDATA 648
+#define QUARTZSLOTGETBUFFERSUBDATA 649
+#define QUARTZSLOTMAPBUFFER 650
+#define QUARTZSLOTUNMAPBUFFER 651
+#define QUARTZSLOTGETBUFFERPARAMETER 652
+#define QUARTZSLOTGETBUFFERPOINTER 653
+#define QUARTZARRAYBUFFER 0x8892u
+#define QUARTZELEMENTBUFFER 0x8893u
+#define QUARTZARRAYBUFFERBINDING 0x8894u
+#define QUARTZELEMENTBUFFERBINDING 0x8895u
+#define QUARTZBUFFERSIZE 0x8764u
+#define QUARTZBUFFERUSAGE 0x8765u
+#define QUARTZBUFFERACCESS 0x88bbu
+#define QUARTZBUFFERMAPPED 0x88bcu
+#define QUARTZBUFFERMAPPOINTER 0x88bdu
+#define QUARTZBUFFERREADWRITE 0x88bau
+#define QUARTZBUFFERSTATICDRAW 0x88e4u
+#define QUARTZBUFFERSPARESLACK 4096u
+
+/* One buffer object. Its store is guest memory from the guest's malloc, so a
+ * buffer offset plus address is an ordinary guest pointer to the engine. */
+typedef struct OsxQuartzBuffer {
+	uint32 address;
+	uint32 size;
+	uint32 capacity;
+	uint32 usage;
+	uint32 access;
+	int mapped;
+} OsxQuartzBuffer;
+
+/* Buffer objects of one process's contexts. Stores a buffer outgrows or loses
+ * to glDeleteBuffers wait in spare (capacity -> address) for a later
+ * glBufferData; they go back to the guest heap only with the process. */
+struct OsxQuartzBuffers {
+	std::map<uint32, OsxQuartzBuffer> objects;
+	std::multimap<uint32, uint32> spare;
+	uint32 nextname;
+	int references;
+};
 
 static int OsxGuestGlGuestStore(OsxCpu *cpu, uint32 address, const uint8 *input, uint32 length)
 {
@@ -422,7 +490,7 @@ static void OsxGuestQuartzRelaxPixelFormat(OsxQuartzBridge *bridge, OsxCpu *cpu,
 }
 
 OsxQuartzBridge *OsxGuestCreateQuartzBridge(uint32 width, uint32 height, uint32 library, uint32 strings, int extensions, int allocatedextensions,
-	uint32 allocate, uint32 clear, uint8 *vram, uint32 rowbytes, OsxHostVideo *video, uint8 **present, const uint32 *windowcalls,
+	uint32 allocate, uint32 clear, uint32 move, uint8 *vram, uint32 rowbytes, OsxHostVideo *video, uint8 **present, const uint32 *windowcalls,
 	OsxQuartzProcessFunction process, void *processowner)
 {
 	OsxQuartzBridge *bridge;
@@ -436,6 +504,7 @@ OsxQuartzBridge *OsxGuestCreateQuartzBridge(uint32 width, uint32 height, uint32 
 		bridge->allocatedextensions = allocatedextensions;
 		bridge->allocate = allocate;
 		bridge->clear = clear;
+		bridge->move = move;
 		bridge->vram = vram;
 		bridge->rowbytes = rowbytes;
 		bridge->video = video;
@@ -505,6 +574,8 @@ static void OsxGuestQuartzFreeContext(OsxQuartzBridge *bridge, OsxQuartzContext 
 	if (context->fullscreen)
 		OsxGuestQuartzEndAdopt(bridge);
 	OsxGl::OsxGuestEngineDestroy(context->gl);
+	if (context->buffers && --context->buffers->references == 0)
+		delete context->buffers;
 	free(context->pixels);
 	free(context);
 }
@@ -758,6 +829,311 @@ static void OsxGuestQuartzChainFinish(OsxCpu *cpu, OsxQuartzContext *context)
 		cpu->gpr[0] = cpu->lr;
 	else
 		cpu->nextpc = cpu->lr & ~3u;
+}
+
+/* GL_ARB_vertex_buffer_object. Panther's libGL has the entry points (dispatch
+ * slots 643-653), but left to the guest's software engine its buffer objects are
+ * invisible to the bridge, which draws from guest memory. So the bridge keeps the
+ * buffer objects: a store is guest memory from the guest's malloc (one guest call
+ * through the flush chain when a store grows), data moves with the guest's
+ * memmove, and an offset given to a gl*Pointer call, glDrawElements or
+ * glDrawRangeElements while a buffer is bound becomes a guest address before the
+ * call reaches the engine. Quake 4 1.2 needs it: without the extension its vertex
+ * cache never gives static surfaces memory and draws them from address 0. */
+static OsxQuartzBuffer *OsxGuestQuartzBufferNamed(OsxQuartzContext *context, uint32 name)
+{
+	std::map<uint32, OsxQuartzBuffer>::iterator found;
+	if (!name || !context->buffers)
+		return NULL;
+	found = context->buffers->objects.find(name);
+	if (found == context->buffers->objects.end())
+		return NULL;
+	return &found->second;
+}
+
+static uint32 OsxGuestQuartzBufferBinding(OsxQuartzContext *context, uint32 target)
+{
+	if (target == QUARTZARRAYBUFFER)
+		return context->arraybuffer;
+	if (target == QUARTZELEMENTBUFFER)
+		return context->elementbuffer;
+	return 0;
+}
+
+static OsxQuartzBuffer *OsxGuestQuartzBufferCreate(OsxQuartzContext *context, uint32 name)
+{
+	OsxQuartzBuffer *buffer;
+	buffer = &context->buffers->objects[name];
+	memset(buffer, 0, sizeof(*buffer));
+	buffer->usage = QUARTZBUFFERSTATICDRAW;
+	buffer->access = QUARTZBUFFERREADWRITE;
+	return buffer;
+}
+
+static void OsxGuestQuartzBufferRelease(OsxQuartzBuffers *buffers, OsxQuartzBuffer *buffer)
+{
+	if (buffer->address && buffer->capacity)
+		buffers->spare.insert(std::make_pair(buffer->capacity, buffer->address));
+	buffer->address = 0;
+	buffer->capacity = 0;
+	buffer->size = 0;
+	buffer->mapped = 0;
+}
+
+static int OsxGuestQuartzBufferReuse(OsxQuartzBuffers *buffers, OsxQuartzBuffer *buffer, uint32 size)
+{
+	std::multimap<uint32, uint32>::iterator found;
+	found = buffers->spare.lower_bound(size);
+	if (found == buffers->spare.end() || (uint64)found->first > (uint64)size * 2 + QUARTZBUFFERSPARESLACK)
+		return 0;
+	buffer->capacity = found->first;
+	buffer->address = found->second;
+	buffers->spare.erase(found);
+	return 1;
+}
+
+/* Faults every page of a guest range the call will touch in now, before any
+ * state changes, so a page the guest has not mapped yet raises the DSI and the
+ * trap simply runs again once the guest has paged it in. */
+static int OsxGuestQuartzBufferTouch(OsxCpu *cpu, uint32 address, uint32 length, int kind)
+{
+	uint32 physical;
+	uint32 page;
+	uint32 last;
+	if (!length)
+		return 1;
+	if (address + length - 1 < address)
+		return 0;
+	last = (address + length - 1) & ~4095u;
+	for (page = address & ~4095u;; page += 4096) {
+		if (!OsxGuestCpuTranslate(cpu, page < address ? address : page, kind, 1, &physical))
+			return 0;
+		if (page == last)
+			return 1;
+	}
+}
+
+/* Returns from the GL call through the guest's memmove, which copies with the
+ * guest's own page faults and then returns straight to the application. */
+static void OsxGuestQuartzBufferMove(OsxQuartzBridge *bridge, OsxCpu *cpu, uint32 target, uint32 source, uint32 length)
+{
+	OsxGuestQuartzReturn(cpu);
+	if (!length || !bridge->move || !target || !source)
+		return;
+	cpu->gpr[3] = target;
+	cpu->gpr[4] = source;
+	cpu->gpr[5] = length;
+	cpu->gpr[12] = bridge->move;
+	cpu->ctr = bridge->move;
+	cpu->nextpc = bridge->move;
+}
+
+static void OsxGuestQuartzBufferAllocated(OsxQuartzBridge *bridge, OsxCpu *cpu, OsxQuartzContext *context)
+{
+	OsxQuartzBuffer *buffer;
+	uint32 address;
+	address = cpu->gpr[3];
+	OsxGuestQuartzChainFinish(cpu, context);
+	buffer = OsxGuestQuartzBufferNamed(context, context->pendingbuffer);
+	if (!buffer || buffer->address || !address) {
+		if (address && context->buffers)
+			context->buffers->spare.insert(std::make_pair(context->pendingsize, address));
+		OsxGuestQuartzReturn(cpu);
+		return;
+	}
+	buffer->address = address;
+	buffer->capacity = context->pendingsize;
+	buffer->size = context->pendingsize;
+	if (context->pendingdata)
+		OsxGuestQuartzBufferMove(bridge, cpu, address, context->pendingdata, context->pendingsize);
+	else
+		OsxGuestQuartzReturn(cpu);
+}
+
+static void OsxGuestQuartzBufferData(OsxQuartzBridge *bridge, OsxQuartzContext *context, OsxCpu *cpu, const uint32 *arguments)
+{
+	OsxQuartzBuffer *buffer;
+	uint32 name;
+	uint32 size;
+	name = OsxGuestQuartzBufferBinding(context, arguments[0]);
+	buffer = OsxGuestQuartzBufferNamed(context, name);
+	size = arguments[1];
+	if (!buffer || (int32)size < 0)
+		return;
+	buffer->usage = arguments[3];
+	buffer->mapped = 0;
+	if (size > buffer->capacity) {
+		OsxGuestQuartzBufferRelease(context->buffers, buffer);
+		if (!OsxGuestQuartzBufferReuse(context->buffers, buffer, size)) {
+			if (!bridge->allocate || !OsxGuestQuartzChainStart(cpu, context, QUARTZSLOTBUFFERDATA))
+				return;
+			context->pendingbuffer = name;
+			context->pendingdata = arguments[2];
+			context->pendingsize = size;
+			cpu->gpr[3] = size;
+			OsxGuestQuartzGuestCall(cpu, context, QUARTZFLUSHBUFFERALLOCATE, bridge->allocate);
+			return;
+		}
+	}
+	buffer->size = size;
+	if (arguments[2])
+		OsxGuestQuartzBufferMove(bridge, cpu, buffer->address, arguments[2], size);
+}
+
+/* Handles the buffer object calls and buffer binding queries; 1 when the call
+ * was one of them. */
+static int OsxGuestQuartzBufferCall(OsxQuartzBridge *bridge, OsxQuartzContext *context, OsxCpu *cpu, uint32 call)
+{
+	OsxQuartzBuffers *buffers;
+	OsxQuartzBuffer *buffer;
+	const uint32 *arguments;
+	uint32 index;
+	uint32 name;
+	uint32 value;
+	arguments = cpu->gpr + 4;
+	buffers = context->buffers;
+	if (call == QUARTZSLOTGETINTEGER && (arguments[0] == QUARTZARRAYBUFFERBINDING || arguments[0] == QUARTZELEMENTBUFFERBINDING)) {
+		if (OsxGuestQuartzBufferTouch(cpu, arguments[1], 4, OSXTLBWRITE))
+			OsxGuestCpuWriteVirtual(cpu, arguments[1], arguments[0] == QUARTZARRAYBUFFERBINDING ? context->arraybuffer : context->elementbuffer);
+		return 1;
+	}
+	if (call < QUARTZSLOTBINDBUFFER || call > QUARTZSLOTGETBUFFERPOINTER)
+		return 0;
+	if (!buffers)
+		return 1;
+	buffer = OsxGuestQuartzBufferNamed(context, OsxGuestQuartzBufferBinding(context, arguments[0]));
+	switch (call) {
+	case QUARTZSLOTBINDBUFFER:
+		if (arguments[0] == QUARTZARRAYBUFFER)
+			context->arraybuffer = arguments[1];
+		else if (arguments[0] == QUARTZELEMENTBUFFER)
+			context->elementbuffer = arguments[1];
+		else
+			break;
+		if (arguments[1] && !OsxGuestQuartzBufferNamed(context, arguments[1]))
+			OsxGuestQuartzBufferCreate(context, arguments[1]);
+		break;
+	case QUARTZSLOTGENBUFFERS:
+		if ((int32)arguments[0] <= 0 || arguments[0] > 0x10000000u || !OsxGuestQuartzBufferTouch(cpu, arguments[1], arguments[0] * 4, OSXTLBWRITE))
+			break;
+		for (index = 0; index < arguments[0]; index++) {
+			while (!buffers->nextname || OsxGuestQuartzBufferNamed(context, buffers->nextname))
+				buffers->nextname++;
+			name = buffers->nextname++;
+			OsxGuestQuartzBufferCreate(context, name);
+			OsxGuestCpuWriteVirtual(cpu, arguments[1] + index * 4, name);
+		}
+		break;
+	case QUARTZSLOTDELETEBUFFERS:
+		if ((int32)arguments[0] <= 0 || arguments[0] > 0x10000000u || !OsxGuestQuartzBufferTouch(cpu, arguments[1], arguments[0] * 4, OSXTLBREAD))
+			break;
+		for (index = 0; index < arguments[0]; index++) {
+			if (!OsxGuestCpuReadVirtual(cpu, arguments[1] + index * 4, &name) || !(buffer = OsxGuestQuartzBufferNamed(context, name)))
+				continue;
+			OsxGuestQuartzBufferRelease(buffers, buffer);
+			buffers->objects.erase(name);
+			if (context->arraybuffer == name)
+				context->arraybuffer = 0;
+			if (context->elementbuffer == name)
+				context->elementbuffer = 0;
+		}
+		break;
+	case QUARTZSLOTISBUFFER:
+		cpu->gpr[3] = OsxGuestQuartzBufferNamed(context, arguments[0]) != NULL;
+		break;
+	case QUARTZSLOTBUFFERDATA:
+		OsxGuestQuartzBufferData(bridge, context, cpu, arguments);
+		break;
+	case QUARTZSLOTBUFFERSUBDATA:
+	case QUARTZSLOTGETBUFFERSUBDATA:
+		if (!buffer || !buffer->address || arguments[1] > buffer->size || arguments[2] > buffer->size - arguments[1])
+			break;
+		if (call == QUARTZSLOTBUFFERSUBDATA)
+			OsxGuestQuartzBufferMove(bridge, cpu, buffer->address + arguments[1], arguments[3], arguments[2]);
+		else
+			OsxGuestQuartzBufferMove(bridge, cpu, arguments[3], buffer->address + arguments[1], arguments[2]);
+		break;
+	case QUARTZSLOTMAPBUFFER:
+		cpu->gpr[3] = buffer && !buffer->mapped ? buffer->address : 0;
+		if (cpu->gpr[3]) {
+			buffer->mapped = 1;
+			buffer->access = arguments[1];
+		}
+		break;
+	case QUARTZSLOTUNMAPBUFFER:
+		cpu->gpr[3] = buffer && buffer->mapped;
+		if (buffer)
+			buffer->mapped = 0;
+		break;
+	case QUARTZSLOTGETBUFFERPARAMETER:
+	case QUARTZSLOTGETBUFFERPOINTER:
+		if (!buffer)
+			break;
+		if (call == QUARTZSLOTGETBUFFERPOINTER && arguments[1] == QUARTZBUFFERMAPPOINTER)
+			value = buffer->mapped ? buffer->address : 0;
+		else if (call == QUARTZSLOTGETBUFFERPOINTER)
+			break;
+		else if (arguments[1] == QUARTZBUFFERSIZE)
+			value = buffer->size;
+		else if (arguments[1] == QUARTZBUFFERUSAGE)
+			value = buffer->usage;
+		else if (arguments[1] == QUARTZBUFFERACCESS)
+			value = buffer->access;
+		else if (arguments[1] == QUARTZBUFFERMAPPED)
+			value = buffer->mapped;
+		else
+			break;
+		if (OsxGuestQuartzBufferTouch(cpu, arguments[2], 4, OSXTLBWRITE))
+			OsxGuestCpuWriteVirtual(cpu, arguments[2], value);
+		break;
+	}
+	return 1;
+}
+
+/* Turns a buffer offset argument into the guest address of the bound store.
+ * Returns the register it changed, or 0, and the offset it held. */
+static int OsxGuestQuartzBufferPointer(OsxQuartzContext *context, OsxCpu *cpu, uint32 call, uint32 *offset)
+{
+	OsxQuartzBuffer *buffer;
+	uint32 target;
+	int reg;
+	target = QUARTZARRAYBUFFER;
+	switch (call) {
+	case QUARTZSLOTCOLORPOINTER:
+	case QUARTZSLOTTEXCOORDPOINTER:
+	case QUARTZSLOTVERTEXPOINTER:
+	case QUARTZSLOTSECONDARYCOLORPOINTER:
+		reg = 7;
+		break;
+	case QUARTZSLOTINDEXPOINTER:
+	case QUARTZSLOTINTERLEAVEDARRAYS:
+	case QUARTZSLOTNORMALPOINTER:
+	case QUARTZSLOTFOGCOORDPOINTER:
+		reg = 6;
+		break;
+	case QUARTZSLOTEDGEFLAGPOINTER:
+		reg = 5;
+		break;
+	case QUARTZSLOTATTRIBUTEPOINTER:
+		reg = 9;
+		break;
+	case QUARTZSLOTDRAWELEMENTS:
+		target = QUARTZELEMENTBUFFER;
+		reg = 7;
+		break;
+	case QUARTZSLOTDRAWRANGEELEMENTS:
+		target = QUARTZELEMENTBUFFER;
+		reg = 9;
+		break;
+	default:
+		return 0;
+	}
+	buffer = OsxGuestQuartzBufferNamed(context, OsxGuestQuartzBufferBinding(context, target));
+	if (!buffer || !buffer->address)
+		return 0;
+	*offset = cpu->gpr[reg];
+	cpu->gpr[reg] += buffer->address;
+	return reg;
 }
 
 static int OsxGuestQuartzWindowContext(OsxQuartzBridge *bridge, OsxQuartzContext *context)
@@ -1375,6 +1751,9 @@ static void OsxGuestQuartzChainAdvance(OsxQuartzBridge *bridge, OsxCpu *cpu, Osx
 		cpu->gpr[4] = QUARTZHOSTSTRINGSIZE * 2 + sizeof(OSXQUARTZEXTENSIONS);
 		OsxGuestQuartzGuestCall(cpu, context, QUARTZFLUSHHOSTZERO, bridge->clear);
 		break;
+	case QUARTZFLUSHBUFFERALLOCATE:
+		OsxGuestQuartzBufferAllocated(bridge, cpu, context);
+		break;
 	case QUARTZFLUSHHOSTZERO:
 		OsxGuestQuartzHostStringsStore(cpu, context);
 		context->flushfirst = OsxGuestQuartzHostStringAddress(context);
@@ -1514,8 +1893,12 @@ int OsxGuestQuartzBridgeCall(OsxQuartzBridge *bridge, OsxCpu *cpu, const uint32 
 	uint32 slot;
 	uint32 next;
 	uint32 process;
+	uint32 offset;
+	OsxQuartzContext *sharecontext;
+	int pointer;
 	int result;
 	context = NULL;
+	offset = 0;
 	for (candidate = bridge->contexts; candidate; candidate = candidate->next) {
 		if (candidate->flushstep != QUARTZFLUSHIDLE && candidate->segment == cpu->sr[0] && candidate->flushstack == cpu->gpr[1]) {
 			OsxGuestQuartzChainAdvance(bridge, cpu, candidate);
@@ -1659,10 +2042,12 @@ int OsxGuestQuartzBridgeCall(OsxQuartzBridge *bridge, OsxCpu *cpu, const uint32 
 		process = bridge->process(bridge->processowner, cpu);
 		OsxGuestQuartzDropStale(bridge, cpu->sr[0], process);
 		share = NULL;
+		sharecontext = NULL;
 		for (candidate = bridge->contexts; candidate; candidate = candidate->next) {
 			if (candidate->segment != cpu->sr[0] || candidate->process != process)
 				continue;
 			share = candidate->gl;
+			sharecontext = candidate;
 			if (candidate->engine == engine)
 				context = candidate;
 		}
@@ -1674,6 +2059,16 @@ int OsxGuestQuartzBridgeCall(OsxQuartzBridge *bridge, OsxCpu *cpu, const uint32 
 			if (!context)
 				return 1;
 			context->gl = OsxGl::OsxGuestEngineCreate(share);
+			if (sharecontext && sharecontext->buffers) {
+				context->buffers = sharecontext->buffers;
+				context->buffers->references++;
+			} else {
+				context->buffers = new (std::nothrow) OsxQuartzBuffers();
+				if (context->buffers) {
+					context->buffers->nextname = 1;
+					context->buffers->references = 1;
+				}
+			}
 			if (OsxGuestQuartzMarked(bridge, QUARTZMARKSAMPLES, cpu->sr[0], process))
 				OsxGl::OsxGuestEngineSamples(context->gl, cpu, bridge->samples);
 			context->address = address;
@@ -1721,7 +2116,16 @@ int OsxGuestQuartzBridgeCall(OsxQuartzBridge *bridge, OsxCpu *cpu, const uint32 
 	if (!context->appviewport && !context->offscreenaddress && !context->pbuffer && OsxGuestQuartzCallDraws(call))
 		OsxGuestQuartzEnsureTarget(bridge, cpu, context, bridge->width, bridge->height);
 	next = cpu->nextpc;
-	result = OsxGuestQuartzGlCall(bridge, context, cpu, call);
+	if (OsxGuestQuartzBufferCall(bridge, context, cpu, call))
+		result = 1;
+	else {
+		/* A guest page fault raised while the engine reads runs the trap again,
+		   so the offset must be back in the register by then. */
+		pointer = OsxGuestQuartzBufferPointer(context, cpu, call, &offset);
+		result = OsxGuestQuartzGlCall(bridge, context, cpu, call);
+		if (pointer && cpu->nextpc != next)
+			cpu->gpr[pointer] = offset;
+	}
 	if (cpu->nextpc != next)
 		return 1;
 	if (result) {

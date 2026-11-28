@@ -302,7 +302,7 @@ static int GfxAccelHostArbVertexItem(const std::string &text, size_t *position, 
 	return 1;
 }
 
-static int GfxAccelHostArbFragmentItem(const std::string &text, size_t *position, std::vector<std::string> *items)
+static int GfxAccelHostArbFragmentItem(GfxAccelHostArbProgram *program, const std::string &text, size_t *position, std::vector<std::string> *items)
 {
 	int first;
 	int last;
@@ -319,8 +319,13 @@ static int GfxAccelHostArbFragmentItem(const std::string &text, size_t *position
 		items->push_back("input.tex" + GfxAccelHostArbNumber(first));
 	} else if (GfxAccelHostArbPrefix(text, position, "fragment.fogcoord"))
 		items->push_back(GfxAccelHostArbVector("input.fog.x", "0.0", "0.0", "1.0"));
-	else if (GfxAccelHostArbPrefix(text, position, "fragment.position"))
-		items->push_back("input.position");
+	else if (GfxAccelHostArbPrefix(text, position, "fragment.position")) {
+		/* GL window coordinates start at the bottom-left and w is 1/w_clip.
+		 * Metal and HLSL positions start at the top-left, and HLSL's w is w_clip. */
+		std::string w = program->metal ? "input.position.w" : "(1.0 / input.position.w)";
+		items->push_back(GfxAccelHostArbVector("input.position.x",
+			GfxAccelHostArbUniform(program, "State", GFXACCELHOSTSTATEWINDOW) + ".x - input.position.y", "input.position.z", w));
+	}
 	else
 		return 0;
 	return 1;
@@ -367,7 +372,7 @@ static int GfxAccelHostArbItems(GfxAccelHostArbProgram *program, const std::stri
 		return 1;
 	}
 	if (program->fragment)
-		return GfxAccelHostArbFragmentItem(text, position, items);
+		return GfxAccelHostArbFragmentItem(program, text, position, items);
 	return GfxAccelHostArbVertexItem(text, position, items);
 }
 

@@ -47,7 +47,7 @@
 	"GL_EXT_texture_edge_clamp GL_SGIS_texture_edge_clamp GL_ARB_texture_mirrored_repeat GL_EXT_texture_lod_bias " \
 	"GL_SGIS_generate_mipmap GL_EXT_texture_filter_anisotropic GL_ARB_texture_float GL_APPLE_float_pixels " \
 	"GL_ARB_fragment_program GL_ARB_vertex_program GL_ARB_texture_cube_map GL_EXT_texture_cube_map GL_EXT_texture3D " \
-	"GL_ARB_texture_compression GL_EXT_texture_compression_s3tc GL_APPLE_flush_render GL_APPLE_pixel_buffer"
+	"GL_ARB_texture_compression GL_EXT_texture_compression_s3tc GL_APPLE_flush_render GL_APPLE_pixel_buffer GL_ARB_vertex_buffer_object"
 
 #ifndef OSXGLBRIDGE
 #define OSXGLBRIDGE 0
@@ -63,7 +63,7 @@ typedef struct OsxQuartzBridge OsxQuartzBridge;
 typedef uint32 (*OsxQuartzProcessFunction)(void *owner, OsxCpu *cpu);
 typedef int (*OsxQuartzEventLoopFunction)(void *owner, OsxCpu *cpu);
 OsxQuartzBridge *OsxGuestCreateQuartzBridge(uint32 width, uint32 height, uint32 library, uint32 strings, int extensions, int allocatedextensions,
-	uint32 allocate, uint32 clear, uint8 *vram, uint32 rowbytes, struct OsxHostVideo *video, uint8 **present, const uint32 *windowcalls,
+	uint32 allocate, uint32 clear, uint32 move, uint8 *vram, uint32 rowbytes, struct OsxHostVideo *video, uint8 **present, const uint32 *windowcalls,
 	OsxQuartzProcessFunction process, void *processowner);
 void OsxGuestQuartzComposeWindows(OsxQuartzBridge *bridge, uint8 *present, uint32 depth);
 void OsxGuestDestroyQuartzBridge(OsxQuartzBridge *bridge);

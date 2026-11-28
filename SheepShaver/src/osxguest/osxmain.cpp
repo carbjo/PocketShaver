@@ -1140,7 +1140,7 @@ static int OsxGuestSyscallObserver(OsxCpu *cpu, void *context, uint32 instructio
 			session->quartz = OsxGuestCreateQuartzBridge(session->machine->width, session->machine->height,
 				session->machine->quartzbase, session->machine->quartzstrings, session->machine->quartzextensions, session->machine->quartzallocatedextensions,
 				session->machine->clip.functions[OSXCLIPMALLOC],
-				session->machine->clip.functions[OSXCLIPBZERO], session->machine->vram, session->machine->rowbytes, session->video, &session->glpresent, session->machine->quartzwindow,
+				session->machine->clip.functions[OSXCLIPBZERO], session->machine->quartzmove, session->machine->vram, session->machine->rowbytes, session->video, &session->glpresent, session->machine->quartzwindow,
 				OsxGuestQuartzProcess, session);
 		if (session->quartz) {
 			profilestart = OsxGlProfStart();
