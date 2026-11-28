@@ -715,10 +715,11 @@ class PreferencesGeneralTagView: UIView, ImageDerivable {
 				return configure(text: "Disk")
 			}
 		case .cd:
+			let discName = disk.isDVD ? "DVD" : "CD"
 			if let installDiscString = disk.installDiscString {
-				return configure(text: "\(installDiscString) CD")
+				return configure(text: "\(installDiscString) \(discName)")
 			} else {
-				return configure(text: "CD")
+				return configure(text: discName)
 			}
 		}
 	}

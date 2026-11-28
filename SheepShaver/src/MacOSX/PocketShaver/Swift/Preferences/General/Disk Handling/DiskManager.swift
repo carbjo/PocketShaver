@@ -36,6 +36,21 @@ struct Disk: Codable, Equatable, Hashable {
 		return romVersion?.osString
 	}
 
+	/// Image files don't record whether they came from a CD or a DVD, so this goes by size:
+	/// the largest CDs (99-minute overburns) hold about 870 MiB, so anything bigger is a DVD.
+	/// A .cue sheet is tiny (its data is in a separate .bin) and is only ever a CD.
+	var isDVD: Bool {
+		guard type == .cd,
+			  filename.pathExtension.lowercased() != "cue",
+			  let attributes = try? FileManager.default.attributesOfItem(atPath: DiskManager.filePath(forFilename: filename)),
+			  let size = attributes[.size] as? UInt64 else {
+			return false
+		}
+		return size > Self.maxCDImageSize
+	}
+
+	private static let maxCDImageSize: UInt64 = 900 * 1024 * 1024
+
 	init(
 		_ pathOrFilename: String,
 		isEnabled: Bool
