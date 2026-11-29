@@ -59,7 +59,8 @@ public:
 
 	void initialize();
 	void clear();
-	void clear_range(uintptr start, uintptr end);
+	// Returns the number of blocks invalidated
+	int clear_range(uintptr start, uintptr end);
 	block_info *fast_find(uintptr pc);
 	block_info *find(uintptr pc);
 
@@ -117,14 +118,15 @@ void block_cache< block_info, block_allocator >::clear()
 }
 
 template< class block_info, template<class T> class block_allocator >
-void block_cache< block_info, block_allocator >::clear_range(uintptr start, uintptr end)
+int block_cache< block_info, block_allocator >::clear_range(uintptr start, uintptr end)
 {
 	if (!active)
-		return;
+		return 0;
 
 	// Walk the full active list. Blocks are tagged by entry pc only, so a
 	// bucket scan over [start, end) would miss a block spanning into the
 	// range from a lower pc (e.g. an icbi of a line inside a decoded block).
+    int removed = 0;
 	entry *p = active, *q;
 	while (p) {
 		q = p;
@@ -134,8 +136,10 @@ void block_cache< block_info, block_allocator >::clear_range(uintptr start, uint
 			remove_from_cl_list(q);
 			remove_from_list(q);
 			delete_blockinfo(q);
+			removed++;
 		}
 	}
+	return removed;
 }
 
 template< class block_info, template<class T> class block_allocator >

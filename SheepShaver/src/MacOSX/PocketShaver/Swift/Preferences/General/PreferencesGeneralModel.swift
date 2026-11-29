@@ -5,7 +5,7 @@
 //  Created by Carl Björkman on 2025-08-24.
 //
 
-import Foundation
+import UIKit
 import Combine
 
 enum PreferencesGeneralError: Error {
@@ -36,7 +36,6 @@ class PreferencesGeneralModel {
 		let filename: String
 		let type: DiskType
 	}
-
 
 	// MARK: - Variables
 
@@ -161,6 +160,10 @@ class PreferencesGeneralModel {
 		}
 	}
 
+	@MainActor
+	var isStikDebugInstalled: Bool {
+		StikDebugJitManager.isStikDebugInstalled
+	}
 
 	// MARK: - Initializer
 

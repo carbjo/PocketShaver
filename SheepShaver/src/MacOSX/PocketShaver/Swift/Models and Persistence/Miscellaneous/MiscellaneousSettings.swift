@@ -123,6 +123,7 @@ class MiscellaneousSettings: Codable {
 	private(set) var keysJoystickHapticFeedback: Bool
 	private(set) var keysJoystickDeadZone: CGFloat
 	private(set) var skipPreferencesScreenAtLaunch: Bool
+	private(set) var enableJitIfSkipPreferencesScreenAtLaunch: Bool
 	// Optional so settings saved before this option existed still decode.
 	private var cdromSpeed: CDROMSpeedSetting?
 
@@ -208,6 +209,7 @@ class MiscellaneousSettings: Codable {
 		keysJoystickHapticFeedback = true
 		keysJoystickDeadZone = 0.25
 		skipPreferencesScreenAtLaunch = false
+		enableJitIfSkipPreferencesScreenAtLaunch = false
 		cdromSpeed = .uncapped
 	}
 
@@ -469,6 +471,13 @@ class MiscellaneousSettings: Codable {
 	}
 
 	@MainActor
+	func set(enableJitIfSkipPreferencesScreenAtLaunch: Bool) {
+		self.enableJitIfSkipPreferencesScreenAtLaunch = enableJitIfSkipPreferencesScreenAtLaunch
+
+		saveAsCurrent()
+	}
+
+	@MainActor
 	func set(cdromSpeedSetting: CDROMSpeedSetting) {
 		self.cdromSpeed = cdromSpeedSetting
 
@@ -554,6 +563,11 @@ public class MiscellaneousSettingsObjC: NSObject {
 	@MainActor
 	static func shouldSkipPreferencesScreenAtLaunch() -> Bool {
 		MiscellaneousSettings.current.skipPreferencesScreenAtLaunch
+	}
+
+	@MainActor
+	static func enableJitIfSkipPreferencesScreenAtLaunch() -> Bool {
+		MiscellaneousSettings.current.enableJitIfSkipPreferencesScreenAtLaunch
 	}
 
 	static func getCDROMSpeedKilobytesPerSecond() -> Int {
