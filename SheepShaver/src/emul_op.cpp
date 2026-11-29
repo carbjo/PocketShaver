@@ -210,6 +210,14 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 			break;
 		case OP_CDROM_PRIME:
 			r->d[0] = CDROMPrime(r->a[0], r->a[1]);
+			if ((int16)r->d[0] == noErr) {
+				// Optional read speed limit; may leave the request pending
+				// until the level 1 interrupt completes it.
+				bool interrupts_enabled = HasMacStarted() &&
+					int32(ReadMacInt32(XLM_IRQ_NEST)) <= 0 &&
+					(ReadMacInt32(XLM_68K_R25) & 7) == 0;
+				r->d[0] = CDROMPacePrime(r->a[0], r->a[1], interrupts_enabled);
+			}
 			break;
 		case OP_CDROM_CONTROL:
 			r->d[0] = CDROMControl(r->a[0], r->a[1]);
@@ -312,6 +320,7 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 		case OP_RESET:				// Early in MacOS reset
 			D(bug("*** RESET ***\n"));
 			tick_inhibit = true;
+			CDROMPaceReset();
 			CDROMRemount(); // for System 7.x
 			TimerReset();
 			MacOSUtilReset();
@@ -369,6 +378,10 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 				if (InterruptFlags & INTFLAG_ETHER) {
 					ClearInterruptFlag(INTFLAG_ETHER);
 					ExecuteNative(NATIVE_ETHER_IRQ);
+				}
+				if (InterruptFlags & INTFLAG_CDROM) {
+					ClearInterruptFlag(INTFLAG_CDROM);
+					CDROMPaceInterrupt();
 				}
 				if (InterruptFlags & INTFLAG_TIMER) {
 					ClearInterruptFlag(INTFLAG_TIMER);

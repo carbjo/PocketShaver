@@ -265,6 +265,16 @@ class PreferencesAdvancedModel {
 		}
 	}
 
+	@MainActor
+	var cdromSpeedSetting: CDROMSpeedSetting {
+		get {
+			miscSettings.cdromSpeedSetting
+		}
+		set {
+			miscSettings.set(cdromSpeedSetting: newValue)
+		}
+	}
+
 	init(
 		mode: PreferencesLaunchMode,
 		changeSubject: PassthroughSubject<PreferencesChange, Never>

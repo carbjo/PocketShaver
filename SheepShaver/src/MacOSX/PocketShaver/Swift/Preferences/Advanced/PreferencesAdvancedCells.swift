@@ -217,6 +217,53 @@ class PreferencesAdvancedRelativeMouseModeSettingCell: UITableViewCell {
 	}
 }
 
+class PreferencesAdvancedCDROMSpeedSettingCell: UITableViewCell {
+	private lazy var segmentedControl: UISegmentedControl = {
+		let segmentedControl = UISegmentedControl.withoutConstraints()
+		for (index, setting) in CDROMSpeedSetting.allCases.enumerated() {
+			segmentedControl.insertSegment(withTitle: setting.label, at: index, animated: false)
+		}
+		segmentedControl.addTarget(self, action: #selector(segmentedControlChanged), for: .valueChanged)
+		return segmentedControl
+	}()
+
+	private let didChangeSelection: ((CDROMSpeedSetting) -> Void)
+
+	init(
+		initialCDROMSpeedSetting: CDROMSpeedSetting,
+		didChangeSelection: @escaping ((CDROMSpeedSetting) -> Void)
+	) {
+		self.didChangeSelection = didChangeSelection
+
+		super.init(style: .default, reuseIdentifier: nil)
+
+		backgroundColor = Colors.primaryBackground
+
+		hideSeparator()
+
+		contentView.addSubview(segmentedControl)
+
+		NSLayoutConstraint.activate([
+			segmentedControl.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+			segmentedControl.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 16),
+			segmentedControl.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16).withPriority(.defaultHigh),
+			segmentedControl.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8),
+			segmentedControl.widthAnchor.constraint(lessThanOrEqualToConstant: 350)
+		])
+
+		segmentedControl.selectedSegmentIndex = CDROMSpeedSetting.allCases.firstIndex(of: initialCDROMSpeedSetting) ?? 0
+	}
+
+	required init?(coder: NSCoder) { fatalError() }
+
+	@objc private func segmentedControlChanged() {
+		let index = segmentedControl.selectedSegmentIndex
+		guard CDROMSpeedSetting.allCases.indices.contains(index) else { return }
+
+		didChangeSelection(CDROMSpeedSetting.allCases[index])
+	}
+}
+
 class PreferencesAdvancedBootstrapCell: UITableViewCell {
 	private lazy var containerView: UIView = {
 		let view = UIView.withoutConstraints()
@@ -304,6 +351,17 @@ extension PreferencesGeneralRamSetting {
 			"1 GB"
 		default:
 			"\(ramInMB) MB"
+		}
+	}
+}
+
+private extension CDROMSpeedSetting {
+	var label: String {
+		switch self {
+		case .uncapped: return "Uncapped"
+		case .x2: return "2x"
+		case .x4: return "4x"
+		case .x8: return "8x"
 		}
 	}
 }
