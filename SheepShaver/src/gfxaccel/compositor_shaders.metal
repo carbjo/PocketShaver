@@ -217,3 +217,179 @@ fragment float4 submitframe_fragment_display_premultiplied(SubmitFrameVOut in [[
     c.a *= u.alpha;
     return c;
 }
+
+/*
+ *  xBR pixel-art upscaler, the second pass of xBR mode. Reads the decoded
+ *  framebuffer (BGRA8Unorm, framebuffer size, display gamma already applied)
+ *  and writes the view-sized drawable. `scale` is drawable / framebuffer
+ *  size; it sets the width of the blended edge so any scale factor works.
+ *
+ *  Metal port of Hyllian's xBR-lv2 shader (libretro glsl-shaders,
+ *  xbr/shaders/xbr-lv2.glsl), with its defaults: CORNER_C, SMOOTH_TIPS,
+ *  small_details off, Lv2 coefficient 2.0, Eq threshold 15.0.
+ *
+ *  Hyllian's xBR-lv2 Shader
+ *
+ *  Copyright (C) 2011-2016 Hyllian - sergiogdb@gmail.com
+ *
+ *  Permission is hereby granted, free of charge, to any person obtaining a copy
+ *  of this software and associated documentation files (the "Software"), to deal
+ *  in the Software without restriction, including without limitation the rights
+ *  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ *  copies of the Software, and to permit persons to whom the Software is
+ *  furnished to do so, subject to the following conditions:
+ *
+ *  The above copyright notice and this permission notice shall be included in
+ *  all copies or substantial portions of the Software.
+ *
+ *  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ *  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ *  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ *  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ *  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ *  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ *  THE SOFTWARE.
+ *
+ *  Incorporates some of the ideas from SABR shader. Thanks to Joshua Street.
+ */
+
+constant float  kXbrEqThreshold = 15.0;
+constant float  kXbrLv2Coef     = 2.0;
+constant float3 kXbrRgbw        = float3(14.352, 28.176, 5.472);
+
+constant float4 kXbrAo = float4( 1.0, -1.0, -1.0,  1.0);
+constant float4 kXbrBo = float4( 1.0,  1.0, -1.0, -1.0);
+constant float4 kXbrCo = float4( 1.5,  0.5, -0.5,  0.5);
+constant float4 kXbrAx = float4( 1.0, -1.0, -1.0,  1.0);
+constant float4 kXbrBx = float4( 0.5,  2.0, -0.5, -2.0);
+constant float4 kXbrCx = float4( 1.0,  1.0, -0.5,  0.0);
+constant float4 kXbrAy = float4( 1.0, -1.0, -1.0,  1.0);
+constant float4 kXbrBy = float4( 2.0,  0.5, -2.0, -0.5);
+constant float4 kXbrCy = float4( 2.0,  0.0, -1.0,  0.5);
+constant float4 kXbrCi = float4(0.25, 0.25, 0.25, 0.25);
+
+static inline float4 xbr_df(float4 a, float4 b)   { return abs(a - b); }
+static inline float4 xbr_diff(float4 a, float4 b) { return select(float4(0.0), float4(1.0), a != b); }
+static inline float4 xbr_eq(float4 a, float4 b)   { return step(xbr_df(a, b), float4(kXbrEqThreshold)); }
+static inline float4 xbr_neq(float4 a, float4 b)  { return float4(1.0) - xbr_eq(a, b); }
+
+static inline float4 xbr_wd(float4 a, float4 b, float4 c, float4 d,
+                            float4 e, float4 f, float4 g, float4 h)
+{
+    return xbr_df(a, b) + xbr_df(a, c) + xbr_df(d, e) + xbr_df(d, f) + 4.0 * xbr_df(g, h);
+}
+
+static inline float xbr_c_df(float3 c1, float3 c2)
+{
+    float3 d = abs(c1 - c2);
+    return d.r + d.g + d.b;
+}
+
+static inline float3 xbr_texel(texture2d<float, access::read> tex,
+                               int2 base, int2 size, int dx, int dy)
+{
+    int2 p = clamp(base + int2(dx, dy), int2(0), size - 1);
+    return tex.read(uint2(p)).rgb;
+}
+
+fragment float4 compositor_fragment_xbr(CompositorVertexOut in [[stage_in]],
+                                        texture2d<float, access::read> tex [[texture(0)]],
+                                        constant float &scale [[buffer(0)]])
+{
+    int2 size = int2(tex.get_width(), tex.get_height());
+    float2 pos = in.texCoord * float2(size);
+    int2 ip = clamp(int2(floor(pos)), int2(0), size - 1);
+    float2 fp = fract(pos);
+
+    float3 A1 = xbr_texel(tex, ip, size, -1, -2);
+    float3 B1 = xbr_texel(tex, ip, size,  0, -2);
+    float3 C1 = xbr_texel(tex, ip, size,  1, -2);
+    float3 A  = xbr_texel(tex, ip, size, -1, -1);
+    float3 B  = xbr_texel(tex, ip, size,  0, -1);
+    float3 C  = xbr_texel(tex, ip, size,  1, -1);
+    float3 D  = xbr_texel(tex, ip, size, -1,  0);
+    float3 E  = xbr_texel(tex, ip, size,  0,  0);
+    float3 F  = xbr_texel(tex, ip, size,  1,  0);
+    float3 G  = xbr_texel(tex, ip, size, -1,  1);
+    float3 H  = xbr_texel(tex, ip, size,  0,  1);
+    float3 I  = xbr_texel(tex, ip, size,  1,  1);
+    float3 G5 = xbr_texel(tex, ip, size, -1,  2);
+    float3 H5 = xbr_texel(tex, ip, size,  0,  2);
+    float3 I5 = xbr_texel(tex, ip, size,  1,  2);
+    float3 A0 = xbr_texel(tex, ip, size, -2, -1);
+    float3 D0 = xbr_texel(tex, ip, size, -2,  0);
+    float3 G0 = xbr_texel(tex, ip, size, -2,  1);
+    float3 C4 = xbr_texel(tex, ip, size,  2, -1);
+    float3 F4 = xbr_texel(tex, ip, size,  2,  0);
+    float3 I4 = xbr_texel(tex, ip, size,  2,  1);
+
+    float4 b = float4(dot(B, kXbrRgbw), dot(D, kXbrRgbw), dot(H, kXbrRgbw), dot(F, kXbrRgbw));
+    float4 c = float4(dot(C, kXbrRgbw), dot(A, kXbrRgbw), dot(G, kXbrRgbw), dot(I, kXbrRgbw));
+    float4 d = b.yzwx;
+    float4 e = float4(dot(E, kXbrRgbw));
+    float4 f = b.wxyz;
+    float4 g = c.zwxy;
+    float4 h = b.zwxy;
+    float4 i = c.wxyz;
+
+    float4 i4 = float4(dot(I4, kXbrRgbw), dot(C1, kXbrRgbw), dot(A0, kXbrRgbw), dot(G5, kXbrRgbw));
+    float4 i5 = float4(dot(I5, kXbrRgbw), dot(C4, kXbrRgbw), dot(A1, kXbrRgbw), dot(G0, kXbrRgbw));
+    float4 h5 = float4(dot(H5, kXbrRgbw), dot(F4, kXbrRgbw), dot(B1, kXbrRgbw), dot(D0, kXbrRgbw));
+    float4 f4 = h5.yzwx;
+
+    // Width of the blended edge, in source-pixel units.
+    float s = max(scale, 1.0);
+    float4 delta   = float4(1.0 / s);
+    float4 delta_l = float4(0.5 / s, 1.0 / s, 0.5 / s, 1.0 / s);
+    float4 delta_u = delta_l.yxwz;
+
+    // These inequations define the line below which interpolation occurs.
+    float4 fx   = kXbrAo * fp.y + kXbrBo * fp.x;
+    float4 fx_l = kXbrAx * fp.y + kXbrBx * fp.x;
+    float4 fx_u = kXbrAy * fp.y + kXbrBy * fp.x;
+
+    float4 irlv0 = xbr_diff(e, f) * xbr_diff(e, h);
+    // CORNER_C
+    float4 irlv1 = irlv0 * (xbr_neq(f, b) * xbr_neq(f, c) + xbr_neq(h, d) * xbr_neq(h, g) +
+                            xbr_eq(e, i) * (xbr_neq(f, f4) * xbr_neq(f, i4) +
+                                            xbr_neq(h, h5) * xbr_neq(h, i5)) +
+                            xbr_eq(e, g) + xbr_eq(e, c));
+
+    float4 irlv2l = xbr_diff(e, g) * xbr_diff(d, g);
+    float4 irlv2u = xbr_diff(e, c) * xbr_diff(b, c);
+
+    float4 fx45i = saturate((fx   + delta   - kXbrCo - kXbrCi) / (2.0 * delta));
+    float4 fx45  = saturate((fx   + delta   - kXbrCo)          / (2.0 * delta));
+    float4 fx30  = saturate((fx_l + delta_l - kXbrCx)          / (2.0 * delta_l));
+    float4 fx60  = saturate((fx_u + delta_u - kXbrCy)          / (2.0 * delta_u));
+
+    float4 wd1 = xbr_wd(e, c, g, i, h5, f4, h, f);
+    float4 wd2 = xbr_wd(h, d, i5, f, i4, b, e, i);
+
+    float4 edri  = step(wd1, wd2) * irlv0;
+    float4 edr   = step(wd1 + float4(0.1), wd2) * step(float4(0.5), irlv1);
+    float4 edr_l = step(kXbrLv2Coef * xbr_df(f, g), xbr_df(h, c)) * irlv2l * edr;
+    float4 edr_u = step(kXbrLv2Coef * xbr_df(h, c), xbr_df(f, g)) * irlv2u * edr;
+
+    fx45  = edr   * fx45;
+    fx30  = edr_l * fx30;
+    fx60  = edr_u * fx60;
+    fx45i = edri  * fx45i;
+
+    float4 px = step(xbr_df(e, f), xbr_df(e, h));
+
+    // SMOOTH_TIPS
+    float4 maximos = max(max(fx30, fx60), max(fx45, fx45i));
+
+    float3 res1 = E;
+    res1 = mix(res1, mix(H, F, px.x), maximos.x);
+    res1 = mix(res1, mix(B, D, px.z), maximos.z);
+
+    float3 res2 = E;
+    res2 = mix(res2, mix(F, B, px.y), maximos.y);
+    res2 = mix(res2, mix(D, H, px.w), maximos.w);
+
+    float3 res = mix(res1, res2, step(xbr_c_df(E, res1), xbr_c_df(E, res2)));
+
+    return float4(res, 1.0);
+}

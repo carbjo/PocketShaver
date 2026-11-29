@@ -38,7 +38,7 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 
 		// rendering
 		case renderingFilterMode
-		case renderingFilterModeInfo
+		case renderingFilterModeInfo(RenderingFilterMode)
 
 		// gammaRampSetting
 		case gammaRampSetting
@@ -219,11 +219,18 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 					guard let self else { return }
 					model.renderingFilterMode = newMode
 					feedbackGenerator.impactOccurred()
+					reloadData()
 				}
-			case .renderingFilterModeInfo:
-				return PreferencesInformationCell(
-					text: "Bilinear produces a smooth image through interpolation. Nearest neighbor gives a sharp, \"retro\" pixelated look. Takes effect on next resolution change or restart."
-				)
+			case .renderingFilterModeInfo(let filterMode):
+				let text = switch filterMode {
+				case .bilinear:
+					"Bilinear produces a smooth image through interpolation."
+				case .nearestNeighbor:
+					"Nearest neighbor gives a sharp, \"retro\" pixelated look. Low performance penalty."
+				case .xbr:
+					"xBR works as an upscaling for 2D content. It smooths the edges of pixel art while keeping it crisp. Can be a good option for pixel art content designed for lower resolutions such as 640x480. Combine with setting Classic Mac OS Monitor setting to the games intended resolution for best result. xBR does have higher performance penalty as compared to Nearest neighbor. The filter is not active when displaying RAVE or OpenGL content."
+				}
+				return PreferencesInformationCell(text: text)
 			case .gammaRampSetting:
 				return PreferencesGraphicsGammaRampSettingCell(
 					initialGammaRampSetting: model.gammaRampSetting
@@ -301,7 +308,7 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 		snapshot.appendSections([.rendering])
 		snapshot.appendItems([
 			.renderingFilterMode,
-			.renderingFilterModeInfo
+			.renderingFilterModeInfo(model.renderingFilterMode)
 		])
 
 		snapshot.appendSections([.gammaRampSetting])

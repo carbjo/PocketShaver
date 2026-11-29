@@ -62,6 +62,16 @@ class PreferencesAdvancedModel {
 	}
 
 	@MainActor
+	var enableJitIfSkipPreferencesScreenAtLaunch: Bool {
+		get {
+			miscSettings.enableJitIfSkipPreferencesScreenAtLaunch
+		}
+		set {
+			miscSettings.set(enableJitIfSkipPreferencesScreenAtLaunch: newValue)
+		}
+	}
+
+	@MainActor
 	var keysJoystickDeadZone: CGFloat {
 		get {
 			miscSettings.keysJoystickDeadZone
@@ -252,7 +262,7 @@ class PreferencesAdvancedModel {
 	}
 
 	@MainActor
-	var jitCompilerEnabled: Bool {
+	var macJitCompilerEnabled: Bool {
 		get {
 			miscSettings.jitCompilerEnabled
 		}

@@ -64,6 +64,7 @@ prefs_desc common_prefs_items[] = {
 	{"hardcursor", TYPE_BOOLEAN, false, "hardware mouse cursor"},
 	{"hotkey", TYPE_INT32, false,       "hotkey modifier"},
 	{"scale_nearest",TYPE_BOOLEAN,false,"nearest neighbor scaling"},
+	{"scale_xbr",TYPE_BOOLEAN,false,"xBR pixel-art upscaling"},
 	{"scale_integer",TYPE_BOOLEAN,false,"integer scaling"},
 	{"cpuclock", TYPE_INT32, 0,			"CPU clock [MHz] of system info"},
 	{"yearofs", TYPE_INT32, 0,			"year offset"},

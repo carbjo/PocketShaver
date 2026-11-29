@@ -31,7 +31,11 @@ class PreferencesManager {
 		objc_replaceString("extfs", FileManager.documentUrl.path)
 
 		// PowerPC JIT (ignored on hosts built without the compiler)
-		objc_replaceBool("jit", MiscellaneousSettings.current.jitCompilerEnabled)
+		if UIDevice.deviceType == .mac {
+			objc_replaceBool("jit", MiscellaneousSettings.current.jitCompilerEnabled)
+		} else {
+			objc_replaceBool("jit", objc_isDebugConfiguration())
+		}
 
 		objc_savePrefs()
 	}

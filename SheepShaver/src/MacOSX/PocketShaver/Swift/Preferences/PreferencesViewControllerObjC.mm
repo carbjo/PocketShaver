@@ -213,6 +213,14 @@ extern "C" void objc_set_catalyst_fullscreen(BOOL enable) {
 #endif
 }
 
+// Defined in metal_compositor.mm.
+extern "C" void MetalCompositorApplyFilterModeFromPrefs(void);
+
+// Declared in PrefsObjC.h.
+extern "C" void objc_apply_rendering_filter(void) {
+	MetalCompositorApplyFilterModeFromPrefs();
+}
+
 // Used by the Metal compositor's window pinning. False off Catalyst.
 extern "C" bool catalyst_is_window_fullscreen(void) {
 #if TARGET_OS_MACCATALYST
@@ -248,12 +256,29 @@ void enterMacCatalystFullscreenIfEligible(void) {
 #endif
 }
 
+void enableIOSJitIfEligible(void) {
+	if(!MiscellaneousSettingsObjC.enableJitIfSkipPreferencesScreenAtLaunch) {
+		return;
+	}
+
+	StikDebugJitEnablerObjC *stikDebugJitEnablerObjC = [StikDebugJitEnablerObjC new];
+	while (!stikDebugJitEnablerObjC.isDone) {
+		[[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate distantFuture]];
+	}
+
+	if (!stikDebugJitEnablerObjC.result) {
+		[PreferencesViewController relaunchFromStikDebugIfEligible];
+	}
+}
+
 void objc_displayPreferencesStartup(void) {
 	@autoreleasepool {
 		if (MiscellaneousSettingsObjC.shouldSkipPreferencesScreenAtLaunch &&
 			[PreferencesViewController writePreferencesIfEligible]) {
 #if TARGET_OS_MACCATALYST
 			enterMacCatalystFullscreenIfEligible();
+#else
+			enableIOSJitIfEligible();
 #endif
 			return;
 		}

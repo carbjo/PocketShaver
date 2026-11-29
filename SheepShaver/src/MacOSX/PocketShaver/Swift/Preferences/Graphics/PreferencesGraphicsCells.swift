@@ -172,6 +172,8 @@ class PreferencesGraphicsRenderingFilterCell: UITableViewCell {
 		for (index, tab) in RenderingFilterMode.allCases.enumerated() {
 			segmentedControl.insertSegment(withTitle: tab.label, at: index, animated: false)
 		}
+		// Equal-width segments sized for "Nearest neighbor" overflow narrow phones.
+		segmentedControl.apportionsSegmentWidthsByContent = true
 		segmentedControl.addTarget(self, action: #selector(tabSegmentedControlChanged), for: .valueChanged)
 		return segmentedControl
 	}()
@@ -322,6 +324,7 @@ private extension RenderingFilterMode {
 		switch self {
 		case .nearestNeighbor: return "Nearest neighbor"
 		case .bilinear: return "Bilinear"
+		case .xbr: return "xBR"
 		}
 	}
 }
