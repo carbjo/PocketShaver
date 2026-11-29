@@ -9,6 +9,7 @@ import Combine
 enum RenderingFilterMode: String, Codable, CaseIterable {
 	case bilinear
 	case nearestNeighbor
+	case sharpBilinear
 	case xbr
 }
 
@@ -144,12 +145,16 @@ class PreferencesGraphicsModel {
 			if objc_findBool("scale_xbr") {
 				return .xbr
 			}
+			if objc_findBool("scale_sharp") {
+				return .sharpBilinear
+			}
 			let useNearest = objc_findBool("scale_nearest")
 			return useNearest ? .nearestNeighbor : .bilinear
 		}
 		set {
 			objc_replaceBool("scale_nearest", newValue == .nearestNeighbor)
 			objc_replaceBool("scale_xbr", newValue == .xbr)
+			objc_replaceBool("scale_sharp", newValue == .sharpBilinear)
 
 			if mode == .duringEmulation {
 				objc_apply_rendering_filter()

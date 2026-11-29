@@ -37,7 +37,7 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 		case graphicsAccelerationInfo
 
 		// rendering
-		case renderingFilterMode
+		case renderingFilterModeOption(RenderingFilterMode)
 		case renderingFilterModeInfo(RenderingFilterMode)
 
 		// gammaRampSetting
@@ -212,19 +212,17 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 				return PreferencesInformationCell(
 					text: "Choose whether emulation runs in a window or full screen. You can also use the window's full-screen button or the View menu — this setting stays in sync."
 				)
-			case .renderingFilterMode:
-				return PreferencesGraphicsRenderingFilterCell(
-					initialFilterMode: model.renderingFilterMode
-				) { [weak self] newMode in
-					guard let self else { return }
-					model.renderingFilterMode = newMode
-					feedbackGenerator.impactOccurred()
-					reloadData()
-				}
+			case .renderingFilterModeOption(let filterMode):
+				return PreferencesRadioButtonChoiceCell(
+					title: filterMode.label,
+					isSelected: filterMode == model.renderingFilterMode
+				)
 			case .renderingFilterModeInfo(let filterMode):
 				let text = switch filterMode {
 				case .bilinear:
 					"Bilinear produces a smooth image through interpolation."
+				case .sharpBilinear:
+					"Sharp bilinear keeps pixels crisp and evenly sized at any scale, only blending their edges. Avoids the uneven pixels of Nearest neighbor when the image doesn't scale by a whole number, which makes it a good option for the desktop and text. Low performance penalty."
 				case .nearestNeighbor:
 					"Nearest neighbor gives a sharp, \"retro\" pixelated look. Low performance penalty."
 				case .xbr:
@@ -306,10 +304,8 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 		])
 
 		snapshot.appendSections([.rendering])
-		snapshot.appendItems([
-			.renderingFilterMode,
-			.renderingFilterModeInfo(model.renderingFilterMode)
-		])
+		snapshot.appendItems(RenderingFilterMode.allCases.map { .renderingFilterModeOption($0) })
+		snapshot.appendItems([.renderingFilterModeInfo(model.renderingFilterMode)])
 
 		snapshot.appendSections([.gammaRampSetting])
 		snapshot.appendItems([
@@ -320,7 +316,50 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 		dataSource.apply(snapshot)
 	}
 
+	private func updateRenderingFilterModeOptionsCells() {
+		for filterMode in RenderingFilterMode.allCases {
+			guard let indexPath = dataSource.indexPath(for: .renderingFilterModeOption(filterMode)),
+				  let cell = tableView.cellForRow(at: indexPath) as? PreferencesRadioButtonChoiceCell else {
+				continue
+			}
+
+			cell.configure(isSelected: filterMode == model.renderingFilterMode)
+		}
+
+		// The info row's identity carries the mode, so a new snapshot swaps it.
+		reloadData()
+	}
+
 	override func tableView(_ tableView: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
-		false
+		switch dataSource.itemIdentifier(for: indexPath) {
+		case .renderingFilterModeOption:
+			return true
+		default:
+			return false
+		}
+	}
+
+	override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+		tableView.deselectRow(at: indexPath, animated: true)
+
+		guard case .renderingFilterModeOption(let filterMode) = dataSource.itemIdentifier(for: indexPath),
+			  filterMode != model.renderingFilterMode else {
+			return
+		}
+
+		model.renderingFilterMode = filterMode
+		feedbackGenerator.impactOccurred()
+		updateRenderingFilterModeOptionsCells()
+	}
+}
+
+private extension RenderingFilterMode {
+	var label: String {
+		switch self {
+		case .bilinear: "Bilinear"
+		case .nearestNeighbor: "Nearest neighbor"
+		case .sharpBilinear: "Sharp bilinear"
+		case .xbr: "xBR"
+		}
 	}
 }

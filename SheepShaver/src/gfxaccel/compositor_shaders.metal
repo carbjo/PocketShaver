@@ -393,3 +393,27 @@ fragment float4 compositor_fragment_xbr(CompositorVertexOut in [[stage_in]],
 
     return float4(res, 1.0);
 }
+
+/*
+ *  Sharp bilinear. Equivalent to a nearest-neighbor prescale by the largest
+ *  whole-number factor that fits, followed by bilinear for the fractional
+ *  rest: texels stay crisp and evenly sized, and only a thin band at each
+ *  texel edge is blended. Same formula as libretro's public-domain
+ *  sharp-bilinear-simple. `scale` is the output/input scale.
+ */
+fragment float4 compositor_fragment_sharp_bilinear(CompositorVertexOut in [[stage_in]],
+                                                   texture2d<float> tex [[texture(0)]],
+                                                   constant float &scale [[buffer(0)]])
+{
+    constexpr sampler samp(filter::linear, address::clamp_to_edge);
+    float2 size = float2(tex.get_width(), tex.get_height());
+    float prescale = max(floor(scale), 1.0);
+
+    float2 texel = in.texCoord * size;
+    float2 texel_floored = floor(texel);
+    float2 center_dist = fract(texel) - 0.5;
+    float region_range = 0.5 - 0.5 / prescale;
+    float2 f = (center_dist - clamp(center_dist, -region_range, region_range)) * prescale + 0.5;
+
+    return float4(tex.sample(samp, (texel_floored + f) / size).rgb, 1.0);
+}
