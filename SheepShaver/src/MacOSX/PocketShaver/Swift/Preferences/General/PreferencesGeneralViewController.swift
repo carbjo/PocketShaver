@@ -715,11 +715,14 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 			}
 		}
 
+#if !POCKETSHAVERX
+		// Mac OS X gets a real secondary click; the modifier choice is classic only
 		snapshot.appendSections([.rightClick])
 		snapshot.appendItems([
 			.rightClick,
 			.rightClickInformation
 		])
+#endif
 
 		if UIDevice.deviceType != .mac {
 			snapshot.appendSections([.keyboardAutoOffset])
