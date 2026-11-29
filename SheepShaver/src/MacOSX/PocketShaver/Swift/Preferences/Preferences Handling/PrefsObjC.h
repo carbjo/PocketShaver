@@ -79,7 +79,7 @@ extern "C"
 #endif
 void objc_set_catalyst_fullscreen(BOOL enable);
 
-// Apply the scale_nearest / scale_xbr prefs to the live Metal compositor.
+// Apply the scale_nearest / scale_xbr / scale_sharp prefs to the live Metal compositor.
 #ifdef __cplusplus
 extern "C"
 #endif
