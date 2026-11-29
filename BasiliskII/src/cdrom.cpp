@@ -45,6 +45,14 @@ using std::vector;
 #include "prefs.h"
 #include "cdrom.h"
 
+#ifdef SHEEPSHAVER
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+#include "timer.h"
+#endif
+
 #define DEBUG 0
 #include "debug.h"
 
@@ -349,8 +357,15 @@ void CDROMDrop(const char *path) {
  *  Deinitialization
  */
 
+#ifdef SHEEPSHAVER
+static void pace_thread_stop(void);
+#endif
+
 void CDROMExit(void)
 {
+#ifdef SHEEPSHAVER
+	pace_thread_stop();
+#endif
 	CDROMRemount(); // just to put the handles moved to the remount collection back so they get cleaned up
 
 	drive_vec::iterator info, end = drives.end();
@@ -631,6 +646,132 @@ int16 CDROMPrime(uint32 pb, uint32 dce)
 /*
  *  Driver Control() routine
  */
+
+#ifdef SHEEPSHAVER
+/*
+ *  Optional CD-ROM read speed limit
+ *
+ *  Some titles stream video from CD with blocking reads and rely on the
+ *  drive's transfer rate to pace playback. With a limit set, CDROMPrime()
+ *  still copies the data at once, but CDROMPacePrime() then holds back
+ *  completion until a drive of that speed would have delivered it. The
+ *  driver stub returns "in progress" (no IODone), a helper thread raises
+ *  INTFLAG_CDROM at the due time, and CDROMPaceInterrupt() completes the
+ *  request through jIODone from the level 1 interrupt. Callers waiting in
+ *  a synchronous read keep taking interrupts meanwhile, as on real hardware.
+ *
+ *  Requests that could not wait for an interrupt (immediate calls, calls
+ *  with interrupts masked, a second request while one is pending, or before
+ *  the Mac has started) complete at once and only advance the drive clock.
+ */
+
+static std::mutex pace_lock;
+static std::condition_variable pace_cond;
+static std::thread pace_thread;
+static bool pace_thread_quit = false;		// guarded by pace_lock
+static uint64 pace_due_us = 0;				// due time of the pending completion, 0 = none (pace_lock)
+static uint64 pace_drive_free_us = 0;		// when the virtual drive finishes its transfers (emul thread)
+static uint32 pace_pending_dce = 0;			// DCE of the deferred request, 0 = none (emul thread)
+static bool pace_in_completion = false;		// inside jIODone of a deferred request (emul thread)
+
+static void pace_thread_func(void)
+{
+	std::unique_lock<std::mutex> lock(pace_lock);
+	while (!pace_thread_quit) {
+		if (pace_due_us == 0) {
+			pace_cond.wait(lock);
+			continue;
+		}
+		uint64 now = GetTicks_usec();
+		if (now < pace_due_us) {
+			pace_cond.wait_for(lock, std::chrono::microseconds(pace_due_us - now));
+			continue;
+		}
+		pace_due_us = 0;
+		lock.unlock();
+		SetInterruptFlag(INTFLAG_CDROM);
+		TriggerInterrupt();
+		lock.lock();
+	}
+}
+
+static void pace_thread_stop(void)
+{
+	if (!pace_thread.joinable())
+		return;
+	{
+		std::lock_guard<std::mutex> lock(pace_lock);
+		pace_thread_quit = true;
+	}
+	pace_cond.notify_one();
+	pace_thread.join();
+	pace_thread_quit = false;
+}
+
+void CDROMPaceReset(void)
+{
+	{
+		std::lock_guard<std::mutex> lock(pace_lock);
+		pace_due_us = 0;
+	}
+	pace_pending_dce = 0;
+	pace_drive_free_us = 0;
+	pace_in_completion = false;
+}
+
+int16 CDROMPacePrime(uint32 pb, uint32 dce, bool interrupts_enabled)
+{
+	uint32 kbps = CDROMSpeedKBps();
+	if (kbps == 0) {
+		pace_drive_free_us = 0;
+		return noErr;
+	}
+	uint32 actual = ReadMacInt32(pb + ioActCount);
+	if (actual == 0)
+		return noErr;
+
+	// Advance the virtual drive by the time this transfer takes
+	uint64 now = GetTicks_usec();
+	if (pace_drive_free_us < now)
+		pace_drive_free_us = now;
+	pace_drive_free_us += (uint64)actual * 1000000 / ((uint64)kbps * 1024);
+
+	// Can this request wait for an interrupt to complete it?
+	bool immediate = (ReadMacInt16(pb + ioTrap) & 0x200) != 0;
+	if (immediate || pace_pending_dce != 0 || !(interrupts_enabled || pace_in_completion))
+		return noErr;
+	if (pace_drive_free_us <= now + 1000)	// less than 1 ms left, not worth deferring
+		return noErr;
+
+	pace_pending_dce = dce;
+	{
+		std::lock_guard<std::mutex> lock(pace_lock);
+		if (!pace_thread.joinable())
+			pace_thread = std::thread(pace_thread_func);
+		pace_due_us = pace_drive_free_us;
+	}
+	pace_cond.notify_one();
+	return 1;	// in progress: the driver stub returns without calling IODone
+}
+
+void CDROMPaceInterrupt(void)
+{
+	uint32 dce = pace_pending_dce;
+	if (dce == 0)
+		return;
+	pace_pending_dce = 0;
+
+	// IODone may start the next queued request, which re-enters CDROMPrime()
+	pace_in_completion = true;
+	M68kRegisters r;
+	memset(&r, 0, sizeof(r));
+	r.d[0] = (uint32)noErr;
+	r.a[1] = dce;
+	Execute68k(ReadMacInt32(0x8fc), &r);	// jIODone
+	pace_in_completion = false;
+}
+#endif
+
 
 int16 CDROMControl(uint32 pb, uint32 dce)
 {

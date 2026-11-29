@@ -62,6 +62,23 @@ enum ClipboardSharingSetting: String, Codable, CaseIterable {
 	case automatic
 }
 
+enum CDROMSpeedSetting: String, Codable, CaseIterable {
+	case uncapped
+	case x2
+	case x4
+	case x8
+
+	/// Sustained read rate in KB/s (1x = 150 KB/s); 0 means no limit.
+	var kilobytesPerSecond: Int {
+		switch self {
+		case .uncapped: return 0
+		case .x2: return 300
+		case .x4: return 600
+		case .x8: return 1200
+		}
+	}
+}
+
 class MiscellaneousSettings: Codable {
 	private(set) var showHints: Bool
 	private(set) var iPadMousePassthrough: Bool
@@ -106,6 +123,12 @@ class MiscellaneousSettings: Codable {
 	private(set) var keysJoystickHapticFeedback: Bool
 	private(set) var keysJoystickDeadZone: CGFloat
 	private(set) var skipPreferencesScreenAtLaunch: Bool
+	// Optional so settings saved before this option existed still decode.
+	private var cdromSpeed: CDROMSpeedSetting?
+
+	var cdromSpeedSetting: CDROMSpeedSetting {
+		cdromSpeed ?? .uncapped
+	}
 
 	var secondFingerClick: Bool {
 		twoFingerSteeringSetting != .off
@@ -185,6 +208,7 @@ class MiscellaneousSettings: Codable {
 		keysJoystickHapticFeedback = true
 		keysJoystickDeadZone = 0.25
 		skipPreferencesScreenAtLaunch = false
+		cdromSpeed = .uncapped
 	}
 
 	@MainActor
@@ -240,6 +264,7 @@ class MiscellaneousSettings: Codable {
 		MiscellaneousCachedSettings.framesPerSecond = frameRateSetting.frameRate
 		MiscellaneousCachedSettings.isMouseHapticFeedbackOn = mouseHapticFeedback
 		MiscellaneousCachedSettings.rightClickSetting = rightClickSetting
+		MiscellaneousCachedSettings.cdromSpeedKilobytesPerSecond = cdromSpeedSetting.kilobytesPerSecond
 	}
 
 	@MainActor
@@ -442,6 +467,14 @@ class MiscellaneousSettings: Codable {
 
 		saveAsCurrent()
 	}
+
+	@MainActor
+	func set(cdromSpeedSetting: CDROMSpeedSetting) {
+		self.cdromSpeed = cdromSpeedSetting
+
+		updateCachedResponses()
+		saveAsCurrent()
+	}
 }
 
 class MiscellaneousCachedSettings {
@@ -449,6 +482,8 @@ class MiscellaneousCachedSettings {
 	nonisolated(unsafe) static var framesPerSecond: Int = 75
 	nonisolated(unsafe) static var isMouseHapticFeedbackOn = false
 	nonisolated(unsafe) static var rightClickSetting: RightClickSetting = .control
+	// Read by the emulator thread on every CD-ROM read.
+	nonisolated(unsafe) static var cdromSpeedKilobytesPerSecond: Int = 0
 }
 
 @objcMembers
@@ -519,5 +554,9 @@ public class MiscellaneousSettingsObjC: NSObject {
 	@MainActor
 	static func shouldSkipPreferencesScreenAtLaunch() -> Bool {
 		MiscellaneousSettings.current.skipPreferencesScreenAtLaunch
+	}
+
+	static func getCDROMSpeedKilobytesPerSecond() -> Int {
+		MiscellaneousCachedSettings.cdromSpeedKilobytesPerSecond
 	}
 }
