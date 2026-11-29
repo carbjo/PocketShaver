@@ -73,6 +73,78 @@ static void install_window_scene_adoption(void)
 		method_exchangeImplementations(original, adopting);
 }
 
+/* Mac menu bar: PocketShaver > Settings… (⌥F6), the same as pressing opt-F6
+ * during emulation. SDL's app delegate is an NSObject, not a UIResponder, so
+ * UIKit never asks it to build menus or handle commands. UIApplication, the
+ * last responder in the chain, is hooked instead. */
+#if TARGET_OS_MACCATALYST
+
+@implementation UIApplication (PocketShaverMenu)
+
+// Swapped with -buildMenuWithBuilder:, so this call runs the original implementation.
+- (void)pocketshaver_buildMenuWithBuilder:(id<UIMenuBuilder>)builder
+{
+	[self pocketshaver_buildMenuWithBuilder:builder];
+	if (builder.system != UIMenuSystem.mainSystem)
+		return;
+	UIKeyCommand *preferences = [UIKeyCommand commandWithTitle:@"Settings…"
+														 image:nil
+														action:@selector(pocketshaver_openPreferences:)
+														 input:UIKeyInputF6
+												 modifierFlags:UIKeyModifierAlternate
+												  propertyList:nil];
+	// The app menu has an empty, inline Preferences group; fill it so no extra
+	// separator is left behind.
+	if ([builder menuForIdentifier:UIMenuPreferences]) {
+		[builder replaceChildrenOfMenuForIdentifier:UIMenuPreferences
+								  fromChildrenBlock:^NSArray<UIMenuElement *> *(NSArray<UIMenuElement *> *children) {
+			return @[preferences];
+		}];
+		return;
+	}
+	UIMenu *menu = [UIMenu menuWithTitle:@""
+								   image:nil
+							  identifier:@"com.carbjo.pocketshaver.menu.preferences"
+								 options:UIMenuOptionsDisplayInline
+								children:@[preferences]];
+	[builder insertSiblingMenu:menu afterMenuForIdentifier:UIMenuAbout];
+}
+
+// Swapped with -validateCommand:, so this call runs the original implementation.
+- (void)pocketshaver_validateCommand:(UICommand *)command
+{
+	[self pocketshaver_validateCommand:command];
+	if (command.action == @selector(pocketshaver_openPreferences:))
+		command.attributes = OverlayViewController.canPresentPreferencesFromMenu ? 0 : UIMenuElementAttributesDisabled;
+}
+
+- (void)pocketshaver_openPreferences:(id)sender
+{
+	[OverlayViewController presentPreferencesFromMenu];
+}
+
+@end
+
+// UIApplication may inherit these from UIResponder; never swap UIResponder's.
+static void swap_application_method(SEL original_sel, SEL replacement_sel)
+{
+	Class cls = [UIApplication class];
+	Method original = class_getInstanceMethod(cls, original_sel);
+	Method replacement = class_getInstanceMethod(cls, replacement_sel);
+	if (class_addMethod(cls, original_sel, method_getImplementation(replacement), method_getTypeEncoding(replacement)))
+		class_replaceMethod(cls, replacement_sel, method_getImplementation(original), method_getTypeEncoding(original));
+	else
+		method_exchangeImplementations(original, replacement);
+}
+
+static void install_catalyst_menu(void)
+{
+	swap_application_method(@selector(buildMenuWithBuilder:), @selector(pocketshaver_buildMenuWithBuilder:));
+	swap_application_method(@selector(validateCommand:), @selector(pocketshaver_validateCommand:));
+}
+
+#endif
+
 @interface PocketShaverSceneDelegate : UIResponder <UIWindowSceneDelegate>
 @end
 
@@ -168,6 +240,9 @@ int
 main(int argc, char *argv[])
 {
 	install_window_scene_adoption();
+#if TARGET_OS_MACCATALYST
+	install_catalyst_menu();
+#endif
 	return SDL_UIKitRunApp(argc, argv, SDL_main);
 }
 #endif /* !SDL_MAIN_HANDLED */

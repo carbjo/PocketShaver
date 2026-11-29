@@ -537,6 +537,8 @@ public class OverlayViewController: UIViewController {
 
 	@objc
 	private func presentPreferences() {
+		// Both the menu bar's key equivalent and SDL's opt-F6 key-up can request this.
+		guard presentedViewController == nil else { return }
 		transformSDLContainerView(.identity)
 		dragInteractionModel.resetSdlViewVerticalOffset()
 		
@@ -878,7 +880,25 @@ extension OverlayViewController {
 
 
 		sdlVC.embed(vc)
+		current = vc
 		lockWindowSize()
+		// Emulation has started: enable Preferences… in the Mac menu bar.
+		UIMenuSystem.main.setNeedsRebuild()
+	}
+
+	private static weak var current: OverlayViewController?
+
+	/// Whether the Mac menu bar's Preferences… item can open preferences now:
+	/// only during emulation and while nothing else is presented.
+	@objc
+	public static var canPresentPreferencesFromMenu: Bool {
+		guard let current else { return false }
+		return current.presentedViewController == nil
+	}
+
+	@objc
+	public static func presentPreferencesFromMenu() {
+		current?.presentPreferences()
 	}
 
 	/// Intentionally leaves the window size unrestricted. Pinning it on Mac
