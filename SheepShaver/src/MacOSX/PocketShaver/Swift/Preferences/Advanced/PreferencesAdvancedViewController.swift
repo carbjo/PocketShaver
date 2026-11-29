@@ -18,6 +18,7 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 		case uiOptions
 		case hapticFeedback
 		case cpuEmulation
+		case cdromSpeed
 		case bootstrap
 	}
 
@@ -67,6 +68,10 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 		case altivecInfo
 		case jitCompiler
 		case jitCompilerInfo
+
+		// cdromSpeed
+		case cdromSpeedSetting
+		case cdromSpeedInfo
 
 		//bootstrap
 		case bootstrap
@@ -369,6 +374,18 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 				return PreferencesInformationCell(
 					text: "Experimental. Translates PowerPC code into native Apple Silicon code as it runs, for a large CPU speedup. Takes effect after the app is fully restarted."
 				)
+			case .cdromSpeedSetting:
+				return PreferencesAdvancedCDROMSpeedSettingCell(
+					initialCDROMSpeedSetting: model.cdromSpeedSetting
+				) { [weak self] newSetting in
+					guard let self else { return }
+					model.cdromSpeedSetting = newSetting
+					stepFeedbackGenerator.impactOccurred()
+				}
+			case .cdromSpeedInfo:
+				return PreferencesInformationCell(
+					text: "Some software relies on CD-ROM data arriving at an expected speed, for example to play video at the right pace. Limiting the speed can also greatly increase loading times."
+				)
 			case .bootstrap:
 				return PreferencesAdvancedBootstrapCell(
 					romDescription: model.currentRomFileDescription!,
@@ -397,6 +414,8 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 				return "Haptic feedback"
 			case .cpuEmulation:
 				return "CPU emulation"
+			case .cdromSpeed:
+				return "CD-ROM playback speed"
 			case .bootstrap:
 				return "Bootstrap"
 			}
@@ -512,6 +531,12 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 				.jitCompilerInfo
 			])
 		}
+
+		snapshot.appendSections([.cdromSpeed])
+		snapshot.appendItems([
+			.cdromSpeedSetting,
+			.cdromSpeedInfo
+		])
 
 		if model.hasRomFile {
 			snapshot.appendSections([.bootstrap])

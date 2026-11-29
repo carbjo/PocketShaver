@@ -104,6 +104,7 @@
 #include "xlowmem.h"
 #include "xpram.h"
 #include "timer.h"
+#include "cdrom.h"
 #include "adb.h"
 #include "video.h"
 #include "sys.h"
@@ -1779,6 +1780,21 @@ void TriggerInterrupt(void)
  */
 
 volatile uint32 InterruptFlags = 0;
+
+
+/*
+ *  CD-ROM read speed limit in KB/s, 0 = uncapped (see CDROMPacePrime())
+ */
+
+uint32 CDROMSpeedKBps(void)
+{
+#if TARGET_OS_IPHONE
+	int kbps = objc_getCDROMSpeedKilobytesPerSecond();
+	return kbps > 0 ? (uint32)kbps : 0;
+#else
+	return 0;
+#endif
+}
 
 void SetInterruptFlag(uint32 flag)
 {

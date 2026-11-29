@@ -45,4 +45,12 @@ extern void CDROMOpenDone(void); // Called by CDROMOpen() once drives have been 
 void CDROMDrop(const char *path);
 void CDROMRemount();
 
+#ifdef SHEEPSHAVER
+// Optional CD-ROM read speed limit
+extern uint32 CDROMSpeedKBps(void);		// Platform: limit in KB/s, 0 = uncapped
+extern int16 CDROMPacePrime(uint32 pb, uint32 dce, bool interrupts_enabled);
+extern void CDROMPaceInterrupt(void);	// Called for INTFLAG_CDROM
+extern void CDROMPaceReset(void);
+#endif
+
 #endif

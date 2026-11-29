@@ -90,3 +90,7 @@ int objc_getRamInMb(void) {
 bool objc_getIsClipboardSharingAutomatic(void) {
 	return MiscellaneousSettingsObjC.isClipboardSharingAutomatic;
 }
+
+int objc_getCDROMSpeedKilobytesPerSecond(void) {
+	return (int)MiscellaneousSettingsObjC.getCDROMSpeedKilobytesPerSecond;
+}
