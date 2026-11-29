@@ -77,41 +77,67 @@ static constexpr bool compositor_logging_enabled = false;
 // video_sdl2.cpp
 extern SDL_Window *sdl_window;
 
-// compositor_view's size in device pixels, (w << 32) | h. Written on the main
-// thread by layout, read on the emul thread to size the upscaled drawable.
+// Pixel size the upscale modes fill, (w << 32) | h: the snapped image size,
+// or the whole view in device pixels. Written on the main thread by layout,
+// read on the emul thread to size the upscaled drawable.
 static _Atomic uint64_t s_view_pixel_size = 0;
 
-static void MetalCompositorCacheViewPixelSize(UIView *view)
+// Physical panel pixels per point on each axis. On iOS this follows
+// nativeBounds, not `scale`: Plus and mini iPhones (and Display Zoom) have
+// fewer panel pixels than bounds * scale. Must match the Swift
+// UIScreen.pixelsPerPoint(portrait:) used to build the pixel-aligned modes.
+static void MetalCompositorPixelsPerPoint(UIView *view, CGFloat *out_sx, CGFloat *out_sy)
 {
-    CGSize b = view.bounds.size;
-    CGFloat scale = view.window.screen.scale;
+    UIScreen *screen = view.window.screen ?: [UIScreen mainScreen];
+    CGFloat scale = screen.scale;
     if (scale <= 0.0) scale = view.traitCollection.displayScale;
     if (scale <= 0.0) scale = 1.0;
-    int w = (int)(b.width * scale + 0.5);
-    int h = (int)(b.height * scale + 0.5);
-    if (w < 0) w = 0;
-    if (h < 0) h = 0;
-    atomic_store_explicit(&s_view_pixel_size,
-        ((uint64_t)(uint32_t)w << 32) | (uint32_t)h, memory_order_relaxed);
+    *out_sx = scale;
+    *out_sy = scale;
+#if !TARGET_OS_MACCATALYST
+    if ([NSProcessInfo processInfo].isiOSAppOnMac) return;
+    CGSize points = screen.bounds.size;
+    CGSize native = screen.nativeBounds.size;  // always portrait-up
+    if (points.width <= 0.0 || points.height <= 0.0 ||
+        native.width <= 0.0 || native.height <= 0.0) return;
+    CGFloat shortSide = MIN(native.width, native.height);
+    CGFloat longSide = MAX(native.width, native.height);
+    bool landscape = points.width > points.height;
+    *out_sx = (landscape ? longSide : shortSide) / points.width;
+    *out_sy = (landscape ? shortSide : longSide) / points.height;
+#endif
 }
 
+static CGFloat MetalCompositorLayerContentsScale(UIView *view)
+{
+    UIScreen *screen = view.window.screen ?: [UIScreen mainScreen];
+#if !TARGET_OS_MACCATALYST
+    // Render at panel resolution so the display doesn't downsample a 3x image
+    // on Plus/mini iPhones.
+    if (![NSProcessInfo processInfo].isiOSAppOnMac && screen.nativeScale > 0.0)
+        return screen.nativeScale;
+#endif
+    return screen.scale > 0.0 ? screen.scale : 1.0;
+}
+
+static void MetalCompositorLayoutMetalLayer(void);
+
+// A plain view whose background is the letterbox. The CAMetalLayer is a
+// sublayer framed to exactly where the image lands, so a near-integer scale
+// can be snapped to a whole-pixel origin (see MetalCompositorFitPresentRect).
 @interface CompositorMetalView : UIView
 @end
 
 @implementation CompositorMetalView
-+ (Class)layerClass {
-    return [CAMetalLayer class];
-}
-
 // Window resize, rotation and full-screen changes all re-layout the view.
 - (void)layoutSubviews {
     [super layoutSubviews];
-    MetalCompositorCacheViewPixelSize(self);
+    MetalCompositorLayoutMetalLayer();
 }
 
 - (void)didMoveToWindow {
     [super didMoveToWindow];
-    MetalCompositorCacheViewPixelSize(self);
+    MetalCompositorLayoutMetalLayer();
 }
 @end
 
@@ -272,6 +298,51 @@ extern "C" int  MetalCompositorSubmitFrame_BindPresentationContext(
     void *device, void *queue, void *cametal_layer);
 extern "C" void MetalCompositorSubmitFrame_UnbindPresentationContext(void);
 extern "C" void MetalCompositorSubmitFrame_SetFramebufferTexture(void *texture);
+
+// Frames compositor_layer to where the framebuffer lands in compositor_view
+// and publishes the upscale target size. Main thread only; Init, Resize and
+// view layout call it.
+static void MetalCompositorLayoutMetalLayer(void)
+{
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ MetalCompositorLayoutMetalLayer(); });
+        return;
+    }
+    UIView *view = compositor_view;
+    CAMetalLayer *layer = compositor_layer;
+    if (!view || !layer) return;
+
+    CGRect bounds = view.bounds;
+    CGFloat sx = 1.0, sy = 1.0;
+    MetalCompositorPixelsPerPoint(view, &sx, &sy);
+    MetalCompositorPresentRect r = MetalCompositorFitPresentRect(
+        compositor_pixel_width, compositor_pixel_height,
+        bounds.size.width * sx, bounds.size.height * sy);
+
+    CGRect frame = CGRectMake(bounds.origin.x + r.x / sx,
+                              bounds.origin.y + r.y / sy,
+                              r.width / sx,
+                              r.height / sy);
+    CGFloat contentsScale = MetalCompositorLayerContentsScale(view);
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    if (!CGRectEqualToRect(layer.frame, frame)) layer.frame = frame;
+    if (layer.contentsScale != contentsScale) layer.contentsScale = contentsScale;
+    [CATransaction commit];
+
+    int w = r.target_width > 0 ? r.target_width : 0;
+    int h = r.target_height > 0 ? r.target_height : 0;
+    uint64_t packed = ((uint64_t)(uint32_t)w << 32) | (uint32_t)h;
+    uint64_t old = atomic_exchange_explicit(&s_view_pixel_size, packed, memory_order_relaxed);
+    if (old != packed) {
+        COMPOSITOR_LOG("Layout: framebuffer=%dx%d view=%.0fx%.0fpt px/pt=%.4fx%.4f "
+                       "image=%.2f,%.2f %.2fx%.2fpx%s",
+                       compositor_pixel_width, compositor_pixel_height,
+                       bounds.size.width, bounds.size.height, sx, sy,
+                       r.x, r.y, r.width, r.height, r.snapped ? " (snapped)" : "");
+    }
+}
 
 static MetalCompositorDrawableSize MetalCompositorCurrentDrawableSize(int framebuffer_width,
                                                                       int framebuffer_height)
@@ -927,19 +998,22 @@ int MetalCompositorInit(int width, int height, int depth, int row_bytes,
     compositor_view.autoresizingMask =
         UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 
-    compositor_layer = (CAMetalLayer *)compositor_view.layer;
-#if TARGET_OS_MACCATALYST
+    compositor_layer = [CAMetalLayer layer];
     // Catalyst views come up at scale 1.0 even on a 2x screen, and the window
-    // server's linear upscale blurs. Use the live backing scale so the layer's
-    // own filter does the HiDPI upscale.
+    // server's linear upscale blurs. Use the live backing scale (iOS: the
+    // panel's native scale) so the layer's own filter does the HiDPI upscale.
+    // Layout keeps it current.
     {
-        CGFloat backingScale = uiWindow.screen.scale;
-        if (backingScale > 0.0) {
-            compositor_view.contentScaleFactor = backingScale;
-            compositor_layer.contentsScale = backingScale;
-        }
-    }
+        CGFloat backingScale = MetalCompositorLayerContentsScale(compositor_view);
+#if TARGET_OS_MACCATALYST
+        backingScale = uiWindow.screen.scale > 0.0 ? uiWindow.screen.scale : backingScale;
+        compositor_view.contentScaleFactor = backingScale;
 #endif
+        compositor_layer.contentsScale = backingScale;
+    }
+    compositor_layer.frame = compositor_view.bounds;
+    [compositor_view.layer addSublayer:compositor_layer];
+    MetalCompositorLayoutMetalLayer();
     compositor_layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
     compositor_layer.device = compositor_device;
     compositor_layer.maximumDrawableCount = 3;         // triple buffering
@@ -1542,6 +1616,11 @@ int MetalCompositorResize(int width, int height, int depth, int row_bytes,
     compositor_row_bytes = row_bytes;
     compositor_pitch = pitch;
     compositor_use_fallback_texture = new_resources.use_fallback_texture;
+
+    // Re-frame the layer for the new framebuffer, then size the drawable from
+    // the updated upscale target.
+    MetalCompositorLayoutMetalLayer();
+    target_size = MetalCompositorCurrentDrawableSize(width, height);
 
     compositor_texture = new_resources.texture;
     compositor_buffer = new_resources.buffer;
