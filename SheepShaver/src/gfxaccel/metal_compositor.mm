@@ -19,6 +19,10 @@
  *  feeds back into SDL_GetWindowSize. Drawables are never cached across
  *  frames. Integer textures use tex.read(); the layer's min/mag filter does
  *  the scaling.
+ *
+ *  xBR mode (scale_xbr) decodes the framebuffer into an RGB texture at
+ *  framebuffer size, then runs the xBR-lv2 shader from it into a drawable
+ *  sized to the view's pixels. Overlays are composited after either path.
  */
 
 #import <Metal/Metal.h>
@@ -72,12 +76,41 @@ static constexpr bool compositor_logging_enabled = false;
 // video_sdl2.cpp
 extern SDL_Window *sdl_window;
 
+// compositor_view's size in device pixels, (w << 32) | h. Written on the main
+// thread by layout, read on the emul thread to size the xBR drawable.
+static _Atomic uint64_t s_view_pixel_size = 0;
+
+static void MetalCompositorCacheViewPixelSize(UIView *view)
+{
+    CGSize b = view.bounds.size;
+    CGFloat scale = view.window.screen.scale;
+    if (scale <= 0.0) scale = view.traitCollection.displayScale;
+    if (scale <= 0.0) scale = 1.0;
+    int w = (int)(b.width * scale + 0.5);
+    int h = (int)(b.height * scale + 0.5);
+    if (w < 0) w = 0;
+    if (h < 0) h = 0;
+    atomic_store_explicit(&s_view_pixel_size,
+        ((uint64_t)(uint32_t)w << 32) | (uint32_t)h, memory_order_relaxed);
+}
+
 @interface CompositorMetalView : UIView
 @end
 
 @implementation CompositorMetalView
 + (Class)layerClass {
     return [CAMetalLayer class];
+}
+
+// Window resize, rotation and full-screen changes all re-layout the view.
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    MetalCompositorCacheViewPixelSize(self);
+}
+
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    MetalCompositorCacheViewPixelSize(self);
 }
 @end
 
@@ -108,6 +141,25 @@ static id<MTLRenderPipelineState>   compositor_pipeline = nil;
 static id<MTLSamplerState>          compositor_sampler  = nil;
 
 static bool                         compositor_initialized = false;
+
+// Rendering filter, from scale_nearest / scale_xbr. Init and Resize read the
+// prefs; MetalCompositorApplyFilterModeFromPrefs updates it live.
+enum {
+    kCompositorFilterBilinear = 0,
+    kCompositorFilterNearest  = 1,
+    kCompositorFilterXBR      = 2,
+};
+static _Atomic int                  s_filter_mode = kCompositorFilterBilinear;
+
+// xBR: the decoded framebuffer (BGRA8Unorm, framebuffer size) and the pipeline
+// that upscales it. Both are created on the first xBR frame.
+static id<MTLRenderPipelineState>   compositor_xbr_pipeline = nil;
+static id<MTLTexture>               compositor_xbr_source   = nil;
+static bool                         s_xbr_pipeline_failed   = false;
+
+// Last size assigned to compositor_layer.drawableSize.
+static int                          s_drawable_width  = 0;
+static int                          s_drawable_height = 0;
 
 // Present rect: compositor_view's bounds in window coordinates, the source of
 // truth for the absolute-cursor map in video_sdl2.cpp. The cursor map must use
@@ -215,17 +267,115 @@ extern "C" void MetalCompositorSubmitFrame_SetFramebufferTexture(void *texture);
 static MetalCompositorDrawableSize MetalCompositorCurrentDrawableSize(int framebuffer_width,
                                                                       int framebuffer_height)
 {
-    UIWindow *uiWindow = GetSDLUIWindow();
-    int view_width = 0;
-    int view_height = 0;
-    if (uiWindow) {
-        view_width = (int)(uiWindow.bounds.size.width + 0.5);
-        view_height = (int)(uiWindow.bounds.size.height + 0.5);
-    }
+    uint64_t v = atomic_load_explicit(&s_view_pixel_size, memory_order_relaxed);
+    bool upscale = atomic_load_explicit(&s_filter_mode, memory_order_relaxed) ==
+                   kCompositorFilterXBR;
     return MetalCompositorTargetDrawableSize(framebuffer_width,
                                              framebuffer_height,
-                                             view_width,
-                                             view_height);
+                                             (int)(uint32_t)(v >> 32),
+                                             (int)(uint32_t)(v & 0xffffffffu),
+                                             upscale);
+}
+
+static void MetalCompositorSetDrawableSize(MetalCompositorDrawableSize size)
+{
+    s_drawable_width = size.width;
+    s_drawable_height = size.height;
+    compositor_layer.drawableSize = CGSizeMake(size.width, size.height);
+}
+
+static int compositor_filter_mode_from_prefs(void)
+{
+    if (PrefsFindBool("scale_xbr")) return kCompositorFilterXBR;
+    if (PrefsFindBool("scale_nearest")) return kCompositorFilterNearest;
+    return kCompositorFilterBilinear;
+}
+
+// xBR output is about 1:1 with the screen; linear covers rounding there.
+static void MetalCompositorApplyLayerFilter(int mode)
+{
+    if (!compositor_layer) return;
+    NSString *filter = (mode == kCompositorFilterNearest) ? kCAFilterNearest
+                                                          : kCAFilterLinear;
+    compositor_layer.minificationFilter = filter;
+    compositor_layer.magnificationFilter = filter;
+}
+
+static const char *filter_mode_name(int mode)
+{
+    switch (mode) {
+        case kCompositorFilterNearest: return "nearest";
+        case kCompositorFilterXBR:     return "xbr";
+        default:                       return "linear";
+    }
+}
+
+// Live switch from the preferences UI. Present picks up the drawable size and
+// xBR path on its next frame.
+extern "C" void MetalCompositorApplyFilterModeFromPrefs(void)
+{
+    int mode = compositor_filter_mode_from_prefs();
+    atomic_store_explicit(&s_filter_mode, mode, memory_order_relaxed);
+    COMPOSITOR_LOG("MetalCompositorApplyFilterModeFromPrefs: filter=%s",
+                   filter_mode_name(mode));
+    if ([NSThread isMainThread]) {
+        MetalCompositorApplyLayerFilter(mode);
+    } else {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            MetalCompositorApplyLayerFilter(mode);
+        });
+    }
+}
+
+static bool MetalCompositorEnsureXBRResources(void)
+{
+    if (!compositor_xbr_pipeline) {
+        if (s_xbr_pipeline_failed || !compositor_library || !compositor_device) return false;
+        id<MTLFunction> vertexFunc = [compositor_library newFunctionWithName:@"compositor_vertex"];
+        id<MTLFunction> fragmentFunc = [compositor_library newFunctionWithName:@"compositor_fragment_xbr"];
+        if (!vertexFunc || !fragmentFunc) {
+            COMPOSITOR_ERR("xBR: FAILED — shader functions not found (vertex=%p fragment=%p)",
+                           vertexFunc, fragmentFunc);
+            s_xbr_pipeline_failed = true;
+            return false;
+        }
+        MTLRenderPipelineDescriptor *pipeDesc = [[MTLRenderPipelineDescriptor alloc] init];
+        pipeDesc.vertexFunction = vertexFunc;
+        pipeDesc.fragmentFunction = fragmentFunc;
+        pipeDesc.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+        NSError *pipeError = nil;
+        compositor_xbr_pipeline = [compositor_device newRenderPipelineStateWithDescriptor:pipeDesc
+                                                                                   error:&pipeError];
+        if (!compositor_xbr_pipeline) {
+            COMPOSITOR_ERR("xBR: FAILED — pipeline creation: %s",
+                           [[pipeError localizedDescription] UTF8String]);
+            s_xbr_pipeline_failed = true;
+            return false;
+        }
+        COMPOSITOR_LOG("xBR: pipeline created");
+    }
+
+    NSUInteger w = (NSUInteger)compositor_pixel_width;
+    NSUInteger h = (NSUInteger)compositor_pixel_height;
+    if (w == 0 || h == 0) return false;
+    if (!compositor_xbr_source ||
+        compositor_xbr_source.width != w || compositor_xbr_source.height != h) {
+        MTLTextureDescriptor *desc =
+            [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                               width:w
+                                                              height:h
+                                                           mipmapped:NO];
+        desc.storageMode = MTLStorageModePrivate;
+        desc.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+        compositor_xbr_source = [compositor_device newTextureWithDescriptor:desc];
+        if (!compositor_xbr_source) {
+            COMPOSITOR_ERR("xBR: FAILED — source texture %lux%lu",
+                           (unsigned long)w, (unsigned long)h);
+            return false;
+        }
+        COMPOSITOR_LOG("xBR: source texture %lux%lu", (unsigned long)w, (unsigned long)h);
+    }
+    return true;
 }
 
 static void MetalCompositorScaleLayerToDrawable(struct CompositeLayer *layer,
@@ -774,15 +924,15 @@ int MetalCompositorInit(int width, int height, int depth, int row_bytes,
     compositor_layer.device = compositor_device;
     compositor_layer.maximumDrawableCount = 3;         // triple buffering
     compositor_layer.framebufferOnly = YES;
+    int filterMode = compositor_filter_mode_from_prefs();
+    atomic_store_explicit(&s_filter_mode, filterMode, memory_order_relaxed);
+    bool useNearest = filterMode == kCompositorFilterNearest;
     MetalCompositorDrawableSize target_size =
         MetalCompositorCurrentDrawableSize(width, height);
-    compositor_layer.drawableSize = CGSizeMake(target_size.width, target_size.height);
+    MetalCompositorSetDrawableSize(target_size);
     // Always aspect-fit (letterbox), never crop.
     compositor_layer.contentsGravity = kCAGravityResizeAspect;
-
-    bool useNearest = PrefsFindBool("scale_nearest");
-    compositor_layer.minificationFilter = useNearest ? kCAFilterNearest : kCAFilterLinear;
-    compositor_layer.magnificationFilter = useNearest ? kCAFilterNearest : kCAFilterLinear;
+    MetalCompositorApplyLayerFilter(filterMode);
 
     {
         // The setter retains; release our +1 or it leaks per Resize.
@@ -956,7 +1106,7 @@ int MetalCompositorInit(int width, int height, int depth, int row_bytes,
                    texture_format_name(texFormat),
                    width, (unsigned long)texWidth,
                    [fragmentName UTF8String],
-                   useNearest ? "nearest" : "linear",
+                   filter_mode_name(filterMode),
                    compositor_use_fallback_texture ? " (fallback texture)" : "");
 
     // Prefer the snapshot's VBL cadence; the subscribe below may refresh it.
@@ -1107,6 +1257,36 @@ void *MetalCompositorGetGammaIdentityBuffer(void)
 
 // Present the 2D framebuffer plus the cached overlay.
 
+// Draws the guest framebuffer through its depth-specific pipeline (palette,
+// pixel format and display gamma) into the encoder's target.
+static void MetalCompositorEncodeFramebuffer(id<MTLRenderCommandEncoder> enc,
+                                             id<MTLBuffer> gamma_to_bind)
+{
+    [enc setRenderPipelineState:compositor_pipeline];
+    [enc setFragmentTexture:compositor_texture atIndex:0];
+
+    if (compositor_depth <= VIDEO_DEPTH_8BIT) {
+        uint8_t front = atomic_load_explicit(&s_palette_front_idx, memory_order_acquire);
+        [enc setFragmentBuffer:s_palette_buffers[front] offset:0 atIndex:0];
+        uint32_t bpp = (uint32_t)compositor_bits_per_pixel;
+        [enc setFragmentBytes:&bpp length:sizeof(bpp) atIndex:1];
+
+        [enc setFragmentBuffer:gamma_to_bind offset:0 atIndex:2];
+
+        uint32_t pw  = (uint32_t)compositor_pixel_width;
+        [enc setFragmentBytes:&pw  length:sizeof(pw)  atIndex:3];
+
+    } else if (compositor_depth == VIDEO_DEPTH_16BIT) {
+        [enc setFragmentBuffer:gamma_to_bind offset:0 atIndex:0];
+    } else if (compositor_depth == VIDEO_DEPTH_32BIT) {
+        // Sampler index 0 is a separate namespace from buffer index 0.
+        [enc setFragmentSamplerState:compositor_sampler atIndex:0];
+        [enc setFragmentBuffer:gamma_to_bind offset:0 atIndex:0];
+    }
+
+    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+}
+
 void MetalCompositorPresent(void)
 {
     if (!compositor_layer || !compositor_pipeline) return;
@@ -1146,9 +1326,33 @@ void MetalCompositorPresent(void)
                                                        : compositor_pitch)];
     }
 
+    // The drawable is larger than the framebuffer only in xBR mode with a
+    // view bigger than the framebuffer; otherwise this is the plain path.
+    MetalCompositorDrawableSize want =
+        MetalCompositorCurrentDrawableSize(compositor_pixel_width, compositor_pixel_height);
+    bool use_xbr = want.width != compositor_pixel_width ||
+                   want.height != compositor_pixel_height;
+    if (use_xbr && !MetalCompositorEnsureXBRResources()) {
+        use_xbr = false;
+        want.width = compositor_pixel_width;
+        want.height = compositor_pixel_height;
+    }
+    if (want.width != s_drawable_width || want.height != s_drawable_height) {
+        COMPOSITOR_LOG("MetalCompositorPresent: drawable %dx%d -> %dx%d (framebuffer %dx%d, %s)",
+                       s_drawable_width, s_drawable_height, want.width, want.height,
+                       compositor_pixel_width, compositor_pixel_height,
+                       use_xbr ? "xbr" : "direct");
+        MetalCompositorSetDrawableSize(want);
+    }
+
     id<CAMetalDrawable> drawable = [compositor_layer nextDrawable];
     if (!drawable) {
         return;
+    }
+    // A drawable vended before a size change can still have the old size.
+    if (use_xbr && drawable.texture.width == (NSUInteger)compositor_pixel_width &&
+        drawable.texture.height == (NSUInteger)compositor_pixel_height) {
+        use_xbr = false;
     }
 
     MTLRenderPassDescriptor *passDesc = [MTLRenderPassDescriptor renderPassDescriptor];
@@ -1160,36 +1364,37 @@ void MetalCompositorPresent(void)
     id<MTLCommandBuffer> cmdBuf = [compositor_queue commandBuffer];
     if (!cmdBuf) return;
 
-    id<MTLRenderCommandEncoder> enc = [cmdBuf renderCommandEncoderWithDescriptor:passDesc];
-    if (!enc) return;
-
-    [enc setRenderPipelineState:compositor_pipeline];
-    [enc setFragmentTexture:compositor_texture atIndex:0];
-
     // Shaders always read a LUT; identity covers pre-init / alloc failure.
     id<MTLBuffer> gamma_to_bind = gamma_lut_buffer ? gamma_lut_buffer
                                                    : gamma_identity_buffer;
 
-    if (compositor_depth <= VIDEO_DEPTH_8BIT) {
-        uint8_t front = atomic_load_explicit(&s_palette_front_idx, memory_order_acquire);
-        [enc setFragmentBuffer:s_palette_buffers[front] offset:0 atIndex:0];
-        uint32_t bpp = (uint32_t)compositor_bits_per_pixel;
-        [enc setFragmentBytes:&bpp length:sizeof(bpp) atIndex:1];
-
-        [enc setFragmentBuffer:gamma_to_bind offset:0 atIndex:2];
-
-        uint32_t pw  = (uint32_t)compositor_pixel_width;
-        [enc setFragmentBytes:&pw  length:sizeof(pw)  atIndex:3];
-
-    } else if (compositor_depth == VIDEO_DEPTH_16BIT) {
-        [enc setFragmentBuffer:gamma_to_bind offset:0 atIndex:0];
-    } else if (compositor_depth == VIDEO_DEPTH_32BIT) {
-        // Sampler index 0 is a separate namespace from buffer index 0.
-        [enc setFragmentSamplerState:compositor_sampler atIndex:0];
-        [enc setFragmentBuffer:gamma_to_bind offset:0 atIndex:0];
+    if (use_xbr) {
+        // Pass A: decode the framebuffer to RGB at framebuffer size.
+        MTLRenderPassDescriptor *srcDesc = [MTLRenderPassDescriptor renderPassDescriptor];
+        srcDesc.colorAttachments[0].texture = compositor_xbr_source;
+        srcDesc.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+        srcDesc.colorAttachments[0].storeAction = MTLStoreActionStore;
+        id<MTLRenderCommandEncoder> srcEnc = [cmdBuf renderCommandEncoderWithDescriptor:srcDesc];
+        if (!srcEnc) return;
+        MetalCompositorEncodeFramebuffer(srcEnc, gamma_to_bind);
+        [srcEnc endEncoding];
     }
 
-    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    id<MTLRenderCommandEncoder> enc = [cmdBuf renderCommandEncoderWithDescriptor:passDesc];
+    if (!enc) return;
+
+    if (use_xbr) {
+        // Pass B: xBR-upscale the decoded framebuffer into the drawable.
+        float sx = (float)drawable.texture.width / (float)compositor_pixel_width;
+        float sy = (float)drawable.texture.height / (float)compositor_pixel_height;
+        float scale = sx < sy ? sx : sy;
+        [enc setRenderPipelineState:compositor_xbr_pipeline];
+        [enc setFragmentTexture:compositor_xbr_source atIndex:0];
+        [enc setFragmentBytes:&scale length:sizeof(scale) atIndex:0];
+        [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    } else {
+        MetalCompositorEncodeFramebuffer(enc, gamma_to_bind);
+    }
 
     // Composite the overlay SubmitFrame last cached. Keeping it while an engine
     // pauses (e.g. between QADrawContextDelete and QADrawContextNew) avoids a
@@ -1209,6 +1414,22 @@ void MetalCompositorPresent(void)
     }
 
     [enc endEncoding];
+
+#if ACCEL_LOGGING_ENABLED
+    // Sampled GPU cost of the xBR frame, to check it stays well under a VBL.
+    if (use_xbr && compositor_logging_enabled) {
+        static uint32_t s_xbr_frames = 0;
+        if ((++s_xbr_frames % 600) == 1) {
+            NSUInteger dw = drawable.texture.width;
+            NSUInteger dh = drawable.texture.height;
+            [cmdBuf addCompletedHandler:^(id<MTLCommandBuffer> cb) {
+                COMPOSITOR_LOG("xBR: present GPU time %.2f ms (drawable %lux%lu)",
+                               (cb.GPUEndTime - cb.GPUStartTime) * 1000.0,
+                               (unsigned long)dw, (unsigned long)dh);
+            }];
+        }
+    }
+#endif
 
     [cmdBuf presentDrawable:drawable];
     [cmdBuf commit];
@@ -1269,9 +1490,11 @@ int MetalCompositorResize(int width, int height, int depth, int row_bytes,
         return -1;
     }
 
+    int filterMode = compositor_filter_mode_from_prefs();
+    atomic_store_explicit(&s_filter_mode, filterMode, memory_order_relaxed);
+    bool useNearest = filterMode == kCompositorFilterNearest;
     MetalCompositorDrawableSize target_size =
         MetalCompositorCurrentDrawableSize(width, height);
-    bool useNearest = PrefsFindBool("scale_nearest");
 
     CompositorDepthResources new_resources = {};
     if (MetalCompositorBuildDepthResources("MetalCompositorResize",
@@ -1308,11 +1531,12 @@ int MetalCompositorResize(int width, int height, int depth, int row_bytes,
     compositor_library = new_resources.library;
     compositor_pipeline = new_resources.pipeline;
     compositor_sampler = new_resources.sampler;
+    // Recreated at the new framebuffer size on the next xBR frame.
+    compositor_xbr_source = nil;
 
-    compositor_layer.drawableSize = CGSizeMake(target_size.width, target_size.height);
+    MetalCompositorSetDrawableSize(target_size);
     compositor_layer.contentsGravity = kCAGravityResizeAspect;
-    compositor_layer.minificationFilter = useNearest ? kCAFilterNearest : kCAFilterLinear;
-    compositor_layer.magnificationFilter = useNearest ? kCAFilterNearest : kCAFilterLinear;
+    MetalCompositorApplyLayerFilter(filterMode);
 
     {
         CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -1331,7 +1555,7 @@ int MetalCompositorResize(int width, int height, int depth, int row_bytes,
                    depth, compositor_bits_per_pixel,
                    texture_format_name(new_resources.tex_format),
                    [new_resources.fragment_name UTF8String],
-                   useNearest ? "nearest" : "linear",
+                   filter_mode_name(filterMode),
                    compositor_use_fallback_texture ? " (fallback texture)" : "");
 
     // The frame rate pref may have changed.
@@ -1393,6 +1617,11 @@ void MetalCompositorShutdown(void)
     compositor_layer    = nil;
     compositor_pipeline = nil;
     compositor_sampler  = nil;
+    compositor_xbr_pipeline = nil;
+    compositor_xbr_source   = nil;
+    s_xbr_pipeline_failed   = false;
+    s_drawable_width  = 0;
+    s_drawable_height = 0;
     compositor_texture  = nil;
     compositor_buffer   = nil;
     s_palette_buffers[0] = nil;

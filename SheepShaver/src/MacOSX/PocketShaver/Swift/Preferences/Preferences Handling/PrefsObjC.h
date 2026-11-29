@@ -79,6 +79,12 @@ extern "C"
 #endif
 void objc_set_catalyst_fullscreen(BOOL enable);
 
+// Apply the scale_nearest / scale_xbr prefs to the live Metal compositor.
+#ifdef __cplusplus
+extern "C"
+#endif
+void objc_apply_rendering_filter(void);
+
 // Catalyst only: height in points of the notch / menu-bar safe-area strip, from
 // AppKit's NSScreen (UIKit reports 0 in Catalyst). Returns 0 off Catalyst, on
 // notchless or external displays, and on macOS < 12.

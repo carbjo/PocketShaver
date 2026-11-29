@@ -213,6 +213,14 @@ extern "C" void objc_set_catalyst_fullscreen(BOOL enable) {
 #endif
 }
 
+// Defined in metal_compositor.mm.
+extern "C" void MetalCompositorApplyFilterModeFromPrefs(void);
+
+// Declared in PrefsObjC.h.
+extern "C" void objc_apply_rendering_filter(void) {
+	MetalCompositorApplyFilterModeFromPrefs();
+}
+
 // Used by the Metal compositor's window pinning. False off Catalyst.
 extern "C" bool catalyst_is_window_fullscreen(void) {
 #if TARGET_OS_MACCATALYST
