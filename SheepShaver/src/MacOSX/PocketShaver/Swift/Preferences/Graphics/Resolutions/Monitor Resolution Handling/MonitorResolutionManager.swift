@@ -360,29 +360,28 @@ public class MonitorResolutionManager: NSObject {
 	}
 
 	private static func getPixelAlignedResolutions(size: CGSize, margins: Margins? = nil) -> [MonitorResolutionOption] {
-		let mainScreen = UIScreen.main
-		let screenScale = Int(mainScreen.scale)
+		let screenScale = max(1, Int(UIScreen.main.scale))
+		let isPortraitSize = size.height > size.width
 
-		let screenWidth: Int
-		let screenHeight: Int
+		var pointSize = size
 		if let margins {
-			if size.height > size.width {
-				screenWidth = Int(size.width)
-				screenHeight = Int(size.width * margins.ratioWithFixedSide())
+			if isPortraitSize {
+				pointSize.height = size.width * margins.ratioWithFixedSide()
 			} else {
-				screenHeight = Int(size.height)
-				screenWidth = Int(size.height * margins.ratioWithFixedSide())
+				pointSize.width = size.height * margins.ratioWithFixedSide()
 			}
-		} else {
-			screenWidth = Int(size.width)
-			screenHeight = Int(size.height)
 		}
 
-		let pixelWidth = screenWidth*screenScale
-		let pixelHeight = screenHeight*screenScale
+		// Count physical panel pixels, not `points * scale`: they differ on Plus
+		// and mini iPhones. A size that doesn't divide by `scale` below (e.g.
+		// 1179 / 2) is still offered; the compositor shows it at exactly 2x on a
+		// whole-pixel origin with a 1 px border.
+		let pixelsPerPoint = UIScreen.pixelsPerPoint(portrait: isPortraitSize)
+		let pixelWidth = Int((pointSize.width * pixelsPerPoint.width).rounded())
+		let pixelHeight = Int((pointSize.height * pixelsPerPoint.height).rounded())
 
 		let isPortrait = UIScreen.isPortraitMode
-		let category: MonitorResolutionCategory = screenWidth < screenHeight ? .pixelAlignedPortrait : .pixelAlignedLandscape
+		let category: MonitorResolutionCategory = pixelWidth < pixelHeight ? .pixelAlignedPortrait : .pixelAlignedLandscape
 
 		var resolutions = [MonitorResolutionOption]()
 		for scale in (1..<screenScale + 1) {

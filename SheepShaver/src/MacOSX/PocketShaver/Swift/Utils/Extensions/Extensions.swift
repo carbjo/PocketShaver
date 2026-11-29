@@ -102,6 +102,35 @@ extension UIScreen {
 		size.width -= macCatalystNotchInset
 		return size
 	}
+
+	/// Physical panel pixels per point along the width and height of the given
+	/// orientation. Usually `scale` on both axes, but Plus and mini iPhones (and
+	/// any iPhone with Display Zoom) have fewer panel pixels than `bounds * scale`:
+	/// UIKit renders at `scale` and the display downsamples. Pixel alignment has
+	/// to target `nativeBounds` there. Must match the compositor's
+	/// `MetalCompositorPixelsPerPoint`.
+	static func pixelsPerPoint(portrait: Bool) -> CGSize {
+		let screen = main
+		let uniform = CGSize(width: screen.scale, height: screen.scale)
+		#if targetEnvironment(macCatalyst)
+		return uniform
+		#else
+		if UIDevice.isiOSAppOnMac {
+			return uniform
+		}
+		let points = portrait ? portraitModeSize : landscapeModeSize
+		let nativeSize = screen.nativeBounds.size
+		let nativeShort = min(nativeSize.width, nativeSize.height)
+		let nativeLong = max(nativeSize.width, nativeSize.height)
+		let pixels = portrait
+			? CGSize(width: nativeShort, height: nativeLong)
+			: CGSize(width: nativeLong, height: nativeShort)
+		guard points.width > 0, points.height > 0, pixels.width > 0, pixels.height > 0 else {
+			return uniform
+		}
+		return CGSize(width: pixels.width / points.width, height: pixels.height / points.height)
+		#endif
+	}
 }
 
 enum DeviceType {
