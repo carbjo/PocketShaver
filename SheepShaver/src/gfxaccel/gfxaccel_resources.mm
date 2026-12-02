@@ -140,15 +140,21 @@ extern "C" void *gfxaccel_resources_get_framebuffer_buffer(void *host_base, uint
 		return NULL;
 	}
 
+	// Older GPUs/iOS (e.g. A9 on iOS 15) also need a whole-page length and
+	// return nil otherwise. The framebuffer lives in vm_acquire_reserved()'s
+	// region, which is mapped well past the last partial page.
+	const NSUInteger wrap_length =
+		(NSUInteger)(((uintptr_t)length + page - 1) & ~(page - 1));
 	id<MTLBuffer> buf = [device newBufferWithBytesNoCopy:host_base
-	                                              length:length
+	                                              length:wrap_length
 	                                             options:MTLResourceStorageModeShared
 	                                         deallocator:nil];
 	if (buf == nil) {
 		fprintf(stderr, "[gfxaccel_resources] get_framebuffer_buffer: "
 		                "newBufferWithBytesNoCopy returned nil "
-		                "(host_base=%p length=%u)\n",
-		        host_base, (unsigned)length);
+		                "(host_base=%p length=%u wrap_length=%lu maxBufferLength=%lu)\n",
+		        host_base, (unsigned)length, (unsigned long)wrap_length,
+		        (unsigned long)device.maxBufferLength);
 		return NULL;
 	}
 
