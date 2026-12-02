@@ -94,11 +94,11 @@ void objc_update_sdl_ipad_mouse_setting(BOOL isOn) {
 }
 
 void objc_update_audio_enabled_setting(BOOL isEnabled) {
-	if (isEnabled) {
-		open_audio();
-	} else {
-		close_audio();
-	}
+	audio_set_host_output_enabled(isEnabled);
+}
+
+void objc_update_audio_mute_in_silent_mode_setting(BOOL mute) {
+	audio_set_mute_in_silent_mode(mute);
 }
 
 void objc_savePrefs(void) {
