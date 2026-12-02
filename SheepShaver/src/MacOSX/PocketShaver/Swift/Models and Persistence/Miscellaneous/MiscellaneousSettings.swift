@@ -123,12 +123,8 @@ class MiscellaneousSettings: Codable {
 	private(set) var keysJoystickHapticFeedback: Bool
 	private(set) var keysJoystickDeadZone: CGFloat
 	private(set) var skipPreferencesScreenAtLaunch: Bool
-	// Optional so settings saved before this option existed still decode.
-	private var cdromSpeed: CDROMSpeedSetting?
-
-	var cdromSpeedSetting: CDROMSpeedSetting {
-		cdromSpeed ?? .uncapped
-	}
+	private(set) var cdromSpeedSetting: CDROMSpeedSetting
+	private(set) var muteInSilentMode: Bool
 
 	var secondFingerClick: Bool {
 		twoFingerSteeringSetting != .off
@@ -208,7 +204,8 @@ class MiscellaneousSettings: Codable {
 		keysJoystickHapticFeedback = true
 		keysJoystickDeadZone = 0.25
 		skipPreferencesScreenAtLaunch = false
-		cdromSpeed = .uncapped
+		cdromSpeedSetting = .uncapped
+		muteInSilentMode = false
 	}
 
 	@MainActor
@@ -265,6 +262,7 @@ class MiscellaneousSettings: Codable {
 		MiscellaneousCachedSettings.isMouseHapticFeedbackOn = mouseHapticFeedback
 		MiscellaneousCachedSettings.rightClickSetting = rightClickSetting
 		MiscellaneousCachedSettings.cdromSpeedKilobytesPerSecond = cdromSpeedSetting.kilobytesPerSecond
+		MiscellaneousCachedSettings.muteInSilentMode = muteInSilentMode
 	}
 
 	@MainActor
@@ -311,6 +309,14 @@ class MiscellaneousSettings: Codable {
 	func set(audioEnabled: Bool) {
 		self.audioEnabled = audioEnabled
 
+		saveAsCurrent()
+	}
+
+	@MainActor
+	func set(muteInSilentMode: Bool) {
+		self.muteInSilentMode = muteInSilentMode
+
+		updateCachedResponses()
 		saveAsCurrent()
 	}
 
@@ -470,7 +476,7 @@ class MiscellaneousSettings: Codable {
 
 	@MainActor
 	func set(cdromSpeedSetting: CDROMSpeedSetting) {
-		self.cdromSpeed = cdromSpeedSetting
+		self.cdromSpeedSetting = cdromSpeedSetting
 
 		updateCachedResponses()
 		saveAsCurrent()
@@ -484,6 +490,8 @@ class MiscellaneousCachedSettings {
 	nonisolated(unsafe) static var rightClickSetting: RightClickSetting = .control
 	// Read by the emulator thread on every CD-ROM read.
 	nonisolated(unsafe) static var cdromSpeedKilobytesPerSecond: Int = 0
+	// Read by the audio backend whenever it opens the host device.
+	nonisolated(unsafe) static var muteInSilentMode = false
 }
 
 @objcMembers
@@ -511,6 +519,10 @@ public class MiscellaneousSettingsObjC: NSObject {
 	@MainActor
 	static func isAudioEnabled() -> Bool {
 		MiscellaneousSettings.current.audioEnabled
+	}
+
+	static func isMuteInSilentModeOn() -> Bool {
+		MiscellaneousCachedSettings.muteInSilentMode
 	}
 
 	static func isRelativeMouseTapToClickOn() -> Bool {
