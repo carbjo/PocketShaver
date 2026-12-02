@@ -65,6 +65,11 @@ void objc_update_audio_enabled_setting(BOOL isEnabled);
 #ifdef __cplusplus
 extern "C"
 #endif
+void objc_update_audio_mute_in_silent_mode_setting(BOOL mute);
+
+#ifdef __cplusplus
+extern "C"
+#endif
 void objc_savePrefs(void);
 
 // Keep SDL's rotation policy consistent with the selected boot layout.

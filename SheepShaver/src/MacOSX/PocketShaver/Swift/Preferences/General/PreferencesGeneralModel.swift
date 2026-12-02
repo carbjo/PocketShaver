@@ -151,6 +151,22 @@ class PreferencesGeneralModel {
 	}
 
 	@MainActor
+	var muteInSilentMode: Bool {
+		get {
+			miscSettings.muteInSilentMode
+		}
+		set {
+			let previousValue = miscSettings.muteInSilentMode
+			miscSettings.set(muteInSilentMode: newValue)
+
+			if mode == .duringEmulation,
+				newValue != previousValue {
+				objc_update_audio_mute_in_silent_mode_setting(newValue)
+			}
+		}
+	}
+
+	@MainActor
 	var showHints: Bool {
 		get {
 			miscSettings.showHints

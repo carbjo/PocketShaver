@@ -62,7 +62,8 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 
 		// audio
 		case audioEnabledToggle
-		case audioInformation
+		case audioMuteInSilentModeToggle
+		case audioInformation(showsSilentModeNote: Bool)
 
 		// hints
 		case hintsToggle
@@ -410,14 +411,20 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 					isOn: model.audioEnabled
 				) { [weak self] newValue in
 					self?.model.audioEnabled = newValue
+					self?.reloadData()
 				}
-			case .audioInformation:
-				var soundFromOtherAppsPrefix = ""
-				if UIDevice.deviceType != .mac {
-					soundFromOtherAppsPrefix = "Sound from other apps is lowered if audio is enabled during emulation. "
+			case .audioMuteInSilentModeToggle:
+				return PreferencesEnabledSettingCell(
+					title: "Mute in silent mode",
+					isOn: model.muteInSilentMode
+				) { [weak self] newValue in
+					self?.model.muteInSilentMode = newValue
+					self?.reloadData()
 				}
+			case .audioInformation(let showsSilentModeNote):
+				let silentModePrefix = showsSilentModeNote ? "PocketShaver will be muted in silent mode if audio output is speaker. " : ""
 				return PreferencesInformationCell(
-					text: "\(soundFromOtherAppsPrefix)Having trouble getting audio to work? Read the <link>setup guide</link>."
+					text: "\(silentModePrefix)Having trouble getting audio to work? Read the <link>setup guide</link>."
 				) { [weak self] in
 					self?.displaySetupInstructions()
 				}
@@ -597,9 +604,13 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		}
 
 		snapshot.appendSections([.audio])
+		snapshot.appendItems([.audioEnabledToggle])
+		let showsMuteInSilentModeToggle = UIDevice.deviceType != .mac && model.audioEnabled
+		if showsMuteInSilentModeToggle {
+			snapshot.appendItems([.audioMuteInSilentModeToggle])
+		}
 		snapshot.appendItems([
-			.audioEnabledToggle,
-			.audioInformation
+			.audioInformation(showsSilentModeNote: showsMuteInSilentModeToggle && model.muteInSilentMode)
 		])
 
 		if UIDevice.deviceType != .mac {

@@ -706,6 +706,18 @@ void NQDMetalInit(void)
     // latter can hit the gZeroPage intercept and return an unaligned global,
     // and newBufferWithBytesNoCopy needs a page-aligned pointer and length.
     uint8 *ram_host = RAMBaseHost;
+    // Older GPUs cap buffers well below large guest RAM sizes; the debug layer
+    // asserts instead of returning nil, so check first and stay on software.
+    if ((NSUInteger)RAMSize > nqd_device.maxBufferLength) {
+        NQD_ERR("NQDMetalInit: RAMSize=%u exceeds maxBufferLength=%lu; NQD acceleration disabled",
+                RAMSize, (unsigned long)nqd_device.maxBufferLength);
+        nqd_fillrect_pipeline = nil;
+        nqd_bitblt_scaled_pipeline = nil;
+        nqd_bitblt_pipeline = nil;
+        nqd_queue = nil;
+        nqd_device = nil;
+        return;
+    }
     nqd_ram_buffer = [nqd_device newBufferWithBytesNoCopy:ram_host
                                                    length:RAMSize
                                                   options:MTLResourceStorageModeShared
