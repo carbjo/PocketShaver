@@ -722,6 +722,7 @@ static void GLContextInitialize(GLContext *ctx, int width, int height)
 	ctx->fog_density = 1.0f;
 	ctx->fog_start = 0.0f;
 	ctx->fog_end = 1.0f;
+	ctx->fog_coord_source = 0x8452;  // GL_FRAGMENT_DEPTH
 
 	// ---- Viewport and scissor ----
 	ctx->viewport[0] = 0;
@@ -791,6 +792,12 @@ static void GLContextInitialize(GLContext *ctx, int width, int height)
 	ctx->polygon_mode_back = GL_FILL;
 	ctx->line_width = 1.0f;
 	ctx->point_size = 1.0f;
+	ctx->point_parameters[0] = 0.0f;  // GL_POINT_SIZE_MIN
+	ctx->point_parameters[1] = 64.0f; // GL_POINT_SIZE_MAX: the largest point drawn
+	ctx->point_parameters[2] = 1.0f;  // GL_POINT_FADE_THRESHOLD_SIZE
+	ctx->point_parameters[3] = 1.0f;  // GL_POINT_DISTANCE_ATTENUATION a, b, c
+	ctx->point_parameters[4] = 0.0f;
+	ctx->point_parameters[5] = 0.0f;
 	ctx->shade_model = GL_SMOOTH;
 
 	// ---- Polygon offset ----
@@ -1625,6 +1632,7 @@ uint32_t NativeAGLCopyContext(uint32_t src, uint32_t dst, uint32_t mask)
 	}
 	if (mask & GL_POINT_BIT) {
 		d->point_size = s->point_size;
+		memcpy(d->point_parameters, s->point_parameters, sizeof(d->point_parameters));
 		d->point_smooth = s->point_smooth;
 	}
 	if (mask & GL_LINE_BIT) {

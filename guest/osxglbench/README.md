@@ -50,7 +50,14 @@ clang -std=c89 -o /tmp/glbench guest/osxglbench/glbench.c -framework GLUT -frame
 
 On an M2 Max (2.1 Metal - 90.5) every test passes except `gl14.lod_bias_env`. Apple's driver ignores the texture-environment LOD bias (`glTexEnvf(GL_TEXTURE_FILTER_CONTROL, GL_TEXTURE_LOD_BIAS, ...)`) without raising an error. The per-texture bias works.
 
-## Baseline: the bridge today (2026-12-05)
+## Results
+
+**With the GL 1.4 bridge work (2026-12-05): 27 pass, 0 fail.** The bridge now reports "1.4 APPLE-bridge". The fixes in the run that went from 13 to 27:
+- slots 541–548 (point parameters, fog coordinate), 568–569 (multi-draw) and 570–585 (window position) are handled by the bridge instead of falling through to Apple's software renderer
+- the SDL-GPU shim gained mirrored repeat, `GL_GENERATE_MIPMAP`, constant-colour blend factors, texture-environment LOD bias, crossbar sources, attenuated point sizes and packed-depth textures with ARB_shadow compares in its Metal shader
+- points never drew at all on SDL-GPU: `GL_POINTS` is 0, which the shim read as "not inside glBegin"
+
+### Baseline before that work (2026-12-05)
 
 PocketShaverX Catalyst Release (SDL-GPU), Panther, Xcode Tools 1.5: **13 pass, 14 fail**. All `base.*` tests pass, so the harness works in the guest.
 

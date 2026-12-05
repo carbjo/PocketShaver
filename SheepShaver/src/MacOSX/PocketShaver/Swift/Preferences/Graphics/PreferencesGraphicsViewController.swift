@@ -11,6 +11,7 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 		case display
 		case frameRateSetting
 		case monitorResolutions
+		case graphicsAcceleration
 		case rendering
 		case gammaRampSetting
 	}
@@ -27,6 +28,9 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 		// monitorResolutions
 		case monitorResolutions(PreferencesGraphicsModel.MonitorResolutionsState)
 		case monitorResolutionsInformation(Bool)
+
+		// graphicsAcceleration
+		case graphicsAccelerationInfo
 
 		// rendering
 		case renderingFilterMode
@@ -157,6 +161,10 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 				return PreferencesInformationCell(
 					text: text
 				)
+			case .graphicsAccelerationInfo:
+				return PreferencesInformationCell(
+					text: "OpenGL 1.4 is supported."
+				)
 			case .displayMode:
 				return PreferencesGraphicsDisplayModeCell(
 					initialDisplayMode: model.displayMode
@@ -204,6 +212,8 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 				return "Frame rate setting"
 			case .monitorResolutions:
 				return "Monitor resolutions"
+			case .graphicsAcceleration:
+				return "Graphics acceleration"
 			case .rendering:
 				return "Rendering filter"
 			case .gammaRampSetting:
@@ -244,6 +254,11 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 			.monitorResolutionsInformation(model.monitorResolutionsState.willBootFromCD)
 		])
 
+#if POCKETSHAVERX
+		snapshot.appendSections([.graphicsAcceleration])
+		snapshot.appendItems([.graphicsAccelerationInfo])
+#endif
+
 		snapshot.appendSections([.rendering])
 		snapshot.appendItems([
 			.renderingFilterMode,
@@ -251,8 +266,6 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 		])
 
 #if !POCKETSHAVERX
-		// The SDLGPU presenter applies the guest's gamma table as-is; only the
-		// Metal compositor honors the linear/OS-defined choice
 		snapshot.appendSections([.gammaRampSetting])
 		snapshot.appendItems([
 			.gammaRampSetting,

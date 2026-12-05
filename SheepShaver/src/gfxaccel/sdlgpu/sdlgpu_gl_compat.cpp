@@ -112,6 +112,29 @@
 #ifndef GL_TEXTURE_MAX_LEVEL
 #define GL_TEXTURE_MAX_LEVEL 0x813D
 #endif
+#ifndef GL_GENERATE_MIPMAP
+#define GL_GENERATE_MIPMAP 0x8191
+#endif
+#define SDLGPUTEXTURELODBIAS 0x8501
+#define SDLGPUDEPTHTEXTUREMODE 0x884B
+#define SDLGPUTEXTURECOMPAREMODE 0x884C
+#define SDLGPUTEXTURECOMPAREFUNC 0x884D
+#define SDLGPUCOMPARERTOTEXTURE 0x884E
+#define SDLGPUPOINTSIZEMIN 0x8126
+#define SDLGPUPOINTSIZEMAX 0x8127
+#define SDLGPUPOINTFADETHRESHOLD 0x8128
+#define SDLGPUPOINTATTENUATION 0x8129
+/* Largest point the fixed-function path draws (GL_POINT_SIZE_RANGE). */
+#define SDLGPUMAXPOINTSIZE 64.0f
+#ifndef GL_CONSTANT_COLOR
+#define GL_CONSTANT_COLOR 0x8001
+#define GL_ONE_MINUS_CONSTANT_COLOR 0x8002
+#define GL_CONSTANT_ALPHA 0x8003
+#define GL_ONE_MINUS_CONSTANT_ALPHA 0x8004
+#endif
+#ifndef GL_MIRRORED_REPEAT
+#define GL_MIRRORED_REPEAT 0x8370
+#endif
 #ifndef GL_FOG_COORDINATE_SOURCE
 #define GL_FOG_COORDINATE_SOURCE 0x8450
 #define GL_FOG_COORDINATE 0x8451
@@ -153,7 +176,10 @@ struct CompatVertex {
 	float texcoord0[4];
 	float texcoord1[4];
 	float fog_coord;
-	float padding[3];
+	/* Point size for GL_POINTS (attenuated on the CPU); read with fog_coord
+	 * as attribute 5. */
+	float point_size;
+	float padding[2];
 	float eye_position[4];
 	/* Only read by translated vertex programs (GFXACCELHOSTATTRIBUTENORMAL
 	 * and up); the fixed-function pipeline stops at eye_position. */
@@ -301,6 +327,14 @@ struct TextureObject {
 	GLint wrap_r;
 	GLint max_level;
 	float lod_bias;
+	/* GL_GENERATE_MIPMAP (SGIS_generate_mipmap, core in 1.4): rebuild the
+	 * chain whenever level 0 changes. */
+	bool generate_mipmap;
+	/* ARB_depth_texture / ARB_shadow, see GFXACCELHOSTTEXTUREDEPTH. */
+	bool depth_texture;
+	GLint compare_mode;
+	GLint compare_func;
+	GLint depth_mode;
 	SDL_GPUTexture *texture;
 	SDL_GPUSampler *sampler;
 	bool sampler_dirty;
@@ -312,7 +346,8 @@ struct TextureObject {
 		: name(0), target(GL_TEXTURE_2D), width(0), height(0), depth(1), levels(1),
 		  internal_format(GL_RGBA8), min_filter(GL_NEAREST), mag_filter(GL_NEAREST),
 		  wrap_s(GL_REPEAT), wrap_t(GL_REPEAT), wrap_r(GL_REPEAT), max_level(1000),
-		  lod_bias(0.0f), texture(NULL), sampler(NULL), sampler_dirty(true),
+		  lod_bias(0.0f), generate_mipmap(false), depth_texture(false),
+		  compare_mode(GL_NONE), compare_func(GL_LEQUAL), depth_mode(GL_LUMINANCE), texture(NULL), sampler(NULL), sampler_dirty(true),
 		  presentation_y_flip(false), color_format(SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM)
 	{
 	}
@@ -348,10 +383,12 @@ struct TextureEnvironment {
 	GLfloat color[4];
 	GLfloat rgb_scale;
 	GLfloat alpha_scale;
+	/* GL_TEXTURE_FILTER_CONTROL's GL_TEXTURE_LOD_BIAS; adds to the texture's. */
+	GLfloat lod_bias;
 
 	TextureEnvironment()
 		: mode(GL_MODULATE), combine_rgb(GL_MODULATE), combine_alpha(GL_MODULATE),
-		  rgb_scale(1.0f), alpha_scale(1.0f)
+		  rgb_scale(1.0f), alpha_scale(1.0f), lod_bias(0.0f)
 	{
 		source_rgb[0] = GL_TEXTURE;
 		source_rgb[1] = GL_PREVIOUS;
@@ -507,6 +544,10 @@ struct FixedState {
 	double clear_depth;
 	GLint clear_stencil;
 	float point_size;
+	float point_size_min;
+	float point_size_max;
+	float point_fade_threshold;
+	float point_attenuation[3];
 	float line_width;
 	GLenum shade_model;
 	GLint unpack_alignment;
@@ -697,6 +738,8 @@ static std::vector<Matrix4> s_modelview_stack;
 static std::vector<Matrix4> s_projection_stack;
 static std::vector<Matrix4> s_texture_stack[SDLGPUTEXTUREUNITS];
 static GLenum s_begin_mode = 0;
+/* Inside glBegin/glEnd. s_begin_mode alone cannot say so: GL_POINTS is 0. */
+static bool s_in_begin = false;
 static std::vector<CompatVertex> s_vertices;
 /* A vector rather than a deque: clear() keeps the storage between flushes, where the
  * deque freed and re-allocated its blocks every frame (visible as madvise on iOS). */
@@ -1088,7 +1131,9 @@ FixedState::FixedState()
 	  normalize_enabled(false), color_material_enabled(false),
 	  color_material_mode(GL_AMBIENT_AND_DIFFUSE), color_sum_enabled(false),
 	  light_model_local_viewer(false), light_model_two_side(false),
-	  clear_depth(1.0), clear_stencil(0), point_size(1.0f), line_width(1.0f),
+	  clear_depth(1.0), clear_stencil(0), point_size(1.0f),
+	  point_size_min(0.0f), point_size_max(SDLGPUMAXPOINTSIZE), point_fade_threshold(1.0f),
+	  line_width(1.0f),
 	  shade_model(GL_SMOOTH), unpack_alignment(4), pack_alignment(4),
 	  raster_x(0.0f), raster_y(0.0f), raster_valid(false), pixel_zoom_x(1.0f), pixel_zoom_y(1.0f)
 {
@@ -1175,13 +1220,16 @@ FixedState::FixedState()
 	clear_color[1] = 0.0f;
 	clear_color[2] = 0.0f;
 	clear_color[3] = 0.0f;
+	point_attenuation[0] = 1.0f;
+	point_attenuation[1] = 0.0f;
+	point_attenuation[2] = 0.0f;
 }
 
 #if defined(GFXACCEL_USE_SHADERCROSS)
 static const char *s_ffp_shader =
 	"struct VSInput { float4 position : TEXCOORD0; float4 color : TEXCOORD1; "
 	"float4 secondary : TEXCOORD2; float4 tex0 : TEXCOORD3; "
-	"float4 tex1 : TEXCOORD4; float fogCoord : TEXCOORD5; float4 eye : TEXCOORD6; };\n"
+	"float4 tex1 : TEXCOORD4; float2 fogPoint : TEXCOORD5; float4 eye : TEXCOORD6; };\n"
 	"struct VSOutput { float4 position : SV_Position; float4 color : TEXCOORD0; "
 	"float4 secondary : TEXCOORD1; float4 tex0 : TEXCOORD2; float4 tex1 : TEXCOORD3; "
 	"float fogCoord : TEXCOORD4; float4 eye : TEXCOORD5;\n"
@@ -1191,36 +1239,46 @@ static const char *s_ffp_shader =
 	"float pointSize : PSIZE; };\n"
 	"VSOutput VSMain(VSInput input) { VSOutput output; output.position = input.position; "
 	"output.color = input.color; output.secondary = input.secondary; output.tex0 = input.tex0; "
-	"output.tex1 = input.tex1; output.fogCoord = input.fogCoord; output.eye = input.eye; "
-	"output.pointSize = 1.0; return output; }\n"
+	"output.tex1 = input.tex1; output.fogCoord = input.fogPoint.x; output.eye = input.eye; "
+	"output.pointSize = max(input.fogPoint.y, 1.0); return output; }\n"
 	"Texture2D Texture0 : register(t0, space2); SamplerState Sampler0 : register(s0, space2);\n"
 	"Texture2D Texture1 : register(t1, space2); SamplerState Sampler1 : register(s1, space2);\n"
 	"Texture3D Texture3 : register(t2, space2); SamplerState Sampler3 : register(s2, space2);\n"
 	"cbuffer FragmentData : register(b0, space3) { float4 U[24]; };\n"
-	"float4 SourceValue(int source, float4 texel, float4 primary, float4 previous, float4 constantColor) { "
+	"float4 SourceValue(int source, float4 texel, float4 primary, float4 previous, float4 constantColor, "
+	"float4 texel0, float4 texel1) { "
 	"if (source == 5890) return texel; if (source == 34167) return primary; "
-	"if (source == 34168) return previous; return constantColor; }\n"
+	"if (source == 34168) return previous; if (source == 33984) return texel0; "
+	"if (source == 33985) return texel1; return constantColor; }\n"
 	"float3 OperandRGB(float4 value, int operand) { if (operand == 769) return 1.0 - value.rgb; "
 	"if (operand == 770) return value.aaa; if (operand == 771) return 1.0 - value.aaa; return value.rgb; }\n"
 	"float OperandAlpha(float4 value, int operand) { if (operand == 771) return 1.0 - value.a; return value.a; }\n"
 	"float4 CombineUnit(float4 previous, float4 primary, float4 texel, float4 constantColor, "
-	"float4 flags, float4 combine, float4 source0, float4 source1, float4 source2) { "
+	"float4 flags, float4 combine, float4 source0, float4 source1, float4 source2, float4 texel0, float4 texel1) { "
 	"int mode = (int)flags.z; if (mode == 7681) return texel; if (mode == 8448) return previous * texel; "
 	"if (mode == 260) return saturate(previous + texel); if (mode == 8449) { "
 	"return float4(lerp(previous.rgb, texel.rgb, texel.a), previous.a); } if (mode != 34160) return previous * texel; "
-	"float4 a = SourceValue((int)source0.x, texel, primary, previous, constantColor); "
-	"float4 b = SourceValue((int)source0.y, texel, primary, previous, constantColor); "
-	"float4 c = SourceValue((int)source0.z, texel, primary, previous, constantColor); "
+	"float4 a = SourceValue((int)source0.x, texel, primary, previous, constantColor, texel0, texel1); "
+	"float4 b = SourceValue((int)source0.y, texel, primary, previous, constantColor, texel0, texel1); "
+	"float4 c = SourceValue((int)source0.z, texel, primary, previous, constantColor, texel0, texel1); "
 	"float3 ar = OperandRGB(a, (int)source1.y); float3 br = OperandRGB(b, (int)source1.z); "
 	"float3 cr = OperandRGB(c, (int)source1.w); float3 rgb; int rgbMode = (int)flags.w; "
 	"if (rgbMode == 7681) rgb = ar; else if (rgbMode == 260) rgb = ar + br; "
 	"else if (rgbMode == 34165) rgb = ar * cr + br * (1.0 - cr); else rgb = ar * br; "
-	"float4 aa = SourceValue((int)source0.w, texel, primary, previous, constantColor); "
-	"float4 ab = SourceValue((int)source1.x, texel, primary, previous, constantColor); "
+	"float4 aa = SourceValue((int)source0.w, texel, primary, previous, constantColor, texel0, texel1); "
+	"float4 ab = SourceValue((int)source1.x, texel, primary, previous, constantColor, texel0, texel1); "
 	"float alphaA = OperandAlpha(aa, (int)source2.x); float alphaB = OperandAlpha(ab, (int)source2.y); "
 	"float alpha; int alphaMode = (int)combine.x; if (alphaMode == 7681) alpha = alphaA; "
 	"else if (alphaMode == 260) alpha = alphaA + alphaB; else alpha = alphaA * alphaB; "
 	"return saturate(float4(rgb * combine.y, alpha * combine.z)); }\n"
+	"bool DepthPass(float r, float d, int func) { if (func == 512) return false; if (func == 513) return r < d; "
+	"if (func == 514) return r == d; if (func == 515) return r <= d; if (func == 516) return r > d; "
+	"if (func == 517) return r != d; if (func == 518) return r >= d; return true; }\n"
+	"float4 DepthTexel(float4 texel, float r, float4 params) { "
+	"float v = dot(round(texel.rgb * 255.0), float3(65536.0, 256.0, 1.0)) / 16777215.0; "
+	"if (params.y != 0.0) v = DepthPass(saturate(r), v, (int)params.z) ? 1.0 : 0.0; "
+	"int mode = (int)params.w; if (mode == 32841) return float4(v, v, v, v); if (mode == 6406) return float4(0, 0, 0, v); "
+	"return float4(v, v, v, 1.0); }\n"
 	"bool AlphaPass(float alpha, int func, float refValue) { if (func == 512) return false; "
 	"if (func == 513) return alpha < refValue; if (func == 514) return alpha == refValue; "
 	"if (func == 515) return alpha <= refValue; if (func == 516) return alpha > refValue; "
@@ -1230,9 +1288,11 @@ static const char *s_ffp_shader =
 	"float4 primary = input.color; float4 color = primary; float4 texel0 = float4(1,1,1,1); "
 	"if (U[5].x != 0.0) texel0 = Texture0.Sample(Sampler0, input.tex0.xy / input.tex0.w); "
 	"else if (U[5].y != 0.0) texel0 = Texture3.Sample(Sampler3, input.tex0.xyz / input.tex0.w); "
-	"if (U[5].x != 0.0 || U[5].y != 0.0) color = CombineUnit(color, primary, texel0, U[1], U[5], U[7], U[9], U[10], U[11]); "
-	"if (U[6].x != 0.0) { float4 texel1 = Texture1.Sample(Sampler1, input.tex1.xy / input.tex1.w); "
-	"color = CombineUnit(color, primary, texel1, U[2], U[6], U[8], U[12], U[13], U[14]); } "
+	"if (U[22].x != 0.0) texel0 = DepthTexel(texel0, input.tex0.z / input.tex0.w, U[22]); "
+	"float4 texel1 = float4(1,1,1,1); if (U[6].x != 0.0) texel1 = Texture1.Sample(Sampler1, input.tex1.xy / input.tex1.w); "
+	"if (U[23].x != 0.0) texel1 = DepthTexel(texel1, input.tex1.z / input.tex1.w, U[23]); "
+	"if (U[5].x != 0.0 || U[5].y != 0.0) color = CombineUnit(color, primary, texel0, U[1], U[5], U[7], U[9], U[10], U[11], texel0, texel1); "
+	"if (U[6].x != 0.0) color = CombineUnit(color, primary, texel1, U[2], U[6], U[8], U[12], U[13], U[14], texel0, texel1); "
 	"if (U[4].w != 0.0) color.rgb = saturate(color.rgb + input.secondary.rgb); "
 	"if (U[15].x != 0.0 && !AlphaPass(color.a, (int)U[4].y, U[3].x)) discard; "
 	"if (U[15].y != 0.0) { float fogFactor; int fogMode = (int)U[4].x; float fogValue = input.fogCoord; "
@@ -1581,6 +1641,8 @@ static SDL_GPUSamplerAddressMode SDLGPUMapAddressMode(GLint mode)
 {
 	if (mode == GL_CLAMP || mode == GL_CLAMP_TO_EDGE)
 		return SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+	if (mode == GL_MIRRORED_REPEAT)
+		return SDL_GPU_SAMPLERADDRESSMODE_MIRRORED_REPEAT;
 	return SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
 }
 
@@ -1631,6 +1693,13 @@ static SDL_GPUSampler *SDLGPUGetTextureSampler(TextureObject *object)
 	if (object->min_filter == GL_LINEAR_MIPMAP_LINEAR ||
 		object->min_filter == GL_NEAREST_MIPMAP_LINEAR)
 		info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+	/* Packed depth must not be blended between texels: the shader unpacks
+	   and compares one texel (GL allows that for GL_LINEAR on depth). */
+	if (object->depth_texture) {
+		info.min_filter = SDL_GPU_FILTER_NEAREST;
+		info.mag_filter = SDL_GPU_FILTER_NEAREST;
+		info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+	}
 	info.address_mode_u = SDLGPUMapAddressMode(object->wrap_s);
 	info.address_mode_v = SDLGPUMapAddressMode(object->wrap_t);
 	info.address_mode_w = SDLGPUMapAddressMode(object->wrap_r);
@@ -2581,8 +2650,24 @@ static SDL_GPUBlendFactor SDLGPUMapBlendFactor(GLenum factor)
 	case GL_DST_ALPHA: return SDL_GPU_BLENDFACTOR_DST_ALPHA;
 	case GL_ONE_MINUS_DST_ALPHA: return SDL_GPU_BLENDFACTOR_ONE_MINUS_DST_ALPHA;
 	case GL_SRC_ALPHA_SATURATE: return SDL_GPU_BLENDFACTOR_SRC_ALPHA_SATURATE;
+	/* SDL_GPU has no constant-alpha factors: those use the constant colour,
+	 * and SDLGPUBlendConstants broadcasts the constant alpha into it. */
+	case GL_CONSTANT_COLOR:
+	case GL_CONSTANT_ALPHA: return SDL_GPU_BLENDFACTOR_CONSTANT_COLOR;
+	case GL_ONE_MINUS_CONSTANT_COLOR:
+	case GL_ONE_MINUS_CONSTANT_ALPHA: return SDL_GPU_BLENDFACTOR_ONE_MINUS_CONSTANT_COLOR;
 	default: return SDL_GPU_BLENDFACTOR_ONE;
 	}
+}
+
+static bool SDLGPUConstantAlphaFactor(GLenum factor)
+{
+	return factor == GL_CONSTANT_ALPHA || factor == GL_ONE_MINUS_CONSTANT_ALPHA;
+}
+
+static bool SDLGPUConstantColorFactor(GLenum factor)
+{
+	return factor == GL_CONSTANT_COLOR || factor == GL_ONE_MINUS_CONSTANT_COLOR;
 }
 
 static SDL_GPUBlendOp SDLGPUMapBlendOp(GLenum operation)
@@ -2717,7 +2802,9 @@ static SDL_GPUGraphicsPipeline *SDLGPUGetPipeline(GLenum mode, bool has_depth)
 	attributes[3].offset = (Uint32)offsetof(CompatVertex, texcoord0);
 	attributes[4].offset = (Uint32)offsetof(CompatVertex, texcoord1);
 	attributes[5].offset = (Uint32)offsetof(CompatVertex, fog_coord);
-	attributes[5].format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT;
+	/* Fog coordinate and point size. Shaders built before the point size
+	 * (the precompiled DXIL/SPIR-V) read only the first float. */
+	attributes[5].format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
 	attributes[6].offset = (Uint32)offsetof(CompatVertex, eye_position);
 	attributes[GFXACCELHOSTATTRIBUTENORMAL].offset = (Uint32)offsetof(CompatVertex, normal);
 	attributes[GFXACCELHOSTATTRIBUTEWEIGHT].offset = (Uint32)offsetof(CompatVertex, weight);
@@ -2922,13 +3009,30 @@ static void SDLGPUFillFragmentUniforms(FragmentUniforms &uniforms)
 	TextureObject *bias_texture1 = SDLGPUGetSelectedTexture(1, false);
 	if (!s_state.texture_2d_enabled[0] && s_state.texture_3d_enabled[0])
 		bias_texture0 = SDLGPUGetSelectedTexture(0, true);
+	uniforms.data[15][2] = s_state.texenv[0].lod_bias;
+	uniforms.data[15][3] = s_state.texenv[1].lod_bias;
 	if (bias_texture0)
-		uniforms.data[15][2] = bias_texture0->lod_bias;
+		uniforms.data[15][2] += bias_texture0->lod_bias;
 	if (bias_texture1)
-		uniforms.data[15][3] = bias_texture1->lod_bias;
+		uniforms.data[15][3] += bias_texture1->lod_bias;
 	for (int plane = 0; plane < 6; plane++) {
 		for (int component = 0; component < 4; component++)
 			uniforms.data[16 + plane][component] = (float)s_state.clip_plane[plane][component];
+	}
+	/* Depth textures: x on, y compare (ARB_shadow), z compare function,
+	   w GL_DEPTH_TEXTURE_MODE. Only shaders built from sdlgpu_ffp_msl.h /
+	   sdlgpu_ffp.hlsl read these; the precompiled blobs predate them. */
+	for (int unit = 0; unit < 2; unit++) {
+		TextureObject *depth_texture = unit ? bias_texture1 : bias_texture0;
+		if (!s_state.texture_2d_enabled[unit] && !s_state.texture_rectangle_enabled[unit])
+			continue;
+		if (!depth_texture || !depth_texture->depth_texture)
+			continue;
+		uniforms.data[22 + unit][0] = 1.0f;
+		if (depth_texture->compare_mode == SDLGPUCOMPARERTOTEXTURE)
+			uniforms.data[22 + unit][1] = 1.0f;
+		uniforms.data[22 + unit][2] = (float)depth_texture->compare_func;
+		uniforms.data[22 + unit][3] = (float)depth_texture->depth_mode;
 	}
 }
 
@@ -3368,6 +3472,21 @@ static bool SDLGPUQueueVertices(GLenum mode, std::vector<CompatVertex> &vertices
 	draw.state.depth_far = s_state.depth_far;
 	std::memcpy(draw.state.scissor, s_state.scissor, sizeof(draw.state.scissor));
 	std::memcpy(draw.state.blend_color, s_state.blend_color, sizeof(draw.state.blend_color));
+	/* GL_CONSTANT_ALPHA factors run as constant-colour factors (see
+	 * SDLGPUMapBlendFactor), so the constant colour carries the alpha. A blend
+	 * that mixes both kinds keeps the colour. */
+	{
+		const GLenum factors[4] = { s_state.blend_src_rgb, s_state.blend_dst_rgb,
+			s_state.blend_src_alpha, s_state.blend_dst_alpha };
+		bool alpha_factor = false;
+		bool color_factor = false;
+		for (int factor = 0; factor < 4; factor++) {
+			alpha_factor = alpha_factor || SDLGPUConstantAlphaFactor(factors[factor]);
+			color_factor = color_factor || SDLGPUConstantColorFactor(factors[factor]);
+		}
+		if (alpha_factor && !color_factor)
+			draw.state.blend_color[0] = draw.state.blend_color[1] = draw.state.blend_color[2] = s_state.blend_color[3];
+	}
 	draw.state.stencil_ref = s_state.stencil_ref;
 	draw.state.scissor_enabled = s_state.scissor_enabled;
 	draw.state.generic_vertices = s_state.generic_vertices;
@@ -3678,7 +3797,7 @@ static void SDLGPUVertexAttribEntry(GLuint index, const GLfloat *value)
 	if (slot < 0)
 		return;
 	std::memcpy(s_state.current_attributes[slot], value, sizeof(s_state.current_attributes[slot]));
-	if (slot != GFXACCELHOSTATTRIBUTEPOSITION || s_begin_mode == 0)
+	if (slot != GFXACCELHOSTATTRIBUTEPOSITION || !s_in_begin)
 		return;
 	s_state.generic_vertices = true;
 	SDLGPUAppendAttributes();
@@ -3738,9 +3857,33 @@ static void SDLGPUApplyTexGen(int unit, const float object[4], const float eye[4
 	}
 }
 
+/* ARB_point_parameters (core in 1.4): size * sqrt(1 / (a + b d + c d^2)),
+ * d the eye distance, clamped to GL_POINT_SIZE_MIN/MAX and to what the
+ * pipeline draws. The fade threshold only matters with multisampling. */
+static float SDLGPUDerivedPointSize(const float *eye)
+{
+	float size = s_state.point_size;
+	const float *attenuation = s_state.point_attenuation;
+	if (attenuation[0] != 1.0f || attenuation[1] != 0.0f || attenuation[2] != 0.0f) {
+		float distance = std::sqrt(eye[0] * eye[0] + eye[1] * eye[1] + eye[2] * eye[2]);
+		float denominator = attenuation[0] + attenuation[1] * distance + attenuation[2] * distance * distance;
+		if (denominator > 0.0f)
+			size *= std::sqrt(1.0f / denominator);
+	}
+	if (size < s_state.point_size_min)
+		size = s_state.point_size_min;
+	if (size > s_state.point_size_max)
+		size = s_state.point_size_max;
+	if (size < 1.0f)
+		size = 1.0f;
+	if (size > SDLGPUMAXPOINTSIZE)
+		size = SDLGPUMAXPOINTSIZE;
+	return size;
+}
+
 static void SDLGPUAppendVertex(float x, float y, float z, float w)
 {
-	if (s_begin_mode == 0) {
+	if (!s_in_begin) {
 		SDLGPUSetError(GL_INVALID_OPERATION);
 		return;
 	}
@@ -3775,6 +3918,9 @@ static void SDLGPUAppendVertex(float x, float y, float z, float w)
 		vertex.fog_coord = s_state.current_fog_coord;
 	else
 		vertex.fog_coord = std::fabs(vertex.eye_position[2]);
+	vertex.point_size = 1.0f;
+	if (s_begin_mode == GL_POINTS)
+		vertex.point_size = SDLGPUDerivedPointSize(vertex.eye_position);
 	s_vertices.push_back(vertex);
 }
 
@@ -4648,18 +4794,19 @@ extern "C" void SDLGPUSetTexturePresentationYFlip(GLuint texture, bool enabled)
 
 extern "C" void SDLGPUglBegin(GLenum mode)
 {
-	if (s_begin_mode != 0) {
+	if (s_in_begin) {
 		SDLGPUSetError(GL_INVALID_OPERATION);
 		return;
 	}
 	s_begin_mode = mode;
+	s_in_begin = true;
 	s_state.generic_vertices = false;
 	s_vertices.clear();
 }
 
 extern "C" void SDLGPUglEnd(void)
 {
-	if (s_begin_mode == 0) {
+	if (!s_in_begin) {
 		SDLGPUSetError(GL_INVALID_OPERATION);
 		return;
 	}
@@ -4669,6 +4816,7 @@ extern "C" void SDLGPUglEnd(void)
 	SDLGPUQueueVertices(output_mode, output);
 	s_vertices.clear();
 	s_begin_mode = 0;
+	s_in_begin = false;
 }
 
 /* glEnd for an indexed draw: the vertices given since glBegin are the distinct
@@ -4676,7 +4824,7 @@ extern "C" void SDLGPUglEnd(void)
  * GL engine convert and submit a shared vertex once instead of once per use. */
 extern "C" void SDLGPUglEndIndexed(const GLuint *slots, GLsizei count)
 {
-	if (s_begin_mode == 0) {
+	if (!s_in_begin) {
 		SDLGPUSetError(GL_INVALID_OPERATION);
 		return;
 	}
@@ -4692,6 +4840,7 @@ extern "C" void SDLGPUglEndIndexed(const GLuint *slots, GLsizei count)
 		SDLGPUQueueVertices(mode, vertices, &indices);
 		s_vertices.clear();
 		s_begin_mode = 0;
+		s_in_begin = false;
 		return;
 	}
 	std::vector<CompatVertex> gathered;
@@ -4713,6 +4862,7 @@ extern "C" void SDLGPUglEndIndexed(const GLuint *slots, GLsizei count)
 	}
 	s_vertices.clear();
 	s_begin_mode = 0;
+	s_in_begin = false;
 }
 
 extern "C" void SDLGPUglVertex2f(GLfloat x, GLfloat y)
@@ -5042,6 +5192,31 @@ extern "C" void SDLGPUglPointSize(GLfloat size)
 	s_state.point_size = size;
 }
 
+extern "C" void SDLGPUglPointParameterfv(GLenum name, const GLfloat *parameters)
+{
+	if (!parameters)
+		return;
+	if (name == SDLGPUPOINTSIZEMIN)
+		s_state.point_size_min = parameters[0];
+	else if (name == SDLGPUPOINTSIZEMAX)
+		s_state.point_size_max = parameters[0];
+	else if (name == SDLGPUPOINTFADETHRESHOLD)
+		s_state.point_fade_threshold = parameters[0];
+	else if (name == SDLGPUPOINTATTENUATION)
+		std::memcpy(s_state.point_attenuation, parameters, sizeof(s_state.point_attenuation));
+	else
+		SDLGPUSetError(GL_INVALID_ENUM);
+}
+
+extern "C" void SDLGPUglPointParameterf(GLenum name, GLfloat parameter)
+{
+	if (name == SDLGPUPOINTATTENUATION) {
+		SDLGPUSetError(GL_INVALID_ENUM);
+		return;
+	}
+	SDLGPUglPointParameterfv(name, &parameter);
+}
+
 extern "C" void SDLGPUglLineWidth(GLfloat width)
 {
 	s_state.line_width = width;
@@ -5254,6 +5429,12 @@ extern "C" void SDLGPUglTexEnvi(GLenum, GLenum name, GLint parameter)
 
 extern "C" void SDLGPUglTexEnvf(GLenum target, GLenum name, GLfloat parameter)
 {
+	if (name == SDLGPUTEXTURELODBIAS) {
+		if (s_state.texenv[s_state.active_texture].lod_bias != parameter && !SDLGPUFlushPendingDraws())
+			return;
+		s_state.texenv[s_state.active_texture].lod_bias = parameter;
+		return;
+	}
 	if (name == GL_RGB_SCALE)
 		s_state.texenv[s_state.active_texture].rgb_scale = parameter;
 	else if (name == GL_ALPHA_SCALE)
@@ -5338,7 +5519,28 @@ extern "C" void SDLGPUglTexParameteri(GLenum target, GLenum name, GLint paramete
 	TextureObject *object = SDLGPUGetBoundTexture(target);
 	if (!object)
 		return;
+	if (name == GL_GENERATE_MIPMAP) {
+		object->generate_mipmap = parameter != 0;
+		return;
+	}
+	if (name == GFXACCELHOSTTEXTUREDEPTH) {
+		if (object->depth_texture == (parameter != 0))
+			return;
+		if (!SDLGPUFlushPendingDraws())
+			return;
+		object->depth_texture = parameter != 0;
+		object->sampler_dirty = true;
+		return;
+	}
 	GLint *value = NULL;
+	if (name == SDLGPUDEPTHTEXTUREMODE) value = &object->depth_mode;
+	else if (name == SDLGPUTEXTURECOMPAREMODE) value = &object->compare_mode;
+	else if (name == SDLGPUTEXTURECOMPAREFUNC) value = &object->compare_func;
+	if (value) {
+		if (*value != parameter && SDLGPUFlushPendingDraws())
+			*value = parameter;
+		return;
+	}
 	if (name == GL_TEXTURE_MIN_FILTER) value = &object->min_filter;
 	else if (name == GL_TEXTURE_MAG_FILTER) value = &object->mag_filter;
 	else if (name == GL_TEXTURE_WRAP_S) value = &object->wrap_s;
@@ -5370,6 +5572,29 @@ extern "C" void SDLGPUglTexParameterf(GLenum target, GLenum name, GLfloat parame
 	}
 #endif
 	SDLGPUglTexParameteri(target, name, (GLint)parameter);
+}
+
+static void SDLGPUGenerateMipmaps(TextureObject *object)
+{
+	if (!object || !object->texture || object->levels < 2)
+		return;
+	if (!SDLGPUFlushPendingDraws())
+		return;
+	SDL_GPUCommandBuffer *command = SDLGPUAcquireDeferredCommand();
+	if (!command)
+		return;
+	SDL_GenerateMipmapsForGPUTexture(command, object->texture);
+	for (int level = 0; level < object->levels; level++)
+		object->level_data[(size_t)level].defined = true;
+	object->sampler_dirty = true;
+}
+
+/* GL_GENERATE_MIPMAP: only 2D textures carry COLOR_TARGET usage, which SDL's
+ * mipmap generation needs. */
+static void SDLGPUAutoGenerateMipmaps(TextureObject *object, int level)
+{
+	if (object && object->generate_mipmap && level == 0 && object->target == GL_TEXTURE_2D)
+		SDLGPUGenerateMipmaps(object);
 }
 
 static void SDLGPUDefineTextureLevel(TextureObject *object, int level, int width,
@@ -5417,8 +5642,10 @@ extern "C" void SDLGPUglTexImage2D(GLenum target, GLint level, GLint internal_fo
 		return;
 	}
 	if (SDLGPUUploadTextureRegion(object, level, 0, 0, face, width, height, 1,
-		pixels, format, type, s_state.unpack_alignment, internal_format))
+		pixels, format, type, s_state.unpack_alignment, internal_format)) {
 		SDLGPUDefineTextureLevel(object, level, width, height, 1);
+		SDLGPUAutoGenerateMipmaps(object, level);
+	}
 }
 
 extern "C" void SDLGPUglTexImage3D(GLenum target, GLint level, GLint internal_format,
@@ -5476,8 +5703,10 @@ extern "C" void SDLGPUglTexSubImage2D(GLenum target, GLint level, GLint xoffset,
 	if (face < 0)
 		face = 0;
 	if (SDLGPUUploadTextureRegion(object, level, xoffset, yoffset, face, width, height, 1,
-		pixels, format, type, s_state.unpack_alignment, object->internal_format))
+		pixels, format, type, s_state.unpack_alignment, object->internal_format)) {
 		SDLGPUDefineUpdatedTextureLevel(object, level);
+		SDLGPUAutoGenerateMipmaps(object, level);
+	}
 }
 
 extern "C" void SDLGPUglTexSubImage3D(GLenum target, GLint level, GLint xoffset,
@@ -5498,18 +5727,7 @@ extern "C" void SDLGPUglTexSubImage3D(GLenum target, GLint level, GLint xoffset,
 
 extern "C" void SDLGPUglGenerateMipmap(GLenum target)
 {
-	TextureObject *object = SDLGPUGetBoundTexture(target);
-	if (!object || !object->texture)
-		return;
-	if (!SDLGPUFlushPendingDraws())
-		return;
-	SDL_GPUCommandBuffer *command = SDLGPUAcquireDeferredCommand();
-	if (!command)
-		return;
-	SDL_GenerateMipmapsForGPUTexture(command, object->texture);
-	for (int level = 0; level < object->levels; level++)
-		object->level_data[(size_t)level].defined = true;
-	object->sampler_dirty = true;
+	SDLGPUGenerateMipmaps(SDLGPUGetBoundTexture(target));
 }
 
 extern "C" void SDLGPUglGenFramebuffers(GLsizei count, GLuint *framebuffers)

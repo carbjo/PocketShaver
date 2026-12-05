@@ -39,7 +39,9 @@
 #define OSXQUARTZCALLTEXIMAGEPBUFFER 1020u
 #define OSXQUARTZCALLASSIGNDISPATCH 1022u
 #define OSXQUARTZCALLGETPARAMETER 1023u
-#define OSXQUARTZVERSION "1.3 APPLE-bridge"
+#define OSXQUARTZVERSION "1.4 APPLE-bridge"
+/* Embedded in libGL at OSXQUARTZSTRINGS, so at most 1023 characters: the
+ * renderer string starts 0x400 bytes later. */
 #define OSXQUARTZEXTENSIONS "GL_ARB_multitexture GL_ARB_texture_rectangle GL_EXT_texture_rectangle " \
 	"GL_ARB_texture_non_power_of_two GL_APPLE_client_storage GL_APPLE_packed_pixels GL_EXT_bgra GL_EXT_abgr " \
 	"GL_EXT_blend_func_separate GL_EXT_blend_minmax GL_EXT_blend_subtract GL_EXT_secondary_color GL_ARB_texture_env_combine " \
@@ -47,7 +49,9 @@
 	"GL_EXT_texture_edge_clamp GL_SGIS_texture_edge_clamp GL_ARB_texture_mirrored_repeat GL_EXT_texture_lod_bias " \
 	"GL_SGIS_generate_mipmap GL_EXT_texture_filter_anisotropic GL_ARB_texture_float GL_APPLE_float_pixels " \
 	"GL_ARB_fragment_program GL_ARB_vertex_program GL_ARB_texture_cube_map GL_EXT_texture_cube_map GL_EXT_texture3D " \
-	"GL_ARB_texture_compression GL_EXT_texture_compression_s3tc GL_APPLE_flush_render GL_APPLE_pixel_buffer GL_ARB_vertex_buffer_object"
+	"GL_ARB_texture_compression GL_EXT_texture_compression_s3tc GL_APPLE_flush_render GL_APPLE_pixel_buffer GL_ARB_vertex_buffer_object " \
+	"GL_EXT_blend_color GL_NV_blend_square GL_EXT_fog_coord GL_ARB_point_parameters GL_ARB_window_pos GL_EXT_multi_draw_arrays " \
+	"GL_EXT_stencil_wrap GL_ARB_depth_texture GL_ARB_shadow"
 
 #ifndef OSXGLBRIDGE
 #define OSXGLBRIDGE 0
@@ -95,6 +99,7 @@ void OsxGuestEngineTextureDelete(void *engine, OsxCpu *cpu, unsigned texture);
 void OsxGuestEngineAttachTexture(void *engine, OsxCpu *cpu, unsigned texture, uint32 width, uint32 height);
 void OsxGuestEngineCopyTexture(void *engine, OsxCpu *cpu, unsigned texture, uint32 width, uint32 height, uint32 internalformat, uint32 texturetarget);
 void OsxGuestEngineBlendSeparate(void *engine, OsxCpu *cpu, int separate);
+int OsxGuestEngineCoreCall(void *engine, OsxCpu *cpu, uint32 call);
 int OsxGuestEngineProgramCall(void *engine, OsxCpu *cpu, uint32 call);
 void OsxGuestEngineSamples(void *engine, OsxCpu *cpu, uint32 samples);
 int OsxGuestEngineAttributeCall(void *engine, OsxCpu *cpu, uint32 call);

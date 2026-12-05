@@ -118,6 +118,7 @@ struct GLMetalStateCache {
 	GLenum shade_model;
 	float line_width;
 	float point_size;
+	float point_parameters[6];
 	bool polygon_offset_fill;
 	bool polygon_offset_line;
 	bool polygon_offset_point;
@@ -268,6 +269,8 @@ static void GLMetalApplyScissorState(GLContext *ctx,GLMetalStateCache &C,
  * GL. */
 static GLint GLMetalMapTextureWrap(uint32_t w)
 {
+	if(w == 0x8370 /*GL_MIRRORED_REPEAT*/)
+		return 0x8370;
 	return (w == 0x2900 /*GL_CLAMP*/ || w == GL_CLAMP_TO_EDGE)
 		? GL_CLAMP_TO_EDGE : GL_REPEAT;
 }
@@ -1288,6 +1291,14 @@ static unsigned GLMetalApplyState(GLContext *ctx)
 		glPointSize(ctx->point_size);
 		C.point_size = ctx->point_size;
 	}
+	if(ext.PointParameterfv && (!cache_ok ||
+		memcmp(C.point_parameters,ctx->point_parameters,sizeof(C.point_parameters)) != 0)) {
+		ext.PointParameterfv(0x8126 /*GL_POINT_SIZE_MIN*/,&ctx->point_parameters[0]);
+		ext.PointParameterfv(0x8127 /*GL_POINT_SIZE_MAX*/,&ctx->point_parameters[1]);
+		ext.PointParameterfv(0x8128 /*GL_POINT_FADE_THRESHOLD_SIZE*/,&ctx->point_parameters[2]);
+		ext.PointParameterfv(0x8129 /*GL_POINT_DISTANCE_ATTENUATION*/,&ctx->point_parameters[3]);
+		memcpy(C.point_parameters,ctx->point_parameters,sizeof(C.point_parameters));
+	}
 
 #define APPLY_HOST_CAP(field, cap) \
   do { \
@@ -1476,7 +1487,7 @@ static unsigned GLMetalTexcoordMask(const GLContext *ctx,unsigned texture_unit_m
 }
 void GLMetalFlushImmediateMode(GLContext*ctx){
 	if(!ctx||!SharedMetalDevice()||ctx->im_vertices.empty())return;
-	if(ctx->fog_enabled)
+	if(ctx->fog_enabled && ctx->fog_coord_source != 0x8451 /*GL_FOG_COORDINATE*/)
 		GLMetalComputeFogDepth(ctx);
 	GLMetalBeginFrame(ctx);
 	if(!s_frame_active)return;
@@ -1545,7 +1556,7 @@ static bool GLMetalFlushIndexed(GLContext*ctx,uint32_t mode,std::vector<GLVertex
 	}
 	ctx->im_mode=mode;
 	ctx->im_vertices.swap(unique);
-	if(ctx->fog_enabled)
+	if(ctx->fog_enabled && ctx->fog_coord_source != 0x8451 /*GL_FOG_COORDINATE*/)
 		GLMetalComputeFogDepth(ctx);
 	GLMetalBeginFrame(ctx);
 	if(!s_frame_active){

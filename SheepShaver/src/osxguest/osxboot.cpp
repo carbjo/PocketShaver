@@ -1605,6 +1605,8 @@ static int OsxGuestPrepareQuartz(OsxMachine *machine, OsxHfsVolume *volume, OsxA
 		{0x332c, 0x3ba00f00}
 	};
 	static const char extensions[] = OSXQUARTZEXTENSIONS;
+	static_assert(sizeof(OSXQUARTZEXTENSIONS) <= OSXQUARTZRENDERERSTRING - OSXQUARTZSTRINGS,
+		"OSXQUARTZEXTENSIONS would run into the renderer string in libGL");
 	uint8 strings[OSXQUARTZSTRINGEND - OSXQUARTZSTRINGS];
 	OsxQuartzImage *library;
 	OsxQuartzImage *framework;

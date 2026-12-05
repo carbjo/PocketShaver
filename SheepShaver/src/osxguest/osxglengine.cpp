@@ -187,6 +187,25 @@ bool RaveGetLastCL8ColorTableRGBSnapshot(unsigned char *table)
 #define GUESTSTATEMAXCUBEMAPTEXTURESIZE 0x851cu
 #define GUESTSTATEMAX3DTEXTURESIZE 0x8073u
 #define GUESTTEXTUREBORDERCOLOR 0x1004u
+#define GUESTGENERATEMIPMAP 0x8191u
+#define GUESTDEPTHCOMPONENT 0x1902u
+#define GUESTDEPTHCOMPONENT16 0x81a5u
+#define GUESTDEPTHCOMPONENT32 0x81a7u
+#define GUESTTEXTUREFILTERCONTROL 0x8500u
+#define GUESTTEXTURELODBIAS 0x8501u
+#define GUESTSTATEMAXTEXTURELODBIAS 0x84fdu
+#define GUESTMAXTEXTURELODBIAS 15
+#define GUESTSTATEFOGCOORDINATESOURCE 0x8450u
+#define GUESTPOINTSIZEMIN 0x8126u
+#define GUESTPOINTSIZEMAX 0x8127u
+#define GUESTPOINTFADETHRESHOLD 0x8128u
+#define GUESTPOINTATTENUATION 0x8129u
+#define GUESTSLOTPOINTPARAMETERF 541u
+#define GUESTSLOTPOINTPARAMETERIV 544u
+#define GUESTSLOTFOGCOORDF 545u
+#define GUESTSLOTFOGCOORDDV 548u
+#define GUESTSLOTWINDOWPOS2D 570u
+#define GUESTSLOTWINDOWPOS3SV 585u
 #define GUESTTEXTUREKINDS 3
 #define GUESTKINDRECTANGLE 0
 #define GUESTKINDCUBEMAP 1
@@ -254,6 +273,8 @@ struct OsxGuestSharedTextures {
 	GLContext *holder;
 	uint32_t nexttexturename;
 	std::map<uint32_t, bool> intensitytextures;
+	/* ARB_depth_texture images (see GFXACCELHOSTTEXTUREDEPTH). */
+	std::map<uint32_t, bool> depthtextures;
 	int referencecount;
 };
 
@@ -971,8 +992,49 @@ static int OsxGuestStateQuery(GLContext *context, uint32 name, int *values)
 			values[0] = 0;
 		return 1;
 	case GUESTPROGRAMERRORPOSITION: values[0] = state->guestprogramerrorposition; return 1;
+	case GUESTSTATEMAXTEXTURELODBIAS: values[0] = GUESTMAXTEXTURELODBIAS; return 1;
+	case GUESTSTATEFOGCOORDINATESOURCE: values[0] = (int)context->fog_coord_source; return 1;
+	case GUESTPOINTSIZEMIN: values[0] = (int)context->point_parameters[0]; return 1;
+	case GUESTPOINTSIZEMAX: values[0] = (int)context->point_parameters[1]; return 1;
+	case GUESTPOINTFADETHRESHOLD: values[0] = (int)context->point_parameters[2]; return 1;
 	}
 	return 0;
+}
+
+/* glTexEnv(GL_TEXTURE_FILTER_CONTROL, GL_TEXTURE_LOD_BIAS) (EXT_texture_lod_bias,
+   core in 1.4). The shared engine has no state for it, so it goes straight to the
+   host's texture environment of the active unit. */
+static int OsxGuestFilterControlCall(GLContext *context, OsxCpu *cpu, uint32 sub)
+{
+	uint32 bits;
+	float value;
+	if (cpu->gpr[4] != GUESTTEXTUREFILTERCONTROL)
+		return 0;
+	if (cpu->gpr[5] != GUESTTEXTURELODBIAS) {
+		if (!context->last_error)
+			context->last_error = GL_INVALID_ENUM;
+		return 1;
+	}
+	if (sub == GL_SUB_TEX_ENVF)
+		value = OsxGuestEngineFloat(cpu, 1);
+	else if (sub == GL_SUB_TEX_ENVI)
+		value = (float)(int32)cpu->gpr[6];
+	else if (sub == GL_SUB_TEX_ENVIV)
+		value = (float)(int32)OsxGuestRead32(cpu->gpr[6]);
+	else {
+		bits = OsxGuestRead32(cpu->gpr[6]);
+		memcpy(&value, &bits, sizeof(value));
+	}
+	if (OsxGuestStateOf(context)->guestfaultraised)
+		return 1;
+	if (value > GUESTMAXTEXTURELODBIAS)
+		value = GUESTMAXTEXTURELODBIAS;
+	if (value < -GUESTMAXTEXTURELODBIAS)
+		value = -GUESTMAXTEXTURELODBIAS;
+	GfxAccelHostSelectTextureUnit(context->active_texture);
+	glTexEnvf(GUESTTEXTUREFILTERCONTROL, GUESTTEXTURELODBIAS, value);
+	GLMetalSelectTextureUnitZero();
+	return 1;
 }
 
 static uint32 OsxGuestStackWord(OsxCpu *cpu, uint32 offset)
@@ -988,6 +1050,194 @@ static void OsxGuestIntensityAlpha(uint8_t *bgrapixels, int bytecount)
 	int byteindex;
 	for (byteindex = 0; byteindex + 3 < bytecount; byteindex += 4)
 		bgrapixels[byteindex + 3] = bgrapixels[byteindex + 2];
+}
+
+static int OsxGuestDepthFormat(uint32 internalformat)
+{
+	return internalformat == GUESTDEPTHCOMPONENT || (internalformat >= GUESTDEPTHCOMPONENT16 && internalformat <= GUESTDEPTHCOMPONENT32);
+}
+
+/* One depth value as the BGRA texel of a depth texture: 24 bits, B the low
+   byte, R the high one (GFXACCELHOSTTEXTUREDEPTH). */
+static void OsxGuestPackDepth(float depth, uint8_t *texel)
+{
+	uint32 bits;
+	if (!(depth > 0))
+		depth = 0;
+	if (depth > 1)
+		depth = 1;
+	bits = (uint32)(depth * 16777215.0f + 0.5f);
+	texel[0] = (uint8_t)bits;
+	texel[1] = (uint8_t)(bits >> 8);
+	texel[2] = (uint8_t)(bits >> 16);
+	texel[3] = 255;
+}
+
+/* Guest GL_DEPTH_COMPONENT pixels of any scalar type, unpacked with the
+   context's unpack state, as packed depth texels. NULL pixels give depth 0. */
+static uint8_t *OsxGuestDepthTexels(GLContext *context, uint32 pixels, uint32 type, int width, int height)
+{
+	uint8_t *texels;
+	uint32 elementbytes;
+	uint32 rowbytes;
+	uint32 alignment;
+	uint32 address;
+	uint32 bits;
+	float depth;
+	int rowlength;
+	int row;
+	int column;
+	switch (type) {
+	case GL_FLOAT: case GL_UNSIGNED_INT: case GL_INT: elementbytes = 4; break;
+	case GL_UNSIGNED_SHORT: case GL_SHORT: elementbytes = 2; break;
+	case GL_UNSIGNED_BYTE: case GL_BYTE: elementbytes = 1; break;
+	default: return NULL;
+	}
+	texels = (uint8_t *)calloc((size_t)width * height, 4);
+	if (!texels || !pixels)
+		return texels;
+	rowlength = context->pixel_store.unpack_row_length > 0 ? context->pixel_store.unpack_row_length : width;
+	alignment = context->pixel_store.unpack_alignment > 0 ? (uint32)context->pixel_store.unpack_alignment : 4;
+	rowbytes = ((uint32)rowlength * elementbytes + alignment - 1) / alignment * alignment;
+	pixels += (uint32)context->pixel_store.unpack_skip_rows * rowbytes + (uint32)context->pixel_store.unpack_skip_pixels * elementbytes;
+	for (row = 0; row < height; row++) {
+		for (column = 0; column < width; column++) {
+			address = pixels + (uint32)row * rowbytes + (uint32)column * elementbytes;
+			switch (type) {
+			case GL_FLOAT: bits = OsxGuestRead32(address); memcpy(&depth, &bits, sizeof(depth)); break;
+			case GL_UNSIGNED_INT: depth = (float)((double)OsxGuestRead32(address) / 4294967295.0); break;
+			case GL_INT: depth = (float)((double)(int32)OsxGuestRead32(address) / 2147483647.0); break;
+			case GL_UNSIGNED_SHORT: depth = (float)OsxGuestRead16(address) / 65535.0f; break;
+			case GL_SHORT: depth = (float)(int16)OsxGuestRead16(address) / 32767.0f; break;
+			case GL_UNSIGNED_BYTE: depth = (float)OsxGuestRead8(address) / 255.0f; break;
+			default: depth = (float)(int8)OsxGuestRead8(address) / 127.0f; break;
+			}
+			OsxGuestPackDepth(depth, texels + ((size_t)row * width + column) * 4);
+		}
+	}
+	return texels;
+}
+
+/* Puts a level of packed depth texels into a 2D texture, or a region of one. */
+static void OsxGuestStoreDepth(GLContext *context, GLTextureObject *object, uint32 internalformat, int level, int xoffset, int yoffset, int width, int height, const uint8_t *texels, int image)
+{
+	OsxGuestSharedTextures *shared;
+	shared = OsxGuestStateOf(context)->sharedtextures;
+	if (image) {
+		if (!level) {
+			object->width = width;
+			object->height = height;
+		}
+		if (level > 0)
+			object->has_mipmaps = true;
+		if (level >= 0 && level < 32) {
+			object->level_width[level] = width;
+			object->level_height[level] = height;
+			object->level_internal_format[level] = internalformat;
+		}
+		object->internal_format = internalformat;
+		object->base_internal_format = GUESTDEPTHCOMPONENT;
+		object->internal_format_opaque = false;
+		GfxAccelHostUploadTexture(context, object, level, width, height, texels, width * height * 4);
+		shared->depthtextures[object->name] = true;
+		GfxAccelHostTextureParameter(context, context->active_texture, GL_TEXTURE_2D, object, GFXACCELHOSTTEXTUREDEPTH, 1);
+	} else
+		GfxAccelHostUploadSubTexture(context, object, level, xoffset, yoffset, width, height, texels, width * 4);
+	object->sampler_applied = false;
+}
+
+/* glTexImage2D / glTexSubImage2D with GL_DEPTH_COMPONENT pixels
+   (ARB_depth_texture, core in 1.4). */
+static int OsxGuestDepthImageCall(GLContext *context, GLTextureObject *object, uint32 internalformat, int level, int xoffset, int yoffset, int width, int height, uint32 format, uint32 type, uint32 pixels, int image)
+{
+	OsxGuestSharedTextures *shared;
+	uint8_t *texels;
+	shared = OsxGuestStateOf(context)->sharedtextures;
+	if (format != GUESTDEPTHCOMPONENT || (image ? !OsxGuestDepthFormat(internalformat) : !shared->depthtextures[object->name])) {
+		if (!context->last_error)
+			context->last_error = GL_INVALID_OPERATION;
+		return 1;
+	}
+	if (width <= 0 || height <= 0)
+		return 1;
+	texels = OsxGuestDepthTexels(context, pixels, type, width, height);
+	if (!texels) {
+		if (!context->last_error)
+			context->last_error = GL_INVALID_ENUM;
+		return 1;
+	}
+	if (!OsxGuestStateOf(context)->guestfaultraised)
+		OsxGuestStoreDepth(context, object, internalformat, level, xoffset, yoffset, width, height, texels, image);
+	free(texels);
+	return 1;
+}
+
+/* glCopyTexImage2D / glCopyTexSubImage2D into a depth texture: copies the
+   depth buffer, not colour. */
+static int OsxGuestCopyDepthCall(GLContext *context, OsxCpu *cpu, uint32 sub)
+{
+	OsxGuestSharedTextures *shared;
+	GLTextureObject *object;
+	uint8_t *texels;
+	float *depths;
+	uint32 internalformat;
+	int image;
+	int level;
+	int xoffset;
+	int yoffset;
+	int x;
+	int y;
+	int width;
+	int height;
+	int index;
+	if (cpu->gpr[4] != GL_TEXTURE_2D)
+		return 0;
+	object = OsxGuestBoundObject(context, GL_TEXTURE_2D);
+	if (!object)
+		return 0;
+	shared = OsxGuestStateOf(context)->sharedtextures;
+	image = sub == GL_SUB_COPY_TEX_IMAGE2D;
+	level = (int)cpu->gpr[5];
+	if (image) {
+		internalformat = cpu->gpr[6];
+		if (!OsxGuestDepthFormat(internalformat)) {
+			if (shared->depthtextures[object->name]) {
+				/* A colour image replaces the depth one. */
+				shared->depthtextures[object->name] = false;
+				GfxAccelHostTextureParameter(context, context->active_texture, GL_TEXTURE_2D, object, GFXACCELHOSTTEXTUREDEPTH, 0);
+			}
+			return 0;
+		}
+		xoffset = 0;
+		yoffset = 0;
+		x = (int)cpu->gpr[7];
+		y = (int)cpu->gpr[8];
+		width = (int)cpu->gpr[9];
+		height = (int)cpu->gpr[10];
+	} else {
+		if (!shared->depthtextures[object->name])
+			return 0;
+		internalformat = object->internal_format;
+		xoffset = (int)cpu->gpr[6];
+		yoffset = (int)cpu->gpr[7];
+		x = (int)cpu->gpr[8];
+		y = (int)cpu->gpr[9];
+		width = (int)cpu->gpr[10];
+		height = (int)OsxGuestStackWord(cpu, 56);
+	}
+	if (width <= 0 || height <= 0)
+		return 1;
+	depths = GfxAccelHostReadDepthRect(context, x, y, width, height);
+	texels = (uint8_t *)calloc((size_t)width * height, 4);
+	if (depths && texels) {
+		for (index = 0; index < width * height; index++)
+			OsxGuestPackDepth(depths[index] < 0 ? 0 : depths[index], texels + (size_t)index * 4);
+		OsxGuestStoreDepth(context, object, internalformat, level, xoffset, yoffset, width, height, texels, image);
+	}
+	free(depths);
+	free(texels);
+	GfxAccelHostInvalidateState(context);
+	return 1;
 }
 
 static int OsxGuestImageCall(GLContext *context, OsxCpu *cpu, uint32 sub)
@@ -1064,6 +1314,17 @@ static int OsxGuestImageCall(GLContext *context, OsxCpu *cpu, uint32 sub)
 			OsxGuestScalarPixel(type, 0, &elementbytes);
 			context->pixel_store.unpack_row_length = state->guestunpackrowbytes / ((int)elementbytes * OsxGuestPixelChannels(format, channels));
 		}
+	}
+	if (target == GL_TEXTURE_2D && (format == GUESTDEPTHCOMPONENT || (image && OsxGuestDepthFormat(internalformat)) ||
+		(!image && shared->depthtextures[object->name]))) {
+		OsxGuestDepthImageCall(context, object, internalformat, level, xoffset, yoffset, width, height, format, type, pixels, image);
+		context->pixel_store.unpack_row_length = savedrowlength;
+		return 1;
+	}
+	if (image && target == GL_TEXTURE_2D && shared->depthtextures[object->name]) {
+		/* A colour image replaces the depth one. */
+		shared->depthtextures[object->name] = false;
+		GfxAccelHostTextureParameter(context, context->active_texture, GL_TEXTURE_2D, object, GFXACCELHOSTTEXTUREDEPTH, 0);
 	}
 	if (image) {
 		intensity = format == GUESTPIXELFORMATLUMINANCE && internalformat >= GUESTINTERNALFORMATINTENSITYFIRST && internalformat <= GUESTINTERNALFORMATINTENSITYLAST;
@@ -1281,6 +1542,10 @@ static int OsxGuestParameterCall(GLContext *context, OsxCpu *cpu, uint32 sub)
 		object->wrap_s = (uint32)value;
 	else if (pname == GL_TEXTURE_WRAP_T)
 		object->wrap_t = (uint32)value;
+	/* GL_GENERATE_MIPMAP: the host rebuilds the chain on every level-0 upload,
+	   so the renderer may use the mip min-filters. */
+	if (pname == GUESTGENERATEMIPMAP && value != 0)
+		object->has_mipmaps = true;
 	object->sampler_applied = false;
 	GfxAccelHostTextureParameter(context, context->active_texture, target, object, pname, value);
 	return 1;
@@ -1413,6 +1678,11 @@ static int OsxGuestStateCall(GLContext *context, OsxCpu *cpu, uint32 sub)
 		OsxGuestEngineDispatch(cpu, sub, 4);
 		OsxGuestForgetDeletedTextures(context);
 		return 1;
+	case GL_SUB_TEX_ENVF:
+	case GL_SUB_TEX_ENVFV:
+	case GL_SUB_TEX_ENVI:
+	case GL_SUB_TEX_ENVIV:
+		return OsxGuestFilterControlCall(context, cpu, sub);
 	case GL_SUB_PIXEL_STOREI:
 		if (cpu->gpr[4] != GUESTUNPACKROWBYTES)
 			return 0;
@@ -1457,12 +1727,16 @@ static int OsxGuestStateCall(GLContext *context, OsxCpu *cpu, uint32 sub)
 		OsxGuestWrite32(cpu->gpr[7], bits);
 		return 1;
 	case GL_SUB_COPY_TEX_IMAGE2D:
+		if (OsxGuestCopyDepthCall(context, cpu, sub))
+			return 1;
 		if (kind < 0 || kind == GUESTKIND3D)
 			return 0;
 		GfxAccelHostBeginFrame(context);
 		OsxGuestCopyFramebufferToKindTexture(context, cpu->gpr[4], (int)cpu->gpr[5], cpu->gpr[6], (int)cpu->gpr[7], (int)cpu->gpr[8], (int)cpu->gpr[9], (int)cpu->gpr[10], 0, 0, 1);
 		return 1;
 	case GL_SUB_COPY_TEX_SUB_IMAGE2D:
+		if (OsxGuestCopyDepthCall(context, cpu, sub))
+			return 1;
 		if (kind < 0 || kind == GUESTKIND3D)
 			return 0;
 		GfxAccelHostBeginFrame(context);
@@ -1626,6 +1900,121 @@ void OsxGuestEngineBlendSeparate(void *engine, OsxCpu *cpu, int separate)
 		OsxGuestStateOf(context)->guestblenddstalpha = cpu->gpr[7];
 	}
 	GfxAccelHostInvalidateState(context);
+}
+
+static double OsxGuestArgumentFloat(OsxCpu *cpu, int index);
+static double OsxGuestReadDouble(uint32 address);
+
+/* Reads element index of a 1.4 call's arguments: from the array at r4 when
+   pointer is set, else from f1.. (doubles, floats) or r4.. (ints, shorts).
+   kind: 0 double, 1 float, 2 int, 3 short. */
+static float OsxGuestCallValue(OsxCpu *cpu, int kind, int pointer, uint32 address, int index)
+{
+	static const uint32 sizes[4] = { 8, 4, 4, 2 };
+	uint32 bits;
+	float single;
+	if (!pointer) {
+		if (kind <= 1)
+			return (float)OsxGuestArgumentFloat(cpu, 1 + index);
+		if (kind == 2)
+			return (float)(int32)cpu->gpr[4 + index];
+		return (float)(int16)cpu->gpr[4 + index];
+	}
+	address += sizes[kind] * (uint32)index;
+	if (kind == 0)
+		return (float)OsxGuestReadDouble(address);
+	if (kind == 1) {
+		bits = OsxGuestRead32(address);
+		memcpy(&single, &bits, sizeof(single));
+		return single;
+	}
+	if (kind == 2)
+		return (float)(int32)OsxGuestRead32(address);
+	return (float)(int16)OsxGuestRead16(address);
+}
+
+/* OpenGL 1.4 calls the shared engine has no GL_SUB for, by Apple dispatch slot:
+   541-544 glPointParameter{f,fv,i,iv}, 545-548 glFogCoord{f,fv,d,dv} and
+   570-585 glWindowPos{2,3}{d,f,i,s}[v]. Returns 0 for any other slot. */
+int OsxGuestEngineCoreCall(void *engine, OsxCpu *cpu, uint32 call)
+{
+	GLContext *context;
+	float values[3];
+	float depth;
+	uint32 pname;
+	int pointer;
+	int kind;
+	int count;
+	int index;
+	if (call < GUESTSLOTPOINTPARAMETERF || (call > GUESTSLOTFOGCOORDDV && call < GUESTSLOTWINDOWPOS2D) || call > GUESTSLOTWINDOWPOS3SV)
+		return 0;
+	OsxGuestEngineBind(engine, cpu);
+	context = (GLContext *)engine;
+	if (call <= GUESTSLOTPOINTPARAMETERIV) {
+		/* f, fv, i, iv: pname in r4, the value (or array) in f1 / r5. */
+		pname = cpu->gpr[4];
+		pointer = (call - GUESTSLOTPOINTPARAMETERF) & 1;
+		kind = call - GUESTSLOTPOINTPARAMETERF < 2 ? 1 : 2;
+		count = pname == GUESTPOINTATTENUATION ? 3 : 1;
+		if (pname < GUESTPOINTSIZEMIN || pname > GUESTPOINTATTENUATION || (count == 3 && !pointer)) {
+			if (!context->last_error)
+				context->last_error = GL_INVALID_ENUM;
+			return 1;
+		}
+		for (index = 0; index < count; index++) {
+			if (pointer)
+				values[index] = OsxGuestCallValue(cpu, kind, 1, cpu->gpr[5], index);
+			else if (kind == 1)
+				values[index] = OsxGuestEngineFloat(cpu, 1);
+			else
+				values[index] = (float)(int32)cpu->gpr[5];
+		}
+		if (OsxGuestStateOf(context)->guestfaultraised)
+			return 1;
+		if (count == 1 && values[0] < 0) {
+			if (!context->last_error)
+				context->last_error = GL_INVALID_VALUE;
+			return 1;
+		}
+		memcpy(&context->point_parameters[pname == GUESTPOINTATTENUATION ? 3 : pname - GUESTPOINTSIZEMIN], values, sizeof(float) * (size_t)count);
+		return 1;
+	}
+	if (call <= GUESTSLOTFOGCOORDDV) {
+		/* f, fv, d, dv */
+		pointer = (call - GUESTSLOTFOGCOORDF) & 1;
+		kind = call - GUESTSLOTFOGCOORDF < 2 ? 1 : 0;
+		values[0] = OsxGuestCallValue(cpu, kind, pointer, cpu->gpr[4], 0);
+		if (!OsxGuestStateOf(context)->guestfaultraised)
+			context->current_fog_coord = values[0];
+		return 1;
+	}
+	/* glWindowPos: the raster position in window coordinates, past every matrix.
+	   Slots run 2d, 2dv, 2f, 2fv, 2i, 2iv, 2s, 2sv, then the same for 3. */
+	index = (int)(call - GUESTSLOTWINDOWPOS2D);
+	count = index < 8 ? 2 : 3;
+	pointer = index & 1;
+	kind = (index & 7) >> 1;
+	values[2] = 0;
+	for (int component = 0; component < count; component++)
+		values[component] = OsxGuestCallValue(cpu, kind, pointer, cpu->gpr[4], component);
+	if (OsxGuestStateOf(context)->guestfaultraised)
+		return 1;
+	if (context->in_begin) {
+		if (!context->last_error)
+			context->last_error = GL_INVALID_OPERATION;
+		return 1;
+	}
+	depth = values[2] < 0 ? 0 : values[2] > 1 ? 1 : values[2];
+	context->raster_pos[0] = values[0];
+	context->raster_pos[1] = values[1];
+	context->raster_pos[2] = context->depth_range_near + depth * (context->depth_range_far - context->depth_range_near);
+	context->raster_pos[3] = 1;
+	for (index = 0; index < 4; index++) {
+		context->raster_color[index] = std::max(0.0f, std::min(1.0f, context->current_color[index]));
+		context->raster_texcoord[index] = context->current_texcoord[0][index];
+	}
+	context->raster_pos_valid = true;
+	return 1;
 }
 
 void OsxGuestEngineSamples(void *engine, OsxCpu *cpu, uint32 samples)

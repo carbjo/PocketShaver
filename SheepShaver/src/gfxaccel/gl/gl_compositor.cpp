@@ -338,6 +338,9 @@ void GfxGLExtLoad(GfxGLExt &e)
 	e.FogCoordf = (PFNGLFOGCOORDFPROC)GfxGLGetProcAddress("glFogCoordf");
 	if (!e.FogCoordf)
 		e.FogCoordf = (PFNGLFOGCOORDFPROC)GfxGLGetProcAddress("glFogCoordfEXT");
+	e.PointParameterfv = (GFXPFNGLPOINTPARAMETERFVPROC)GfxGLGetProcAddress("glPointParameterfv");
+	if (!e.PointParameterfv)
+		e.PointParameterfv = (GFXPFNGLPOINTPARAMETERFVPROC)GfxGLGetProcAddress("glPointParameterfvARB");
 	e.BlitFramebuffer = (GFXPFNGLBLITFRAMEBUFFERPROC)GfxGLGetProcAddress("glBlitFramebuffer");
 	if (!e.BlitFramebuffer)
 		e.BlitFramebuffer = (GFXPFNGLBLITFRAMEBUFFERPROC)GfxGLGetProcAddress("glBlitFramebufferEXT");

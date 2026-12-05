@@ -29,6 +29,7 @@
 #include "gfxaccel_resources.h"
 #include "osxglprofile.h"
 #include <map>
+#include <vector>
 #include <new>
 
 #define GLBRIDGEDEPTH32 0x85
@@ -283,6 +284,9 @@ struct OsxQuartzBridge {
 #define QUARTZSLOTDRAWRANGEELEMENTS 406
 #define QUARTZSLOTATTRIBUTEPOINTER 512
 #define QUARTZSLOTFOGCOORDPOINTER 549
+#define QUARTZSLOTDRAWARRAYS 66
+#define QUARTZSLOTMULTIDRAWARRAYS 568
+#define QUARTZSLOTMULTIDRAWELEMENTS 569
 #define QUARTZSLOTBINDBUFFER 643
 #define QUARTZSLOTDELETEBUFFERS 644
 #define QUARTZSLOTGENBUFFERS 645
@@ -399,7 +403,7 @@ static int OsxGuestQuartzCallDraws(uint32 call)
 	switch (call) {
 	case 1: case 4: case 5: case 7: case 9: case 10: case 11:
 	case 53: case 54: case 55: case 56: case 57:
-	case 66: case 68: case 69:
+	case 66: case 68: case 69: case QUARTZSLOTMULTIDRAWARRAYS: case QUARTZSLOTMULTIDRAWELEMENTS:
 	case 85: case 86: case 87: case 88:
 	case 238: case 239: case 240: case 241: case 242: case 243: case 244: case 245: case 246:
 	case 406:
@@ -1762,6 +1766,67 @@ static void OsxGuestQuartzChainAdvance(OsxQuartzBridge *bridge, OsxCpu *cpu, Osx
 	}
 }
 
+/* glMultiDrawArrays (mode, first[], count[], primcount) and glMultiDrawElements
+   (mode, count[], type, indices[], primcount): EXT_multi_draw_arrays, core in
+   1.4. Each piece is drawn as its own glDrawArrays / glDrawElements, with an
+   element buffer's offsets turned into guest addresses like slot 68's. The
+   arrays are read before anything is drawn, so a page fault, which runs the
+   trap again, cannot draw a piece twice. */
+static int OsxGuestQuartzMultiDraw(OsxQuartzBridge *bridge, OsxQuartzContext *context, OsxCpu *cpu, uint32 call)
+{
+	std::vector<uint32> firsts;
+	std::vector<uint32> counts;
+	OsxQuartzBuffer *buffer;
+	uint32 saved[5];
+	uint32 next;
+	uint32 primcount;
+	uint32 index;
+	uint32 base;
+	int elements;
+	elements = call == QUARTZSLOTMULTIDRAWELEMENTS;
+	primcount = elements ? cpu->gpr[8] : cpu->gpr[7];
+	if ((int32)primcount <= 0)
+		return 1;
+	if (primcount > 1u << 20)
+		primcount = 1u << 20;
+	firsts.resize(primcount);
+	counts.resize(primcount);
+	for (index = 0; index < primcount; index++) {
+		if (!OsxGuestCpuReadVirtual(cpu, (elements ? cpu->gpr[7] : cpu->gpr[5]) + index * 4, &firsts[index]) ||
+			!OsxGuestCpuReadVirtual(cpu, (elements ? cpu->gpr[5] : cpu->gpr[6]) + index * 4, &counts[index]))
+			return 1;
+	}
+	base = 0;
+	if (elements) {
+		buffer = OsxGuestQuartzBufferNamed(context, OsxGuestQuartzBufferBinding(context, QUARTZELEMENTBUFFER));
+		if (buffer && buffer->address)
+			base = buffer->address;
+	}
+	memcpy(saved, &cpu->gpr[4], sizeof(saved));
+	next = cpu->nextpc;
+	for (index = 0; index < primcount; index++) {
+		if ((int32)counts[index] <= 0)
+			continue;
+		cpu->gpr[4] = saved[0];
+		if (elements) {
+			/* glDrawElements(mode r4, count r5, type r6, indices r7) */
+			cpu->gpr[5] = counts[index];
+			cpu->gpr[6] = saved[2];
+			cpu->gpr[7] = firsts[index] + base;
+		} else {
+			/* glDrawArrays(mode r4, first r5, count r6) */
+			cpu->gpr[5] = firsts[index];
+			cpu->gpr[6] = counts[index];
+		}
+		OsxGl::OsxGuestEngineCall(context->gl, cpu, (uint32)OsxGuestQuartzEngineSub(elements ? QUARTZSLOTDRAWELEMENTS : QUARTZSLOTDRAWARRAYS));
+		if (cpu->nextpc != next)
+			break;
+	}
+	memcpy(&cpu->gpr[4], saved, sizeof(saved));
+	(void)bridge;
+	return 1;
+}
+
 static int OsxGuestQuartzGlCall(OsxQuartzBridge *bridge, OsxQuartzContext *context, OsxCpu *cpu, uint32 call)
 {
 	int sub;
@@ -1793,8 +1858,11 @@ static int OsxGuestQuartzGlCall(OsxQuartzBridge *bridge, OsxQuartzContext *conte
 			return 0;
 		return 1;
 	}
-	if (OsxGl::OsxGuestEngineProgramCall(context->gl, cpu, call) || OsxGl::OsxGuestEngineAttributeCall(context->gl, cpu, call))
+	if (OsxGl::OsxGuestEngineProgramCall(context->gl, cpu, call) || OsxGl::OsxGuestEngineAttributeCall(context->gl, cpu, call) ||
+		OsxGl::OsxGuestEngineCoreCall(context->gl, cpu, call))
 		return 1;
+	if (call == QUARTZSLOTMULTIDRAWARRAYS || call == QUARTZSLOTMULTIDRAWELEMENTS)
+		return OsxGuestQuartzMultiDraw(bridge, context, cpu, call);
 	if (call == 340 || call == 341 || call == 457 || call == 460)
 		return 1;
 	if (call == 470) {

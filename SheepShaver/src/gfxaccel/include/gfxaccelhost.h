@@ -20,6 +20,11 @@
 #define GFXACCELHOSTTEXTURE3D 0x806fu
 #define GFXACCELHOSTTEXTUREWRAPR 0x8072u
 #define GFXACCELHOSTCLAMP 0x2900u
+/* Private glTexParameteri name (not a GL enum): marks a 2D texture as an
+ * ARB_depth_texture image, 24-bit depth packed into BGRA (B low, R high).
+ * The SDL-GPU fixed-function shader unpacks it and does the ARB_shadow
+ * comparison. */
+#define GFXACCELHOSTTEXTUREDEPTH 0x7f000001u
 #define GFXACCELHOSTDEPTHOUTSIDE -1.0f
 #define GFXACCELHOSTTEXTURE2D 0x0de1u
 #define GFXACCELHOSTPROGRAMUNITS 8

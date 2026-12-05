@@ -157,6 +157,8 @@ void SDLGPUglOrtho(GLdouble left, GLdouble right, GLdouble bottom, GLdouble top,
                     GLdouble near_val, GLdouble far_val);
 void SDLGPUglPixelStorei(GLenum pname, GLint param);
 void SDLGPUglPointSize(GLfloat size);
+void SDLGPUglPointParameterf(GLenum name, GLfloat parameter);
+void SDLGPUglPointParameterfv(GLenum name, const GLfloat *parameters);
 void SDLGPUglPolygonMode(GLenum face, GLenum mode);
 void SDLGPUglPolygonOffset(GLfloat factor, GLfloat units);
 void SDLGPUglPopAttrib(void);
@@ -255,6 +257,7 @@ struct GfxGLExt {
 	SDLGPU_PFN_BLEND_COLOR BlendColor;
 	SDLGPU_PFN_BLEND_EQUATION BlendEquation;
 	SDLGPU_PFN_FOG_COORD_F FogCoordf;
+	void (*PointParameterfv)(GLenum, const GLfloat *);
 	void (*BlitFramebuffer)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
 	void (*RenderbufferStorageMultisample)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
 	SDLGPU_PFN_VERTEX_ATTRIB_4FV VertexAttrib4fv;
@@ -291,7 +294,8 @@ inline GfxGLExt &gfx_gl_ext()
 		SDLGPUglClientActiveTexture, SDLGPUglMultiTexCoord2f,
 		SDLGPUglMultiTexCoord4f, SDLGPUglSecondaryColor3f,
 		SDLGPUglBlendFuncSeparate, SDLGPUglBlendColor,
-		SDLGPUglBlendEquation, SDLGPUglFogCoordf, SDLGPUglBlitFramebuffer, NULL,
+		SDLGPUglBlendEquation, SDLGPUglFogCoordf, SDLGPUglPointParameterfv,
+		SDLGPUglBlitFramebuffer, NULL,
 		SDLGPUglVertexAttrib4fvARB, SDLGPUglEndIndexed, true, true
 	};
 	return ext;
@@ -387,6 +391,8 @@ void *GfxGLGetProcAddress(const char *name);
 #define glOrtho SDLGPUglOrtho
 #define glPixelStorei SDLGPUglPixelStorei
 #define glPointSize SDLGPUglPointSize
+#define glPointParameterf SDLGPUglPointParameterf
+#define glPointParameterfv SDLGPUglPointParameterfv
 #define glPolygonMode SDLGPUglPolygonMode
 #define glPolygonOffset SDLGPUglPolygonOffset
 #define glPopAttrib SDLGPUglPopAttrib

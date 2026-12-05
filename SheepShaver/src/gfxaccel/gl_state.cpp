@@ -1442,6 +1442,12 @@ void NativeGLFogf(GLContext *ctx, uint32_t pname, float param)
 	case GL_FOG_START:   ctx->fog_start   = param; break;
 	case GL_FOG_END:     ctx->fog_end     = param; break;
 	case GL_FOG_MODE:    ctx->fog_mode    = (uint32_t)param; break;
+	case 0x8450: /* GL_FOG_COORDINATE_SOURCE: GL_FOG_COORDINATE or GL_FRAGMENT_DEPTH */
+		if ((uint32_t)param == 0x8451 || (uint32_t)param == 0x8452)
+			ctx->fog_coord_source = (uint32_t)param;
+		else if (!ctx->last_error)
+			ctx->last_error = GL_INVALID_ENUM;
+		break;
 	default: ctx->last_error = GL_INVALID_ENUM; break;
 	}
 }
@@ -1813,6 +1819,7 @@ void NativeGLPushAttrib(GLContext *ctx, uint32_t mask)
 		entry.fog_density = ctx->fog_density;
 		entry.fog_start   = ctx->fog_start;
 		entry.fog_end     = ctx->fog_end;
+		entry.fog_coord_source = ctx->fog_coord_source;
 		memcpy(entry.fog_color, ctx->fog_color, 4 * sizeof(float));
 	}
 	if (mask & GL_TEXTURE_BIT) {
@@ -2044,6 +2051,7 @@ void NativeGLPopAttrib(GLContext *ctx)
 		ctx->fog_density = entry.fog_density;
 		ctx->fog_start   = entry.fog_start;
 		ctx->fog_end     = entry.fog_end;
+		ctx->fog_coord_source = entry.fog_coord_source;
 		memcpy(ctx->fog_color, entry.fog_color, 4 * sizeof(float));
 	}
 	if (mask & GL_TEXTURE_BIT) {
@@ -2365,6 +2373,7 @@ void GLContextInit(GLContext *ctx)
 	ctx->fog_density = 1.0f;
 	ctx->fog_start   = 0.0f;
 	ctx->fog_end     = 1.0f;
+	ctx->fog_coord_source = 0x8452;  // GL_FRAGMENT_DEPTH
 
 	// Lighting defaults
 	ctx->light_model_ambient[0] = 0.2f;
@@ -2432,6 +2441,12 @@ void GLContextInit(GLContext *ctx)
 	// Line / point
 	ctx->line_width = 1.0f;
 	ctx->point_size = 1.0f;
+	ctx->point_parameters[0] = 0.0f;  // GL_POINT_SIZE_MIN
+	ctx->point_parameters[1] = 64.0f; // GL_POINT_SIZE_MAX: the largest point drawn
+	ctx->point_parameters[2] = 1.0f;  // GL_POINT_FADE_THRESHOLD_SIZE
+	ctx->point_parameters[3] = 1.0f;  // GL_POINT_DISTANCE_ATTENUATION a, b, c
+	ctx->point_parameters[4] = 0.0f;
+	ctx->point_parameters[5] = 0.0f;
 
 	// Dither defaults on
 	ctx->dither = true;

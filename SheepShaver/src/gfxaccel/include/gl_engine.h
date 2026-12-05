@@ -1178,6 +1178,7 @@ struct GLAttribStackEntry {
     float    fog_start;
     float    fog_end;
     float    fog_color[4];
+    uint32_t fog_coord_source;
     // --- GL_TEXTURE_BIT ---
     int      saved_active_texture;
     GLTextureUnit saved_tex_units[4];
@@ -1404,6 +1405,10 @@ struct GLContext {
     float    fog_density;
     float    fog_start;
     float    fog_end;
+    /* GL_FOG_COORDINATE_SOURCE (EXT_fog_coord, core in 1.4): GL_FRAGMENT_DEPTH
+     * (0x8452) computes the coordinate from eye depth, GL_FOG_COORDINATE
+     * (0x8451) uses glFogCoord / the fog coordinate array. */
+    uint32_t fog_coord_source;
 
     // ---- Viewport and scissor ----
     int32_t  viewport[4];              // x, y, width, height
@@ -1489,6 +1494,9 @@ struct GLContext {
     uint32_t polygon_mode_back;
     float    line_width;
     float    point_size;
+    /* ARB_point_parameters (core in 1.4): GL_POINT_SIZE_MIN, GL_POINT_SIZE_MAX,
+     * GL_POINT_FADE_THRESHOLD_SIZE, GL_POINT_DISTANCE_ATTENUATION. */
+    float    point_parameters[6];
     uint32_t shade_model;              // GL_FLAT or GL_SMOOTH
 
     // ---- Polygon offset ----
