@@ -34,6 +34,8 @@
 
 #include <sys/sysctl.h>
 #include <Metal/Metal.h>
+#import <AVFoundation/AVFoundation.h>
+#import <objc/runtime.h>
 
 #if !defined(GFXACCEL_USE_SDLGPU)
 void VideoPresentFallback(void) {}
@@ -716,4 +718,35 @@ extern "C" void MetalCompositorReapplyWindowPinning(void)
 	else
 		dispatch_async(dispatch_get_main_queue(), apply);
 #endif
+}
+
+// SDL (2.32, and SDL 3) sets up its iOS audio session as Playback + DuckOthers, which turns
+// other apps' audio down for as long as our audio device is open. SDL has no
+// hint to avoid that, so rewrite the options it passes: mix with other apps
+// instead of ducking them. Playback still plays in silent mode.
+typedef BOOL (*SetCategoryModeOptionsIMP)(id, SEL, AVAudioSessionCategory, AVAudioSessionMode,
+										  AVAudioSessionCategoryOptions, NSError **);
+static SetCategoryModeOptionsIMP original_setCategory_mode_options = NULL;
+
+static BOOL no_duck_setCategory_mode_options(id self, SEL _cmd, AVAudioSessionCategory category,
+											 AVAudioSessionMode mode, AVAudioSessionCategoryOptions options,
+											 NSError **error)
+{
+	if ([category isEqualToString:AVAudioSessionCategoryPlayback]) {
+		options &= ~AVAudioSessionCategoryOptionDuckOthers;
+		options |= AVAudioSessionCategoryOptionMixWithOthers;
+	}
+	return original_setCategory_mode_options(self, _cmd, category, mode, options, error);
+}
+
+void install_audio_session_no_duck_hook(void)
+{
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		Method method = class_getInstanceMethod([AVAudioSession class], @selector(setCategory:mode:options:error:));
+		if (method) {
+			original_setCategory_mode_options =
+				(SetCategoryModeOptionsIMP)method_setImplementation(method, (IMP)no_duck_setCategory_mode_options);
+		}
+	});
 }

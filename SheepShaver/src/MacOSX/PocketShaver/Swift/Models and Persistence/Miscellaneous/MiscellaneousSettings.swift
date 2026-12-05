@@ -107,6 +107,12 @@ class MiscellaneousSettings: Codable {
 	private(set) var keysJoystickDeadZone: CGFloat
 	private(set) var skipPreferencesScreenAtLaunch: Bool
 	private(set) var enableJitIfSkipPreferencesScreenAtLaunch: Bool
+	// Optional so settings saved before this option existed still decode.
+	private var muteInSilentModeValue: Bool?
+
+	var muteInSilentMode: Bool {
+		muteInSilentModeValue ?? false
+	}
 
 	var secondFingerClick: Bool {
 		twoFingerSteeringSetting != .off
@@ -186,6 +192,7 @@ class MiscellaneousSettings: Codable {
 		keysJoystickDeadZone = 0.25
 		skipPreferencesScreenAtLaunch = false
 		enableJitIfSkipPreferencesScreenAtLaunch = false
+		muteInSilentModeValue = false
 	}
 
 	@MainActor
@@ -242,6 +249,7 @@ class MiscellaneousSettings: Codable {
 		MiscellaneousCachedSettings.framesPerSecond = frameRateSetting.frameRate
 		MiscellaneousCachedSettings.isMouseHapticFeedbackOn = mouseHapticFeedback
 		MiscellaneousCachedSettings.rightClickSetting = rightClickSetting
+		MiscellaneousCachedSettings.muteInSilentMode = muteInSilentMode
 	}
 
 	@MainActor
@@ -288,6 +296,14 @@ class MiscellaneousSettings: Codable {
 	func set(audioEnabled: Bool) {
 		self.audioEnabled = audioEnabled
 
+		saveAsCurrent()
+	}
+
+	@MainActor
+	func set(muteInSilentMode: Bool) {
+		self.muteInSilentModeValue = muteInSilentMode
+
+		updateCachedResponses()
 		saveAsCurrent()
 	}
 
@@ -463,6 +479,8 @@ class MiscellaneousCachedSettings {
 	nonisolated(unsafe) static var framesPerSecond: Int = 75
 	nonisolated(unsafe) static var isMouseHapticFeedbackOn = false
 	nonisolated(unsafe) static var rightClickSetting: RightClickSetting = .control
+	// Read by the audio backend whenever it opens the host device.
+	nonisolated(unsafe) static var muteInSilentMode = false
 }
 
 @objcMembers
@@ -490,6 +508,10 @@ public class MiscellaneousSettingsObjC: NSObject {
 	@MainActor
 	static func isAudioEnabled() -> Bool {
 		MiscellaneousSettings.current.audioEnabled
+	}
+
+	static func isMuteInSilentModeOn() -> Bool {
+		MiscellaneousCachedSettings.muteInSilentMode
 	}
 
 	static func isRelativeMouseTapToClickOn() -> Bool {

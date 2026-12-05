@@ -25,6 +25,10 @@
 #include "osxhost.h"
 #include "osxmachine.h"
 #include "bincue.h"
+#include <atomic>
+#include <chrono>
+#include <mutex>
+#include <thread>
 #ifdef ENABLE_EMULATOR_MONITOR
 #include "emulator_monitor.h"
 #endif
@@ -40,6 +44,8 @@ extern "C" void PocketShaverRemoveSDLPinchGestures(void);
 #include "OverlayViewControllerObjC.h"
 #include "MiscellaneousSettingsObjCCppHeader.h"
 #include "PreferencesViewControllerObjCCppHeader.h"
+// utils_ios.mm: keeps SDL's Playback audio session from ducking other apps
+void install_audio_session_no_duck_hook(void);
 #include "adb.h"
 #include "prefs.h"
 // clip_ios.mm: host clipboard through PocketShaver's clipboard sharing, which
@@ -1387,6 +1393,118 @@ void OsxGuestHostNetSend(void *network, const uint8 *packet, int length)
 #define AUDIOMARGINDIVISOR 200
 #define AUDIOCDVOLUME 128
 #define AUDIOCDBLOCK 8192
+#define AUDIOSILENTFRAMES 1024
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+#define AUDIOHOSTFORMAT SDL_AUDIO_S16BE
+#else
+#define AUDIOHOSTFORMAT AUDIO_S16MSB
+#endif
+
+/* Host output preferences (PocketShaver "Audio enabled" and "Mute in silent
+ * mode"). With host output off the guest keeps a working sound device: a
+ * silent sink drains the ring (and mixes CD audio into nothing) at the sample
+ * rate, and no host device, so no iOS audio session, is opened. */
+static std::atomic<unsigned> s_audioprefs(0);
+static unsigned s_audioopenprefs;
+struct OsxSilentSink {
+	std::thread thread;
+	std::mutex mutex;
+	std::atomic<int> quit;
+};
+static OsxSilentSink s_silentsink;
+#define OSXSILENTSTREAM ((void *)&s_silentsink)
+
+void OsxGuestAudioHostPrefsChanged(void)
+{
+	s_audioprefs.fetch_add(1, std::memory_order_relaxed);
+}
+
+int OsxGuestAudioHostStale(OsxAudio *audio)
+{
+	return audio->stream != NULL && s_audioopenprefs != s_audioprefs.load(std::memory_order_relaxed);
+}
+
+static int OsxGuestAudioHostOutputWanted(void)
+{
+#if TARGET_OS_IPHONE
+	return !objc_getSoundDisabled();
+#else
+	return 1;
+#endif
+}
+
+static void OsxGuestAudioSilentSink(OsxAudio *audio)
+{
+	uint8 block[AUDIOSILENTFRAMES * AUDIOFRAMEBYTES];
+	uint32 count;
+	std::chrono::steady_clock::time_point next;
+	std::chrono::steady_clock::time_point now;
+	const std::chrono::nanoseconds period((uint64)AUDIOSILENTFRAMES * 1000000000ull / audio->rate);
+	next = std::chrono::steady_clock::now();
+	while (!s_silentsink.quit.load()) {
+		/* Consume like a device would; OsxGuestAudioPoll bounds the level */
+		s_silentsink.mutex.lock();
+		count = audio->head - audio->tail;
+		if (count > sizeof(block))
+			count = sizeof(block);
+		audio->tail += count;
+		s_silentsink.mutex.unlock();
+		if (HaveAudioToMix_bincue()) {
+			memset(block, 0, sizeof(block));
+			MixAudio_bincue(block, sizeof(block));
+		}
+		next += period;
+		now = std::chrono::steady_clock::now();
+		if (next > now)
+			std::this_thread::sleep_until(next);
+		else if (now - next > 4 * period)
+			next = now; /* far behind (app suspended?): resync instead of bursting */
+	}
+}
+
+static void *OsxGuestAudioStartSilent(OsxAudio *audio)
+{
+	OpenAudio_bincue((int)audio->rate, AUDIOHOSTFORMAT, 2, 0, AUDIOCDVOLUME);
+	s_silentsink.quit.store(0);
+	try {
+		s_silentsink.thread = std::thread(OsxGuestAudioSilentSink, audio);
+	} catch (...) {
+		CloseAudio_bincue();
+		return NULL;
+	}
+	printf("Using silent audio output (host output disabled)\n");
+	return OSXSILENTSTREAM;
+}
+
+static int OsxGuestAudioCloseSilent(OsxAudio *audio)
+{
+	if (audio->stream != OSXSILENTSTREAM)
+		return 0;
+	s_silentsink.quit.store(1);
+	if (s_silentsink.thread.joinable())
+		s_silentsink.thread.join();
+	CloseAudio_bincue();
+	audio->stream = NULL;
+	return 1;
+}
+
+/* Common part of OsxGuestAudioStartHost: the silent sink when host output is
+ * off, else sets up the iOS audio session category. Returns the silent sink,
+ * or NULL to go on and open a host device. */
+static void *OsxGuestAudioPrepareHost(OsxAudio *audio)
+{
+	s_audioopenprefs = s_audioprefs.load(std::memory_order_relaxed);
+	if (!OsxGuestAudioHostOutputWanted())
+		return OsxGuestAudioStartSilent(audio);
+#if TARGET_OS_IPHONE
+	/* "ambient": muted by silent mode. "playback": plays in silent mode; the
+	 * hook turns SDL's DuckOthers into MixWithOthers. Other apps' audio
+	 * keeps its volume either way. */
+	SDL_SetHint(SDL_HINT_AUDIO_CATEGORY, objc_getMuteInSilentMode() ? "ambient" : "playback");
+	install_audio_session_no_duck_hook();
+#endif
+	return NULL;
+}
 
 #if SDL_VERSION_ATLEAST(3, 0, 0)
 static void SDLCALL OsxGuestAudioCallback(void *context, SDL_AudioStream *stream, int length, int total)
@@ -1434,16 +1552,24 @@ static void SDLCALL OsxGuestAudioCallback(void *context, SDL_AudioStream *stream
 
 void OsxGuestAudioLockHost(OsxAudio *audio)
 {
-	SDL_LockAudioStream((SDL_AudioStream *)audio->stream);
+	if (audio->stream == OSXSILENTSTREAM)
+		s_silentsink.mutex.lock();
+	else
+		SDL_LockAudioStream((SDL_AudioStream *)audio->stream);
 }
 
 void OsxGuestAudioUnlockHost(OsxAudio *audio)
 {
-	SDL_UnlockAudioStream((SDL_AudioStream *)audio->stream);
+	if (audio->stream == OSXSILENTSTREAM)
+		s_silentsink.mutex.unlock();
+	else
+		SDL_UnlockAudioStream((SDL_AudioStream *)audio->stream);
 }
 
 void OsxGuestAudioCloseHost(OsxAudio *audio)
 {
+	if (OsxGuestAudioCloseSilent(audio))
+		return;
 	if (audio->stream) {
 		SDL_DestroyAudioStream((SDL_AudioStream *)audio->stream);
 		CloseAudio_bincue();
@@ -1455,15 +1581,24 @@ void *OsxGuestAudioStartHost(OsxAudio *audio)
 {
 	SDL_AudioSpec spec;
 	SDL_AudioStream *stream;
+	void *silent;
+	silent = OsxGuestAudioPrepareHost(audio);
+	if (silent)
+		return silent;
 	if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
-		return NULL;
+		return OsxGuestAudioStartSilent(audio);
 	spec.freq = (int)audio->rate;
 	spec.format = SDL_AUDIO_S16BE;
 	spec.channels = 2;
 	OpenAudio_bincue(spec.freq, spec.format, spec.channels, 0, AUDIOCDVOLUME);
 	stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, OsxGuestAudioCallback, audio);
-	if (stream)
-		SDL_ResumeAudioStreamDevice(stream);
+	if (stream == NULL) {
+		/* Keep the guest's sound hardware running without the host device */
+		fprintf(stderr, "WARNING: Cannot open audio: %s\n", SDL_GetError());
+		CloseAudio_bincue();
+		return OsxGuestAudioStartSilent(audio);
+	}
+	SDL_ResumeAudioStreamDevice(stream);
 	return stream;
 }
 #else
@@ -1487,16 +1622,24 @@ static void OsxGuestAudioCallback(void *context, Uint8 *stream, int length)
 
 void OsxGuestAudioLockHost(OsxAudio *audio)
 {
-	SDL_LockAudio();
+	if (audio->stream == OSXSILENTSTREAM)
+		s_silentsink.mutex.lock();
+	else
+		SDL_LockAudio();
 }
 
 void OsxGuestAudioUnlockHost(OsxAudio *audio)
 {
-	SDL_UnlockAudio();
+	if (audio->stream == OSXSILENTSTREAM)
+		s_silentsink.mutex.unlock();
+	else
+		SDL_UnlockAudio();
 }
 
 void OsxGuestAudioCloseHost(OsxAudio *audio)
 {
+	if (OsxGuestAudioCloseSilent(audio))
+		return;
 	if (audio->stream) {
 		SDL_CloseAudio();
 		CloseAudio_bincue();
@@ -1507,8 +1650,13 @@ void OsxGuestAudioCloseHost(OsxAudio *audio)
 void *OsxGuestAudioStartHost(OsxAudio *audio)
 {
 	SDL_AudioSpec spec;
+	void *silent;
+	silent = OsxGuestAudioPrepareHost(audio);
+	if (silent)
+		return silent;
 	if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0)
-		return NULL;
+		return OsxGuestAudioStartSilent(audio);
+	memset(&spec, 0, sizeof(spec));
 	spec.freq = (int)audio->rate;
 	spec.format = AUDIO_S16MSB;
 	spec.channels = 2;
@@ -1516,8 +1664,12 @@ void *OsxGuestAudioStartHost(OsxAudio *audio)
 	spec.callback = OsxGuestAudioCallback;
 	spec.userdata = audio;
 	OpenAudio_bincue(spec.freq, spec.format, spec.channels, 0, AUDIOCDVOLUME);
-	if (SDL_OpenAudio(&spec, NULL) < 0)
-		return NULL;
+	if (SDL_OpenAudio(&spec, NULL) < 0) {
+		/* Keep the guest's sound hardware running without the host device */
+		fprintf(stderr, "WARNING: Cannot open audio: %s\n", SDL_GetError());
+		CloseAudio_bincue();
+		return OsxGuestAudioStartSilent(audio);
+	}
 	SDL_PauseAudio(0);
 	return audio;
 }

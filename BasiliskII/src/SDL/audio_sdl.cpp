@@ -29,6 +29,13 @@
 #include "user_strings.h"
 #include "audio.h"
 #include "audio_defs.h"
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#if TARGET_OS_IPHONE
+#include "MiscellaneousSettingsObjCCppHeader.h"
+#include "utils_ios.h"
+#endif
 
 #if defined(QD3D_AUDIO_LOGGING_ENABLED) && QD3D_AUDIO_LOGGING_ENABLED
 #include "gfx_log.h"
@@ -79,10 +86,27 @@ static int speaker_volume = MAC_MAX_VOLUME;
 static bool main_mute = false;
 static bool speaker_mute = false;
 
+// Host output state. When host output is off, the guest still gets a working
+// sound device: a "silent sink" thread clocks the stream at the real sample
+// rate and discards the data, so iOS never activates an audio session and
+// other apps' audio is left alone.
+static bool audio_initialized = false;				// AudioInit() set up classic audio (not done for the Mac OS X guest)
+static bool host_output_wanted = true;				// User setting "Audio enabled"
+static bool mute_in_silent_mode = false;			// User setting "Mute in silent mode"
+#ifndef USE_SDL1
+static SDL_AudioSpec host_spec;						// Format of the stream (and of the host device, when open)
+static bool host_device_open = false;				// SDL device open (vs. silent sink running)
+static SDL_Thread *silent_sink_thread = NULL;
+static SDL_atomic_t silent_sink_quit;
+static SDL_mutex *output_mutex = NULL;				// Held while swapping device <-> silent sink, and by the sink while it consumes
+#endif
+
 // Prototypes
 static void stream_func(void *arg, uint8 *stream, int stream_len);
 #ifndef USE_SDL1
 static int audio_prefetch_func(void *arg);
+static bool start_host_output(void);
+static void stop_host_output(void);
 #endif
 static int get_audio_volume();
 
@@ -131,37 +155,25 @@ static bool open_sdl_audio(void)
 	                audio_spec.channels, audio_spec.samples,
 	                AudioStatus.num_sources);
 
+#ifdef USE_SDL1
 	// Open the audio device, forcing the desired format
 	if (SDL_OpenAudio(&audio_spec, NULL) < 0) {
 		fprintf(stderr, "WARNING: Cannot open audio: %s\n", SDL_GetError());
 		return false;
 	}
 
-#if SDL_VERSION_ATLEAST(2,0,0)
-	// HACK: workaround a bug in SDL pre-2.0.6 (reported via https://bugzilla.libsdl.org/show_bug.cgi?id=3710 )
-	// whereby SDL does not update audio_spec.size
-	if (audio_spec.size == 0) {
-		audio_spec.size = (SDL_AUDIO_BITSIZE(audio_spec.format) / 8) * audio_spec.channels * audio_spec.samples;
-	}
-#endif
-
 #if defined(BINCUE)
 	OpenAudio_bincue(audio_spec.freq, audio_spec.format, audio_spec.channels,
 	audio_spec.silence, get_audio_volume());
 #endif
 
-#if SDL_VERSION_ATLEAST(2,0,0)
-	const char * driver_name = SDL_GetCurrentAudioDriver();
-#else
 	char driver_name[32];
 	SDL_AudioDriverName(driver_name, sizeof(driver_name) - 1);
-#endif
-	printf("Using SDL/%s audio output\n", driver_name ? driver_name : "");
+	printf("Using SDL/%s audio output\n", driver_name);
 	silence_byte = audio_spec.silence;
 
 	audio_frames_per_block = audio_spec.samples;
 
-#ifdef USE_SDL1
 	audio_callback_bytes = audio_spec.size;
 	audio_mix_buf = (uint8*)malloc(audio_spec.size);
 	if (!audio_mix_buf) {
@@ -169,53 +181,176 @@ static bool open_sdl_audio(void)
 		return false;
 	}
 	SDL_PauseAudio(0);
+	return true;
 #else
+	// SDL_OpenAudio() without an "obtained" spec converts to exactly this
+	// format, so block size and silence value are known up front. The silent
+	// sink, which opens no device, needs them as well.
+	audio_spec.size = (SDL_AUDIO_BITSIZE(audio_spec.format) / 8) * audio_spec.channels * audio_spec.samples;
+	audio_spec.silence = (audio_spec.format == AUDIO_U8) ? 0x80 : 0;
+	host_spec = audio_spec;
+	silence_byte = audio_spec.silence;
+	audio_frames_per_block = audio_spec.samples;
+
+#if defined(BINCUE)
+	OpenAudio_bincue(audio_spec.freq, audio_spec.format, audio_spec.channels,
+	audio_spec.silence, get_audio_volume());
+#endif
+
 	audio_callback_bytes = audio_spec.size;
 	audio_mix_buf = (uint8*)malloc(audio_spec.size);
 	audio_fetch_buf = (uint8*)malloc(audio_spec.size);
 	audio_prefetch_stream = SDL_NewAudioStream(audio_spec.format,
 		audio_spec.channels, audio_spec.freq, audio_spec.format,
 		audio_spec.channels, audio_spec.freq);
-	if (!audio_mix_buf || !audio_fetch_buf || !audio_prefetch_stream) {
+	bool ok = audio_mix_buf && audio_fetch_buf && audio_prefetch_stream;
+	if (!ok)
 		fprintf(stderr, "WARNING: Cannot allocate audio prefetch buffer: %s\n", SDL_GetError());
-		free(audio_mix_buf);
-		free(audio_fetch_buf);
-		audio_mix_buf = audio_fetch_buf = NULL;
+	if (ok) {
+		// close_audio() wakes a blocked producer. Discard that wake-up before
+		// starting a replacement producer after an output-format change.
+		while (SDL_SemTryWait(audio_irq_done_sem) == 0) {}
+		SDL_AtomicSet(&audio_prefetch_quit, 0);
+		audio_prefetch_thread = SDL_CreateThread(audio_prefetch_func,
+			"audio_sdl2_prefetch", NULL);
+		if (!audio_prefetch_thread) {
+			fprintf(stderr, "WARNING: Cannot start audio prefetch thread: %s\n", SDL_GetError());
+			ok = false;
+		}
+	}
+	if (ok && !start_host_output()) {
+		SDL_AtomicSet(&audio_prefetch_quit, 1);
+		SDL_SemPost(audio_irq_done_sem);
+		SDL_WaitThread(audio_prefetch_thread, NULL);
+		audio_prefetch_thread = NULL;
+		ok = false;
+	}
+	if (!ok) {
 		if (audio_prefetch_stream)
 			SDL_FreeAudioStream(audio_prefetch_stream);
 		audio_prefetch_stream = NULL;
-#if defined(BINCUE)
-		CloseAudio_bincue();
-#endif
-		SDL_CloseAudio();
-		return false;
-	}
-	// close_audio() wakes a blocked producer. Discard that wake-up before
-	// starting a replacement producer after an output-format change.
-	while (SDL_SemTryWait(audio_irq_done_sem) == 0) {}
-	SDL_AtomicSet(&audio_prefetch_quit, 0);
-	audio_prefetch_thread = SDL_CreateThread(audio_prefetch_func,
-		"audio_sdl2_prefetch", NULL);
-	if (!audio_prefetch_thread) {
-		fprintf(stderr, "WARNING: Cannot start audio prefetch thread: %s\n", SDL_GetError());
-		SDL_FreeAudioStream(audio_prefetch_stream);
-		audio_prefetch_stream = NULL;
 		free(audio_mix_buf);
 		free(audio_fetch_buf);
 		audio_mix_buf = audio_fetch_buf = NULL;
+		audio_callback_bytes = 0;
 #if defined(BINCUE)
 		CloseAudio_bincue();
 #endif
-		SDL_CloseAudio();
 		return false;
 	}
-	QD3D_AUDIO_LOG("SDL open complete driver=%s size=%u silence=0x%02x",
-	                driver_name ? driver_name : "", audio_spec.size,
+	QD3D_AUDIO_LOG("SDL open complete host=%u size=%u silence=0x%02x",
+	                host_device_open ? 1u : 0u, audio_spec.size,
 	                silence_byte);
-	SDL_PauseAudio(0);
+	return true;
 #endif
+}
+
+#ifndef USE_SDL1
+// Stand-in for the SDL device callback thread when host output is off
+static int silent_sink_func(void *arg)
+{
+	const Uint64 counter_freq = SDL_GetPerformanceFrequency();
+	const Uint64 period = counter_freq * host_spec.samples / host_spec.freq;
+	uint8 *scratch = (uint8 *)malloc(host_spec.size);
+	if (scratch == NULL)
+		return 0;
+
+	Uint64 next = SDL_GetPerformanceCounter();
+	while (!SDL_AtomicGet(&silent_sink_quit)) {
+		// Same handshake with the prefetch thread as the real device callback
+		SDL_LockMutex(output_mutex);
+		stream_func(NULL, scratch, host_spec.size);
+		SDL_UnlockMutex(output_mutex);
+
+		// Absolute deadlines, so the average rate matches the sample rate
+		next += period;
+		Uint64 now = SDL_GetPerformanceCounter();
+		if (next > now) {
+			SDL_Delay((Uint32)((next - now) * 1000 / counter_freq));
+		} else if (now - next > 4 * period) {
+			// Far behind (app suspended?): resync instead of bursting
+			next = now;
+		}
+	}
+
+	free(scratch);
+	return 0;
+}
+
+// Start consuming the prefetch stream: the host device, or the silent sink
+// if host output is off (or the device can't be opened). Nothing may be
+// consuming it already.
+static bool start_host_output(void)
+{
+	if (host_output_wanted) {
+		// iOS audio session category. Other apps' audio always keeps full volume:
+		// "ambient"  -> Ambient + MixWithOthers: muted by silent mode.
+		// "playback" -> Playback: plays in silent mode. SDL adds DuckOthers
+		//               here (other apps turned down); the hook installed by
+		//               install_audio_session_no_duck_hook() swaps that for
+		//               MixWithOthers.
+#if TARGET_OS_IPHONE && defined(SDL_HINT_AUDIO_CATEGORY)
+		SDL_SetHint(SDL_HINT_AUDIO_CATEGORY, mute_in_silent_mode ? "ambient" : "playback");
+#endif
+		SDL_AudioSpec spec = host_spec;
+		SDL_LockMutex(output_mutex);
+		host_device_open = SDL_OpenAudio(&spec, NULL) >= 0;
+		if (host_device_open)
+			SDL_PauseAudio(0);
+		SDL_UnlockMutex(output_mutex);
+		if (host_device_open) {
+			const char *driver_name = SDL_GetCurrentAudioDriver();
+			printf("Using SDL/%s audio output\n", driver_name ? driver_name : "");
+			return true;
+		}
+		fprintf(stderr, "WARNING: Cannot open audio: %s\n", SDL_GetError());
+		WarningAlert(GetString(STR_NO_AUDIO_WARN));
+	}
+
+	// Keep the guest's sound hardware working even without host output
+	SDL_AtomicSet(&silent_sink_quit, 0);
+	silent_sink_thread = SDL_CreateThread(silent_sink_func, "audio silent sink", NULL);
+	if (silent_sink_thread == NULL) {
+		fprintf(stderr, "WARNING: Cannot start silent audio sink: %s\n", SDL_GetError());
+		return false;
+	}
+	printf("Using silent audio output (host output disabled)\n");
 	return true;
 }
+
+static void stop_host_output(void)
+{
+	if (silent_sink_thread) {
+		SDL_AtomicSet(&silent_sink_quit, 1);
+		SDL_WaitThread(silent_sink_thread, NULL);
+		silent_sink_thread = NULL;
+	}
+	// Under output_mutex, so the prefetch thread is never inside the device
+	// lock while the device goes away
+	SDL_LockMutex(output_mutex);
+	if (host_device_open) {
+		SDL_PauseAudio(1);
+		SDL_CloseAudio();
+		host_device_open = false;
+	}
+	SDL_UnlockMutex(output_mutex);
+}
+
+// The prefetch stream is consumed by the device callback (device lock) or by
+// the silent sink (output_mutex). Take both: which one is in use can change
+// while the prefetch thread runs.
+static void prefetch_lock(void)
+{
+	SDL_LockMutex(output_mutex);
+	SDL_LockAudio();
+}
+
+static void prefetch_unlock(void)
+{
+	SDL_UnlockAudio();
+	SDL_UnlockMutex(output_mutex);
+}
+#endif
 
 bool open_audio(void)
 {
@@ -248,8 +383,20 @@ void AudioInit(void)
 	if (PrefsFindBool("nosound"))
 		return;
 
+#if TARGET_OS_IPHONE
+	// "Audio enabled" off only silences host output; the guest still gets a
+	// sound device, since a lot of software refuses to run without one.
+	host_output_wanted = !objc_getSoundDisabled();
+	mute_in_silent_mode = objc_getMuteInSilentMode();
+	install_audio_session_no_duck_hook();
+#endif
+
 	// Init semaphore
 	audio_irq_done_sem = SDL_CreateSemaphore(0);
+#ifndef USE_SDL1
+	output_mutex = SDL_CreateMutex();
+#endif
+	audio_initialized = true;
 #ifdef BINCUE
 	InitBinCue();
 #endif
@@ -279,7 +426,7 @@ void close_audio(void)
 	QD3D_AUDIO_LOG("SDL close format=%uHz/%ubit/%uch sources=%d",
 	                AudioStatus.sample_rate >> 16, AudioStatus.sample_size,
 	                AudioStatus.channels, AudioStatus.num_sources);
-	SDL_PauseAudio(1);
+	stop_host_output();
 	SDL_AtomicSet(&audio_prefetch_quit, 1);
 	if (audio_prefetch_thread) {
 		SDL_SemPost(audio_irq_done_sem);
@@ -292,7 +439,6 @@ void close_audio(void)
 #if defined(BINCUE)
 	CloseAudio_bincue();
 #endif
-	SDL_CloseAudio();
 	free(audio_mix_buf);
 	free(audio_fetch_buf);
 	audio_mix_buf = audio_fetch_buf = NULL;
@@ -300,6 +446,42 @@ void close_audio(void)
 	audio_fetch_bytes = 0;
 #endif
 	audio_open = false;
+}
+
+// Apply changed host output settings without the guest noticing: only what
+// consumes the stream is swapped, the guest-visible sound device stays open.
+// Classic audio only; the Mac OS X guest has its own (osxhost_sdl.cpp).
+void audio_set_host_output_enabled(bool enabled)
+{
+	if (enabled == host_output_wanted)
+		return;
+	host_output_wanted = enabled;
+	if (!audio_initialized)
+		return;
+	if (!audio_open) {
+		// Nothing could be opened earlier; try again
+		open_audio();
+		return;
+	}
+#ifndef USE_SDL1
+	stop_host_output();
+	if (!start_host_output())
+		close_audio();
+#endif
+}
+
+void audio_set_mute_in_silent_mode(bool mute)
+{
+	if (mute == mute_in_silent_mode)
+		return;
+	mute_in_silent_mode = mute;
+#ifndef USE_SDL1
+	if (audio_initialized && audio_open && host_device_open) {
+		stop_host_output();
+		if (!start_host_output())
+			close_audio();
+	}
+#endif
 }
 
 void AudioExit(void)
@@ -312,6 +494,13 @@ void AudioExit(void)
 	// Delete semaphore
 	if (audio_irq_done_sem)
 		SDL_DestroySemaphore(audio_irq_done_sem);
+	audio_irq_done_sem = NULL;
+#ifndef USE_SDL1
+	if (output_mutex)
+		SDL_DestroyMutex(output_mutex);
+	output_mutex = NULL;
+#endif
+	audio_initialized = false;
 }
 
 
@@ -347,9 +536,9 @@ static int audio_prefetch_func(void *arg)
 			continue;
 		}
 
-		SDL_LockAudio();
+		prefetch_lock();
 		const int queued = SDL_AudioStreamAvailable(audio_prefetch_stream);
-		SDL_UnlockAudio();
+		prefetch_unlock();
 		/* Keep two host blocks queued. With a single block, any interrupt
 		 * service delay longer than one callback period (seen: 20-30 ms while
 		 * the guest busy-waits at interrupt level during movie startup) drains
@@ -372,9 +561,9 @@ static int audio_prefetch_func(void *arg)
 
 		const int bytes = audio_fetch_bytes;
 		if (bytes <= 0) {
-			SDL_LockAudio();
+			prefetch_lock();
 			SDL_AudioStreamClear(audio_prefetch_stream);
-			SDL_UnlockAudio();
+			prefetch_unlock();
 			SDL_Delay(AUDIO_PREFETCH_RETRY_MS);
 			continue;
 		}
@@ -408,9 +597,9 @@ static int audio_prefetch_func(void *arg)
 		prior_content_silent = content_silent;
 #endif
 
-		SDL_LockAudio();
+		prefetch_lock();
 		SDL_AudioStreamPut(audio_prefetch_stream, audio_fetch_buf, bytes);
-		SDL_UnlockAudio();
+		prefetch_unlock();
 
 #if QD3D_AUDIO_LOGGING_ENABLED
 		const uint64 ack_usec =
@@ -702,6 +891,9 @@ static int play_startup(void *arg) {
 }
 
 void PlayStartupSound() {
+	// Opening a device would activate the iOS audio session
+	if (!host_output_wanted)
+		return;
 	SDL_CreateThread(play_startup, "", NULL);
 }
 #else

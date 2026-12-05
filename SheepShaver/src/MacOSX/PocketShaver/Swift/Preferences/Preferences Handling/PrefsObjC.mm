@@ -101,12 +101,19 @@ void objc_update_sdl_ipad_mouse_setting(BOOL isOn) {
 	SDL_SetHint(SDL_HINT_IOS_IPAD_MOUSE_PASSTHROUGH, (isOn ? "1" : "0"));
 }
 
+// Mac OS X guest audio (osxguest/SDL/osxhost_sdl.cpp): re-reads the settings
+// and swaps its host output on the emulator thread
+void OsxGuestAudioHostPrefsChanged(void);
+
 void objc_update_audio_enabled_setting(BOOL isEnabled) {
-	if (isEnabled) {
-		open_audio();
-	} else {
-		close_audio();
-	}
+	// Classic audio (no-op unless a classic session is running)
+	audio_set_host_output_enabled(isEnabled);
+	OsxGuestAudioHostPrefsChanged();
+}
+
+void objc_update_audio_mute_in_silent_mode_setting(BOOL mute) {
+	audio_set_mute_in_silent_mode(mute);
+	OsxGuestAudioHostPrefsChanged();
 }
 
 void objc_savePrefs(void) {

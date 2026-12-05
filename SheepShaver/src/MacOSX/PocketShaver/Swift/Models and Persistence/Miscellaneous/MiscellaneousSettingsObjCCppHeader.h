@@ -12,6 +12,7 @@ bool objc_getRelateiveMouseModeSettingIsAlwaysOn(void);
 bool objc_getRelateiveMouseModeSettingIsAutomatic(void);
 bool objc_getRelativeMouseTapToClick(void);
 bool objc_getSoundDisabled(void);
+bool objc_getMuteInSilentMode(void);
 bool objc_getIsLinearGammaEnabled(void);
 void cpp_toggle_relative_mouse_on_main(void);
 bool objc_getShouldBootInRelativeMouseMode(void);

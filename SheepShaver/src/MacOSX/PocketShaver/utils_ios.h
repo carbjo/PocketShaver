@@ -91,6 +91,10 @@ void PocketShaverSDLViewOrigin(double *out_x, double *out_y);
 }
 #endif
 
+// Make SDL's Playback audio session mix with other apps instead of lowering
+// their volume. Idempotent.
+void install_audio_session_no_duck_hook(void);
+
 extern void set_relative_mouse_enabled();
 extern void set_relative_mouse_disabled();
 extern void toggle_relative_mouse();

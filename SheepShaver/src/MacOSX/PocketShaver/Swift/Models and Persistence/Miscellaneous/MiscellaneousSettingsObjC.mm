@@ -83,6 +83,10 @@ bool objc_getSoundDisabled(void) {
 	return !MiscellaneousSettingsObjC.isAudioEnabled;
 }
 
+bool objc_getMuteInSilentMode(void) {
+	return MiscellaneousSettingsObjC.isMuteInSilentModeOn;
+}
+
 bool objc_getIsLinearGammaEnabled(void) {
 	return MiscellaneousSettingsObjC.isLinearGammaEnabled;
 }

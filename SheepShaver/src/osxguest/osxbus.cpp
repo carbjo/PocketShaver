@@ -1386,6 +1386,11 @@ void OsxGuestAudioPoll(OsxMachine *machine, uint64 now)
 	if (machine->g5)
 		channel = OSXG5DBDMAI2SOUT;
 #endif
+	/* Host output preferences changed: switch between host device and silent
+	 * sink now, even while the guest is quiet (an idle open device still holds
+	 * the iOS audio session) */
+	if (OsxGuestAudioHostStale(audio))
+		OsxGuestOpenHost(machine);
 	if (!(machine->dbdma[channel].status & OSXDBDMASTATUSACTIVE)) {
 		audio->running = 0;
 		audio->lasttime = now;

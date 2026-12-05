@@ -52,6 +52,11 @@ void OsxGuestAudioLockHost(OsxAudio *audio);
 void OsxGuestAudioUnlockHost(OsxAudio *audio);
 void OsxGuestAudioCloseHost(OsxAudio *audio);
 void *OsxGuestAudioStartHost(OsxAudio *audio);
+// Nonzero when the open host stream no longer matches the host's audio output
+// preferences; the guest audio poll then reopens it
+int OsxGuestAudioHostStale(OsxAudio *audio);
+// PocketShaver: "Audio enabled" or "Mute in silent mode" changed. Any thread.
+void OsxGuestAudioHostPrefsChanged(void);
 char *OsxGuestHostClipboardGet(void);
 void OsxGuestHostClipboardSet(const char *text);
 // Nonzero while the host wants the clipboard bridge to run at the next event

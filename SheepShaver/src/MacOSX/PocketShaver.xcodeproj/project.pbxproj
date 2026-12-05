@@ -107,7 +107,6 @@
 		5DC4EB0186FD2E600A005CCF /* gfxaccel_resources_heap.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D0B7847386E1DF35F4DE0619 /* gfxaccel_resources_heap.cpp */; };
 		5E1D0CCE32B1158D67394A8D /* rave_dispatch.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B2D136B2A8E7DE4B09C83762 /* rave_dispatch.cpp */; };
 		5E84A7D49D1AC94106A092F2 /* qcow.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 2705A985E924FC077EC23DA1 /* qcow.cpp */; };
-		C8F04834AABE31E2491EBAC9 /* folderiso.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8D1C6537E415C3160032F9F4 /* folderiso.cpp */; };
 		5F806B5E384A7CCF949A9DA3 /* nativejitx86_32.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 23EF32CB736F035B62816A98 /* nativejitx86_32.cpp */; };
 		6080CDFFD293F05FA11C4871 /* xpram_unix.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2FC3B88EFAEE81F03AEE76C /* xpram_unix.cpp */; settings = {COMPILER_FLAGS = "-include $(SRCROOT)/../Unix/sysdeps.h"; }; };
 		62315FDAB3EBD7F993E10DB1 /* extfs.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 53506843859884FA4B4DCE53 /* extfs.cpp */; };
@@ -122,6 +121,7 @@
 		730DB2128DC76F3D84C9711B /* osxboot.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E486BD57D9766B1F878192D8 /* osxboot.cpp */; };
 		74B6E8B82F9DE297058A6BA8 /* osxata.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C081018D731651A2017719D2 /* osxata.cpp */; };
 		76347A87081CF2A7CF209B86 /* pso_archive_gl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B0432222427DB394A42BDE6F /* pso_archive_gl.cpp */; };
+		7738E3A8127180F8834DC5EC /* folderiso.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9365AAFA3A5BA0DE0E32B665 /* folderiso.cpp */; };
 		79C1DCBB5A14B68EBAE09D22 /* gl_dispatch.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 30CB436E93D991600ED7BAFB /* gl_dispatch.cpp */; };
 		7B974C0AAF4D466B89AB979A /* dsp_install_hooks.cpp in Sources */ = {isa = PBXBuildFile; fileRef = BE3A7E1FAFD03ABE715A09DB /* dsp_install_hooks.cpp */; };
 		7BFF1267C68BCB67FBDC5C7E /* mathlib.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 16537270D03E31BA1556D02F /* mathlib.cpp */; };
@@ -170,7 +170,6 @@
 		AC18C9D479D44D422C630F7B /* osxhost_sdl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = BF221002AE6590298363DCB0 /* osxhost_sdl.cpp */; settings = {COMPILER_FLAGS = "-I$(SRCROOT)/../../../BasiliskII/src/SDL"; }; };
 		AC2C14893E06084E7D9B7B00 /* macio_escc.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 357377107A28BA9CC1025501 /* macio_escc.cpp */; };
 		AD5BE71AAF2FCC367C493AEC /* qcow.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C07DEADFAF8A2E4D875D3183 /* qcow.cpp */; };
-		7738E3A8127180F8834DC5EC /* folderiso.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9365AAFA3A5BA0DE0E32B665 /* folderiso.cpp */; };
 		AE029C1F02B064F834FB517C /* osxpointer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 3CA345D3F8BF6FDC7CC570EC /* osxpointer.cpp */; };
 		B2F7DE166934012424C5D382 /* tftp.c in Sources */ = {isa = PBXBuildFile; fileRef = 567DD63BD8D9B911EE7D0BF5 /* tftp.c */; };
 		B3C5907705ECCB0EC9D0CC37 /* osxata.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E37EBC4E753D719E1C9AA418 /* osxata.cpp */; };
@@ -339,6 +338,7 @@
 		C7F42CE32E5B448C00FA7169 /* PreferencesGeneralCells.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7F42CE22E5B448A00FA7169 /* PreferencesGeneralCells.swift */; };
 		C7F42CE52E5B4C0100FA7169 /* PreferencesGeneralModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7F42CE42E5B4BFD00FA7169 /* PreferencesGeneralModel.swift */; };
 		C7F42CE72E5B4E9200FA7169 /* PreferencesROMValidatorObjC.mm in Sources */ = {isa = PBXBuildFile; fileRef = C7F42CE62E5B4E8600FA7169 /* PreferencesROMValidatorObjC.mm */; };
+		C8F04834AABE31E2491EBAC9 /* folderiso.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8D1C6537E415C3160032F9F4 /* folderiso.cpp */; };
 		CB662FC83134148FF22E7AF2 /* rave_gl_renderer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 87CCE10E1909717D7206CF01 /* rave_gl_renderer.cpp */; };
 		CBCDF101AE6F9782B0345EC1 /* prefs_macosx.mm in Sources */ = {isa = PBXBuildFile; fileRef = 8C85EE82F0FFF2F800942EE3 /* prefs_macosx.mm */; };
 		CD22CB56E2FCB7104C14388A /* sbkernels.c in Sources */ = {isa = PBXBuildFile; fileRef = BDBAD8B5A870311D1C24F15A /* sbkernels.c */; settings = {COMPILER_FLAGS = "-ffp-contract=off"; }; };
@@ -793,7 +793,6 @@
 		23EF32CB736F035B62816A98 /* nativejitx86_32.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = nativejitx86_32.cpp; path = ../kpx_cpu/src/cpu/jit/x86/nativejitx86_32.cpp; sourceTree = SOURCE_ROOT; };
 		241096014329AE25867571BC /* glide_gl_renderer.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = glide_gl_renderer.cpp; path = ../gfxaccel/gl/glide_gl_renderer.cpp; sourceTree = SOURCE_ROOT; };
 		2705A985E924FC077EC23DA1 /* qcow.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = qcow.cpp; path = ../../../BasiliskII/src/qcow.cpp; sourceTree = SOURCE_ROOT; };
-		8D1C6537E415C3160032F9F4 /* folderiso.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = folderiso.cpp; path = ../../../BasiliskII/src/folderiso.cpp; sourceTree = SOURCE_ROOT; };
 		27305CFC320B8D318ADF8979 /* serial.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = serial.cpp; path = ../serial.cpp; sourceTree = SOURCE_ROOT; };
 		2BB1CD807239E659968E9A03 /* strlcpy.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = strlcpy.c; path = ../../../BasiliskII/src/Unix/strlcpy.c; sourceTree = SOURCE_ROOT; };
 		2C5AB2861E4BEAF29929FA19 /* osxsmp.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxsmp.cpp; path = ../osxguest/osxsmp.cpp; sourceTree = SOURCE_ROOT; };
@@ -895,10 +894,12 @@
 		8B5FCA90C21DD23648C08720 /* glide_pef_register.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = glide_pef_register.cpp; path = ../gfxaccel/glide_pef_register.cpp; sourceTree = SOURCE_ROOT; };
 		8BD00DABF6B60562D096DB25 /* gl_engine.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = gl_engine.cpp; path = ../gfxaccel/gl_engine.cpp; sourceTree = SOURCE_ROOT; };
 		8C85EE82F0FFF2F800942EE3 /* prefs_macosx.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = prefs_macosx.mm; sourceTree = SOURCE_ROOT; };
+		8D1C6537E415C3160032F9F4 /* folderiso.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = folderiso.cpp; path = ../../../BasiliskII/src/folderiso.cpp; sourceTree = SOURCE_ROOT; };
 		8EB13CC54FA2AC1F4B753DD4 /* pdfgen.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = pdfgen.c; path = ../../../BasiliskII/src/pdfgen.c; sourceTree = SOURCE_ROOT; };
 		8F998D9C866ACA84F9E2B1FB /* osxtest.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxtest.cpp; path = ../osxguest/osxtest.cpp; sourceTree = SOURCE_ROOT; };
 		8FE4006E502854C2FE529633 /* gfxaccel_resources_gl.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = gfxaccel_resources_gl.cpp; path = ../gfxaccel/gl/gfxaccel_resources_gl.cpp; sourceTree = SOURCE_ROOT; };
 		926549BB403F4F778E7462B9 /* thunks.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = thunks.cpp; path = ../thunks.cpp; sourceTree = SOURCE_ROOT; };
+		9365AAFA3A5BA0DE0E32B665 /* folderiso.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = folderiso.cpp; path = ../../../BasiliskII/src/folderiso.cpp; sourceTree = SOURCE_ROOT; };
 		93C591C7E707E3DC31BA7F65 /* dsp_flatten_restore.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = dsp_flatten_restore.cpp; path = ../gfxaccel/dsp_flatten_restore.cpp; sourceTree = SOURCE_ROOT; };
 		960A16820FECAB8FA9E61E00 /* rave_dispatch.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = rave_dispatch.cpp; path = ../gfxaccel/rave_dispatch.cpp; sourceTree = SOURCE_ROOT; };
 		967E7F6768ABBE75414457A9 /* glide_dispatch.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = glide_dispatch.cpp; path = ../gfxaccel/glide_dispatch.cpp; sourceTree = SOURCE_ROOT; };
@@ -951,7 +952,6 @@
 		BFC275387FD4AD28E5E72F9D /* DiskType.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = DiskType.m; path = Launcher/DiskType.m; sourceTree = SOURCE_ROOT; };
 		C042F8C43456E119E8F77EF9 /* osxmain.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxmain.cpp; path = ../osxguest/osxmain.cpp; sourceTree = SOURCE_ROOT; };
 		C07DEADFAF8A2E4D875D3183 /* qcow.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = qcow.cpp; path = ../../../BasiliskII/src/qcow.cpp; sourceTree = SOURCE_ROOT; };
-		9365AAFA3A5BA0DE0E32B665 /* folderiso.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = folderiso.cpp; path = ../../../BasiliskII/src/folderiso.cpp; sourceTree = SOURCE_ROOT; };
 		C081018D731651A2017719D2 /* osxata.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxata.cpp; path = ../osxguest/osxata.cpp; sourceTree = SOURCE_ROOT; };
 		C1D2BC1A87F67783C65B9F46 /* ppc-dis.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = "ppc-dis.c"; path = "../kpx_cpu/ppc-dis.c"; sourceTree = SOURCE_ROOT; };
 		C58B2CD9144861C536366E6F /* glide_state.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = glide_state.cpp; path = ../gfxaccel/glide_state.cpp; sourceTree = SOURCE_ROOT; };
@@ -4059,8 +4059,8 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_ENTITLEMENTS = SheepShaver.entitlements;
-				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "PocketShaver-Catalyst.entitlements";
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "PocketShaver-iOS.entitlements";
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "PocketShaver-Catalyst.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
@@ -4202,8 +4202,8 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_ENTITLEMENTS = SheepShaver.entitlements;
-				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "PocketShaver-Catalyst.entitlements";
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "PocketShaver-iOS.entitlements";
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "PocketShaver-Catalyst.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;

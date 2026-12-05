@@ -310,6 +310,15 @@ void OsxGuestAudioCloseHost(OsxAudio *audio)
 	}
 }
 
+int OsxGuestAudioHostStale(OsxAudio *audio)
+{
+	return 0;
+}
+
+void OsxGuestAudioHostPrefsChanged(void)
+{
+}
+
 void *OsxGuestAudioStartHost(OsxAudio *audio)
 {
 	OsxSflAudio *stream = new OsxSflAudio;
