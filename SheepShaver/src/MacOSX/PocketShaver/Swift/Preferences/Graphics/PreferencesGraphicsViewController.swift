@@ -250,11 +250,15 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 			.renderingFilterModeInfo
 		])
 
+#if !POCKETSHAVERX
+		// The SDLGPU presenter applies the guest's gamma table as-is; only the
+		// Metal compositor honors the linear/OS-defined choice
 		snapshot.appendSections([.gammaRampSetting])
 		snapshot.appendItems([
 			.gammaRampSetting,
 			.gammaRampSettingInfo
 		])
+#endif
 
 		dataSource.apply(snapshot)
 	}

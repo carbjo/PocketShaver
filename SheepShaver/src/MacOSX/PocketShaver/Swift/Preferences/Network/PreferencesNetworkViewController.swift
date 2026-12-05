@@ -254,11 +254,13 @@ class PreferencesNetworkViewController: PreferencesTableViewController {
 
 		snapshot.appendSections([.main])
 
+#if !POCKETSHAVERX
 		if !model.hasDismissedOsWarning {
 			snapshot.appendItems([
 				.osVersionWarningCell
 			])
 		}
+#endif
 
 		snapshot.appendItems([
 			.serviceTypeSlirp,

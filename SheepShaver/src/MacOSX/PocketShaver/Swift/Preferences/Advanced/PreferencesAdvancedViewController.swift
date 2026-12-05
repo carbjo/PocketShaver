@@ -524,12 +524,14 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 			])
 		}
 
+#if !POCKETSHAVERX
 		if model.hasRomFile {
 			snapshot.appendSections([.bootstrap])
 			snapshot.appendItems([
 				.bootstrap
 			])
 		}
+#endif
 
 		dataSource.apply(snapshot)
 	}

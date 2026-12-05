@@ -68,7 +68,7 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		// audio
 		case audioEnabledToggle
 		case audioMuteInSilentModeToggle
-		case audioInformation(showsSilentModeNote: Bool)
+		case audioSilentModeInformation
 
 		// hints
 		case hintsToggle
@@ -160,6 +160,7 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 					}
 				)
 			case .bootstrap:
+#if !POCKETSHAVERX
 				return PreferencesGeneralBootstrapCell(
 					didTapSelectInstallDiskButton: { [weak self] in
 						self?.displayMacOsInstallDiskPicker()
@@ -177,9 +178,13 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 						guard let self else { return }
 
 						model.shouldDisplayBootstrapSection = false
+
 						reloadData()
 					}
 				)
+#else
+				fatalError()
+#endif
 			case .bootstrapError:
 				return PreferencesGeneralErrorCell(
 					title: "You need to bootstrap PocketShaver"
@@ -424,13 +429,10 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 					self?.model.muteInSilentMode = newValue
 					self?.reloadData()
 				}
-			case .audioInformation(let showsSilentModeNote):
-				let silentModePrefix = showsSilentModeNote ? "PocketShaver will be muted in silent mode if audio output is speaker. " : ""
+			case .audioSilentModeInformation:
 				return PreferencesInformationCell(
-					text: "\(silentModePrefix)Having trouble getting audio to work? Read the <link>setup guide</link>."
-				) { [weak self] in
-					self?.displaySetupInstructions()
-				}
+					text: "PocketShaver will be muted in silent mode if audio output is speaker."
+				)
 			case .hintsToggle:
 				return PreferencesEnabledSettingCell(
 					title: "Show hints",
@@ -660,6 +662,7 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 			snapshot.appendItems([.setupInstructions])
 		}
 
+#if !POCKETSHAVERX
 		if model.shouldDisplayBootstrapSection {
 			snapshot.appendSections([.bootstrap])
 			snapshot.appendItems([.bootstrap])
@@ -671,6 +674,13 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 			snapshot.appendSections([.welcome])
 			snapshot.appendItems([.welcome])
 		}
+#else
+		if UIDevice.deviceType == .mac,
+		   model.mode == .startup {
+			snapshot.appendSections([.welcome])
+			snapshot.appendItems([.welcome])
+		}
+#endif
 
 		snapshot.appendSections([.disks])
 		snapshot.appendItems([.diskActionBar])
@@ -745,9 +755,9 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		if showsMuteInSilentModeToggle {
 			snapshot.appendItems([.audioMuteInSilentModeToggle])
 		}
-		snapshot.appendItems([
-			.audioInformation(showsSilentModeNote: showsMuteInSilentModeToggle && model.muteInSilentMode)
-		])
+		if showsMuteInSilentModeToggle && model.muteInSilentMode {
+			snapshot.appendItems([.audioSilentModeInformation])
+		}
 
 		if UIDevice.deviceType != .mac {
 			snapshot.appendSections([.hints])
@@ -758,10 +768,12 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		}
 
 		snapshot.appendSections([.resources])
+#if !POCKETSHAVERX
 		snapshot.appendItems([
 			.resourcesSetupInstuctions,
 			.resourcesBootstrapCompatiblityList
 		])
+#endif
 		if UIDevice.deviceType != .mac {
 			snapshot.appendItems([.resourcesTwoFingerSteeringOnboarding])
 		}

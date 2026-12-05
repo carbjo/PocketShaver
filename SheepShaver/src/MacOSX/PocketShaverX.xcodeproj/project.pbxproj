@@ -78,6 +78,7 @@
 		08CD42E814B7B8AA009CA2A2 /* Carbon.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 08CD42E714B7B8AA009CA2A2 /* Carbon.framework */; };
 		15AD7FC8886BB6C95812B2C3 /* pdfgen.c in Sources */ = {isa = PBXBuildFile; fileRef = AF5A79345ECEC6E4EA33409D /* pdfgen.c */; };
 		1B127FA2A144B2D03BB1526A /* chd.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0D778BBF476D0DFCD815FD35 /* chd.cpp */; };
+		224BACB6627D93F43ACD1455 /* folderiso.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 962A45254564A37ADF8FA150 /* folderiso.cpp */; };
 		2450E1134BFB21656F66DD20 /* osxcpu970.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 11E985384176EB3D294EBB07 /* osxcpu970.cpp */; };
 		281025210FF22F3ABC7834D5 /* ppc-nativejit.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 137422B10E5364E93142CAC4 /* ppc-nativejit.cpp */; };
 		290A90386B0E1C560B8B32FF /* osxglbridge.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6E3A1413BE9C45EDC38C52D6 /* osxglbridge.cpp */; };
@@ -109,7 +110,6 @@
 		A590DE392ED48A6EF9CB71F3 /* pictpdf.c in Sources */ = {isa = PBXBuildFile; fileRef = FB9BDA8C7E2E10D1C9F3F04E /* pictpdf.c */; };
 		A7B1921418C35D4700791D8D /* DiskType.m in Sources */ = {isa = PBXBuildFile; fileRef = A7B1921318C35D4700791D8D /* DiskType.m */; };
 		AD5BE71AAF2FCC367C493AEC /* qcow.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C07DEADFAF8A2E4D875D3183 /* qcow.cpp */; };
-		224BACB6627D93F43ACD1455 /* folderiso.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 962A45254564A37ADF8FA150 /* folderiso.cpp */; };
 		B15B0960D50C69075EE1A5EE /* SelectionWheelButtonAssigmentBrowserViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00697565B1949AC6C64BB34D /* SelectionWheelButtonAssigmentBrowserViewController.swift */; };
 		B5C83D7A2E9F560C4A1B8D03 /* rave_engine.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7D4F1A3E82C60D9B1E5F3C02 /* rave_engine.cpp */; };
 		BC02190B1905EC4DA6D986E6 /* printing.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7F83A5B57E450A615099A956 /* printing.cpp */; };
@@ -761,6 +761,7 @@
 		84FBF6E4DF75F25514F8C8D5 /* osxglengine.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxglengine.cpp; path = ../osxguest/osxglengine.cpp; sourceTree = SOURCE_ROOT; };
 		8F998D9C866ACA84F9E2B1FB /* osxtest.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxtest.cpp; path = ../osxguest/osxtest.cpp; sourceTree = SOURCE_ROOT; };
 		958CC098F04D84E329619949 /* SelectionWheelButtonCreationViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SelectionWheelButtonCreationViewController.swift; path = "./PocketShaver/Swift/Overlay/Gamepad Layer/Assign Button/Selection wheel button creation/SelectionWheelButtonCreationViewController.swift"; sourceTree = SOURCE_ROOT; };
+		962A45254564A37ADF8FA150 /* folderiso.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = folderiso.cpp; path = ../../../BasiliskII/src/folderiso.cpp; sourceTree = SOURCE_ROOT; };
 		A1B2C3D4E5F6A7B80002 /* rave_metal_renderer.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = rave_metal_renderer.h; sourceTree = "<group>"; };
 		A50A4CCAFC85D16708C5E252 /* imageio.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = imageio.cpp; path = ../../../BasiliskII/src/imageio.cpp; sourceTree = SOURCE_ROOT; };
 		A7B1921218C35D4700791D8D /* DiskType.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = DiskType.h; sourceTree = "<group>"; };
@@ -771,7 +772,6 @@
 		AF5A79345ECEC6E4EA33409D /* pdfgen.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = pdfgen.c; path = ../../../BasiliskII/src/pdfgen.c; sourceTree = SOURCE_ROOT; };
 		B3BF14D18649E473C145B7A7 /* GamepadThumbnailCacheKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamepadThumbnailCacheKey.swift; sourceTree = "<group>"; };
 		C07DEADFAF8A2E4D875D3183 /* qcow.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = qcow.cpp; path = ../../../BasiliskII/src/qcow.cpp; sourceTree = SOURCE_ROOT; };
-		962A45254564A37ADF8FA150 /* folderiso.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = folderiso.cpp; path = ../../../BasiliskII/src/folderiso.cpp; sourceTree = SOURCE_ROOT; };
 		C081018D731651A2017719D2 /* osxata.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxata.cpp; path = ../osxguest/osxata.cpp; sourceTree = SOURCE_ROOT; };
 		C701C1AA2F29127200CC26E5 /* GamepadButtonSize.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamepadButtonSize.swift; sourceTree = "<group>"; };
 		C707D03E2F24DBC9007BFE66 /* InformationConsumption.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InformationConsumption.swift; sourceTree = "<group>"; };

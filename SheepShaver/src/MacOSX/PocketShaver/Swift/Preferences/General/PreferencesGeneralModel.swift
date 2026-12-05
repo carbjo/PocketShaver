@@ -55,9 +55,10 @@ class PreferencesGeneralModel {
 		InformationConsumption.current.hasDismissedSetupInstructions
 	}
 
+#if !POCKETSHAVERX
 	@MainActor
 	var shouldDisplayBootstrapSection = !RomManager.shared.hasRomFile
-
+#endif
 
 	// MARK: - Computed properties
 

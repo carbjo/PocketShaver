@@ -53,11 +53,13 @@ class PreferencesModel {
 
 	@MainActor
 	func validate() throws {
+#if !POCKETSHAVERX
 		let romUrl = RomManager.shared.romUrl
 		let hasRomFile = FileManager.default.fileExists(atPath: romUrl.path)
 		guard hasRomFile else {
 			throw PreferencesError.romFileMissing
 		}
+#endif
 
 		let hasMountedDiskFiles = !DiskManager.shared.diskArray.filter({ $0.isEnabled }).isEmpty
 		guard hasMountedDiskFiles else {
