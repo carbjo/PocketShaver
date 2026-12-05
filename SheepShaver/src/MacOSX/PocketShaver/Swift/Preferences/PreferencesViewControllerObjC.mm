@@ -18,6 +18,10 @@ static void catalyst_resize_window_for_guest(int guest_w, int guest_h);
 extern "C" void MetalCompositorReapplyWindowPinning(void);
 extern "C" double MetalCompositorWindowedContentInsetTop(void);
 extern "C" bool MetalIsAvailable(void);
+#if TARGET_OS_MACCATALYST
+#include <string>
+extern std::string UserPrefsPath;
+#endif
 // Last guest resolution the window auto-resize saw; used to re-size the window when returning
 // to windowed so no stray letterbox lingers.
 static int s_last_guest_w = 0;
@@ -293,6 +297,14 @@ void objc_displayPreferencesStartup(void) {
 		return;
 	}
 	@autoreleasepool {
+#if TARGET_OS_MACCATALYST
+		/* Started with --config (headless test runs such as guest/osxglbench/hostrun.py):
+		   boot that prefs file as it is. Both the startup screen and the skip paths below
+		   call writePreferences, which replaces disk, cdrom, screen and extfs with the
+		   app's own disk list, so a test overlay would be swapped for the real disk. */
+		if (!UserPrefsPath.empty())
+			return;
+#endif
 		if (MiscellaneousSettingsObjC.shouldSkipPreferencesScreenAtLaunch &&
 			[PreferencesViewController writePreferencesIfEligible]) {
 #if TARGET_OS_MACCATALYST

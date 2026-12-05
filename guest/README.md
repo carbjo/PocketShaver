@@ -22,6 +22,10 @@ Background-only tool that needs to be put in Startup Items on the guest. `SheepS
 
 Just a standard guest app, you can put anywhere. It asks which suites to run, whether to do a quick run, and (when the host allows it) whether to repeat everything with the JIT off. The same build also makes `SheepBenchCurses`, the same benchmark with a windowed text UI through PDCursesMod's Mac port (the `guest/pdcurses` submodule; run `git submodule update --init` first). It is the same source compiled with `SHEEPBENCHCURSES` (`benchui.c` holds both front ends). 
 
+## Mac OS X guest tools
+
+`osxglbench/` holds `glbench`, an OpenGL 1.4 pixel-readback test for the Mac OS X guest's GL bridge. It's built inside the guest with Xcode Tools, and `hostrun.py` runs it headless from the host. See [osxglbench/README.md](osxglbench/README.md).
+
 ## Program Descriptions
 
 ### SheepShears 
