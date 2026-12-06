@@ -3905,15 +3905,18 @@ static void SDLGPUAppendVertex(float x, float y, float z, float w)
 	float object_position[4] = {x, y, z, w};
 	SDLGPUClipPosition(object_position, vertex.eye_position, vertex.position);
 	SDLGPUComputeVertexColor(vertex.eye_position, vertex.color, vertex.secondary);
-	float generated[2][4];
-	for (int unit = 0; unit < 2; unit++) {
+	/* The fixed-function shader samples units 0-1, but an ARB fragment program
+	   drawn with fixed-function vertices reads texcoords 2-3 as well (the
+	   pass-through vertex program feeds them from texcoord2/3). Myst V's D3D
+	   layer turns texture stages 0-3 into such fragment programs. */
+	float generated[GFXACCELHOSTPROGRAMTEXCOORDINPUTS][4];
+	float *transformed[GFXACCELHOSTPROGRAMTEXCOORDINPUTS] = {vertex.texcoord0, vertex.texcoord1, vertex.texcoord2, vertex.texcoord3};
+	for (int unit = 0; unit < GFXACCELHOSTPROGRAMTEXCOORDINPUTS; unit++) {
 		SDLGPUCopyVector4(generated[unit], s_state.current_texcoord[unit]);
 		SDLGPUApplyTexGen(unit, object_position, vertex.eye_position, generated[unit]);
+		SDLGPUTransformVector(s_state.texture_matrix[unit], generated[unit], transformed[unit]);
+		SDLGPUNormalizeRectangleCoordinates(unit, transformed[unit]);
 	}
-	SDLGPUTransformVector(s_state.texture_matrix[0], generated[0], vertex.texcoord0);
-	SDLGPUTransformVector(s_state.texture_matrix[1], generated[1], vertex.texcoord1);
-	SDLGPUNormalizeRectangleCoordinates(0, vertex.texcoord0);
-	SDLGPUNormalizeRectangleCoordinates(1, vertex.texcoord1);
 	if (s_state.fog_source == GL_FOG_COORDINATE)
 		vertex.fog_coord = s_state.current_fog_coord;
 	else

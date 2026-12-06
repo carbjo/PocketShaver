@@ -1481,9 +1481,12 @@ static void GLMetalComputeFogDepth(GLContext *ctx)
 /* Texture coordinate sets to send per vertex. Fixed function only needs the
  * units that have a texture applied. A vertex program reads its inputs whatever
  * is enabled: Doom 3 keeps its tangents and normal in generic attributes 9-11
- * (texture coordinates 1-3) and binds a cube map, not a 2D texture, on unit 0. */
+ * (texture coordinates 1-3) and binds a cube map, not a 2D texture, on unit 0.
+ * A fragment program likewise reads fragment.texcoord[n] whatever is enabled:
+ * Myst V's D3D layer draws fixed-function vertices through generated fragment
+ * programs and need not enable GL_TEXTURE_2D on the stages it samples. */
 static unsigned GLMetalTexcoordMask(const GLContext *ctx,unsigned texture_unit_mask){
-	return ctx->vertex_program_enabled ? 0xfu : texture_unit_mask;
+	return (ctx->vertex_program_enabled || ctx->fragment_program_enabled) ? 0xfu : texture_unit_mask;
 }
 void GLMetalFlushImmediateMode(GLContext*ctx){
 	if(!ctx||!SharedMetalDevice()||ctx->im_vertices.empty())return;

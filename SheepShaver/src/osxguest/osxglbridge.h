@@ -67,6 +67,7 @@ typedef struct OsxQuartzBridge OsxQuartzBridge;
 typedef uint32 (*OsxQuartzProcessFunction)(void *owner, OsxCpu *cpu);
 typedef int (*OsxQuartzEventLoopFunction)(void *owner, OsxCpu *cpu);
 OsxQuartzBridge *OsxGuestCreateQuartzBridge(uint32 width, uint32 height, uint32 library, uint32 strings, int extensions, int allocatedextensions,
+	const char *extensionlist,
 	uint32 allocate, uint32 clear, uint32 move, uint8 *vram, uint32 rowbytes, struct OsxHostVideo *video, uint8 **present, const uint32 *windowcalls,
 	OsxQuartzProcessFunction process, void *processowner);
 void OsxGuestQuartzComposeWindows(OsxQuartzBridge *bridge, uint8 *present, uint32 depth);
@@ -104,5 +105,6 @@ int OsxGuestEngineProgramCall(void *engine, OsxCpu *cpu, uint32 call);
 void OsxGuestEngineSamples(void *engine, OsxCpu *cpu, uint32 samples);
 int OsxGuestEngineAttributeCall(void *engine, OsxCpu *cpu, uint32 call);
 void OsxGuestEngineProgramEnable(void *engine, OsxCpu *cpu, uint32 capability, int enable);
+uint32 OsxGuestEngineError(void *engine);
 }
 #endif

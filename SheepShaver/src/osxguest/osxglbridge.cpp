@@ -197,6 +197,7 @@ typedef struct OsxQuartzContext {
 
 struct OsxQuartzBridge {
 	OsxQuartzContext *contexts;
+	const char *extensionlist;	/* sizeof(OSXQUARTZEXTENSIONS) bytes, zero padded */
 	OsxQuartzPbuffer *pbuffers;
 	uint32 marksegment[QUARTZMARKS];
 	uint32 markprocess[QUARTZMARKS];
@@ -494,7 +495,7 @@ static void OsxGuestQuartzRelaxPixelFormat(OsxQuartzBridge *bridge, OsxCpu *cpu,
 }
 
 OsxQuartzBridge *OsxGuestCreateQuartzBridge(uint32 width, uint32 height, uint32 library, uint32 strings, int extensions, int allocatedextensions,
-	uint32 allocate, uint32 clear, uint32 move, uint8 *vram, uint32 rowbytes, OsxHostVideo *video, uint8 **present, const uint32 *windowcalls,
+	const char *extensionlist, uint32 allocate, uint32 clear, uint32 move, uint8 *vram, uint32 rowbytes, OsxHostVideo *video, uint8 **present, const uint32 *windowcalls,
 	OsxQuartzProcessFunction process, void *processowner)
 {
 	OsxQuartzBridge *bridge;
@@ -506,6 +507,7 @@ OsxQuartzBridge *OsxGuestCreateQuartzBridge(uint32 width, uint32 height, uint32 
 		bridge->strings = strings;
 		bridge->extensions = extensions;
 		bridge->allocatedextensions = allocatedextensions;
+		bridge->extensionlist = extensionlist && extensionlist[0] ? extensionlist : OSXQUARTZEXTENSIONS;
 		bridge->allocate = allocate;
 		bridge->clear = clear;
 		bridge->move = move;
@@ -1683,7 +1685,7 @@ static int OsxGuestQuartzHostString(OsxQuartzBridge *bridge, OsxCpu *cpu, OsxQua
 	return 1;
 }
 
-static void OsxGuestQuartzHostStringsStore(OsxCpu *cpu, OsxQuartzContext *context)
+static void OsxGuestQuartzHostStringsStore(OsxQuartzBridge *bridge, OsxCpu *cpu, OsxQuartzContext *context)
 {
 	static const uint32 names[2] = { GLBRIDGERENDERER, GLBRIDGEVENDOR };
 	char text[QUARTZHOSTSTRINGSIZE];
@@ -1692,7 +1694,7 @@ static void OsxGuestQuartzHostStringsStore(OsxCpu *cpu, OsxQuartzContext *contex
 		OsxGl::OsxGuestEngineHostString(context->gl, cpu, names[index], text, sizeof(text));
 		OsxGuestGlGuestStore(cpu, context->hoststrings + index * QUARTZHOSTSTRINGSIZE, (const uint8 *)text, sizeof(text));
 	}
-	OsxGuestGlGuestStore(cpu, context->hoststrings + QUARTZHOSTSTRINGSIZE * 2, (const uint8 *)OSXQUARTZEXTENSIONS, sizeof(OSXQUARTZEXTENSIONS));
+	OsxGuestGlGuestStore(cpu, context->hoststrings + QUARTZHOSTSTRINGSIZE * 2, (const uint8 *)bridge->extensionlist, sizeof(OSXQUARTZEXTENSIONS));
 }
 
 static void OsxGuestQuartzDestroyContext(OsxQuartzBridge *bridge, OsxQuartzContext *context)
@@ -1759,7 +1761,7 @@ static void OsxGuestQuartzChainAdvance(OsxQuartzBridge *bridge, OsxCpu *cpu, Osx
 		OsxGuestQuartzBufferAllocated(bridge, cpu, context);
 		break;
 	case QUARTZFLUSHHOSTZERO:
-		OsxGuestQuartzHostStringsStore(cpu, context);
+		OsxGuestQuartzHostStringsStore(bridge, cpu, context);
 		context->flushfirst = OsxGuestQuartzHostStringAddress(context);
 		OsxGuestQuartzChainFinish(cpu, context);
 		break;
@@ -2190,7 +2192,26 @@ int OsxGuestQuartzBridgeCall(OsxQuartzBridge *bridge, OsxCpu *cpu, const uint32 
 		/* A guest page fault raised while the engine reads runs the trap again,
 		   so the offset must be back in the register by then. */
 		pointer = OsxGuestQuartzBufferPointer(context, cpu, call, &offset);
+		/* OSXGLERRORS=1 logs the dispatch slot (and its first integer
+		   arguments) of each call that raises a GL error, since games often
+		   only report the glGetError value. */
+		static int errorlog = -1;
+		if (errorlog < 0)
+			errorlog = getenv("OSXGLERRORS") && atoi(getenv("OSXGLERRORS")) > 0;
+		uint32 before = errorlog && context->gl ? OsxGl::OsxGuestEngineError(context->gl) : 0;
+		uint32 args[4] = {cpu->gpr[4], cpu->gpr[5], cpu->gpr[6], cpu->gpr[7]};
+		/* OSXGLCALLLOG=1: every bridged call, to osxglcalls.log in the cwd. */
+		static FILE *calllog = (FILE *)-1;
+		if (calllog == (FILE *)-1)
+			calllog = getenv("OSXGLCALLLOG") && atoi(getenv("OSXGLCALLLOG")) > 0 ? fopen("osxglcalls.log", "w") : NULL;
+		if (calllog)
+			fprintf(calllog, "%u %x %x %x %x lr %x\n", call, args[0], args[1], args[2], args[3], cpu->lr);
 		result = OsxGuestQuartzGlCall(bridge, context, cpu, call);
+		if (errorlog && log && context->gl && !before) {
+			uint32 after = OsxGl::OsxGuestEngineError(context->gl);
+			if (after)
+				fprintf(log, "glerror %x slot %u args %x %x %x %x\n", after, call, args[0], args[1], args[2], args[3]);
+		}
 		if (pointer && cpu->nextpc != next)
 			cpu->gpr[pointer] = offset;
 	}

@@ -605,6 +605,9 @@ struct OsxMachine {
 	uint32 quartzstrings;
 	int quartzextensions;
 	int quartzallocatedextensions;
+	/* OSXQUARTZEXTENSIONS less what the guest libGL cannot call (see
+	   OsxGuestQuartzFilterExtensions), zero padded to its full size. */
+	char quartzextensionlist[1024];
 	uint32 kernelend;
 	uint32 scratch;
 	uint8 *kernelimage;

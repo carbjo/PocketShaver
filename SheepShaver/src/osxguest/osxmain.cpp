@@ -777,7 +777,9 @@ static void OsxGuestPresentFrame(OsxSession *session)
 		gpugamma = MetalCompositorSetGamma(identity ? NULL : machine->gamma);
 		adopted = OSXQUARTZADOPTNONE;
 		if (session->quartz)
-			adopted = OsxGuestQuartzTakeAdopted(session->quartz, gpugamma && machine->depth != OSXDEPTHTHOUSANDS);
+			// OSXNOADOPT=1 keeps full-screen GL frames on the readback path, so they
+			// land in guest VRAM and the input script's `shot` can capture them.
+			adopted = OsxGuestQuartzTakeAdopted(session->quartz, gpugamma && machine->depth != OSXDEPTHTHOUSANDS && !getenv("OSXNOADOPT"));
 		if (adopted == OSXQUARTZADOPTSHOWN)
 			return;
 		if (adopted == OSXQUARTZADOPTNEW) {
@@ -1139,6 +1141,7 @@ static int OsxGuestSyscallObserver(OsxCpu *cpu, void *context, uint32 instructio
 		if (!session->quartz)
 			session->quartz = OsxGuestCreateQuartzBridge(session->machine->width, session->machine->height,
 				session->machine->quartzbase, session->machine->quartzstrings, session->machine->quartzextensions, session->machine->quartzallocatedextensions,
+				session->machine->quartzextensionlist,
 				session->machine->clip.functions[OSXCLIPMALLOC],
 				session->machine->clip.functions[OSXCLIPBZERO], session->machine->quartzmove, session->machine->vram, session->machine->rowbytes, session->video, &session->glpresent, session->machine->quartzwindow,
 				OsxGuestQuartzProcess, session);

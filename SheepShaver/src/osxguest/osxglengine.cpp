@@ -161,6 +161,7 @@ bool RaveGetLastCL8ColorTableRGBSnapshot(unsigned char *table)
 #define GUESTSTATEMAXRECTANGLETEXTURESIZE 0x84f8u
 #define GUESTSTATEMAXTEXTURECOORDINATES 0x8871u
 #define GUESTSTATEMAXTEXTUREIMAGEUNITS 0x8872u
+#define GUESTSTATEMAXTEXTUREUNITS 0x84e2u
 #define GUESTSTATEMAXVERTEXATTRIBUTES 0x8869u
 #define GUESTSTATEREDBITS 0x0d52u
 #define GUESTSTATEGREENBITS 0x0d53u
@@ -215,6 +216,11 @@ bool RaveGetLastCL8ColorTableRGBSnapshot(unsigned char *table)
 #define GUESTPROGRAMERRORPOSITION 0x864bu
 #define GUESTHOSTLIMITMAXIMUM 2048
 #define GUESTFIXEDTEXTURECOORDINATES 8
+/* Fixed-function units the host renderer samples (SDLGPUFIXEDUNITS). The shared
+   engine answers 2, the classic Metal renderer's limit. Myst V's D3D layer turns
+   this into Plasma's layers per pass; with 2 its shaders index past a material's
+   layer list and it crashes entering an age (Mac hardware of the time had 4+). */
+#define GUESTFIXEDTEXTUREUNITS 4
 #define GUESTFIXEDTEXTUREIMAGEUNITS 16
 #define GUESTATTRIBUTES 16
 #define GUESTREADPAGES 4
@@ -458,6 +464,12 @@ void OsxGuestEngineBind(void *engine, OsxCpu *cpu)
 	}
 	GfxAccelHostTargetResume(next, OsxGuestTargetOf(next));
 	OsxGuestApplyKindTextures(next);
+}
+
+/* The pending glGetError value, for OSXGLERRORS. */
+uint32 OsxGuestEngineError(void *engine)
+{
+	return engine ? ((GLContext *)engine)->last_error : 0;
 }
 
 void OsxGuestEngineDestroy(void *engine)
@@ -978,6 +990,7 @@ static int OsxGuestStateQuery(GLContext *context, uint32 name, int *values)
 		return 2;
 	case GUESTSTATEMAXTEXTURECOORDINATES: values[0] = state->guestmaxtexturecoordinates; return 1;
 	case GUESTSTATEMAXTEXTUREIMAGEUNITS: values[0] = state->guestmaxtextureimageunits; return 1;
+	case GUESTSTATEMAXTEXTUREUNITS: values[0] = GUESTFIXEDTEXTUREUNITS; return 1;
 	case GUESTSTATEMAXVERTEXATTRIBUTES: values[0] = GUESTATTRIBUTES; return 1;
 	case GUESTSTATEREDBITS:
 	case GUESTSTATEGREENBITS:

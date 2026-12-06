@@ -1323,6 +1323,58 @@ static uint32 OsxGuestQuartzSymbol(const OsxQuartzImage *image, const char *name
 	return 0;
 }
 
+/* Drops from OSXQUARTZEXTENSIONS each extension whose entry points the guest's
+   libGL does not export. Games find those functions by name in the framework,
+   so advertising one the library lacks hands them NULL: on Puma (10.1) No One
+   Lives Forever saw GL_EXT_fog_coord, called glFogCoordPointerEXT and crashed.
+   Extensions with no entry points of their own are always kept. */
+static void OsxGuestQuartzFilterExtensions(const OsxQuartzImage *image, char *list, size_t size)
+{
+	static const char *const required[][2] = {
+		{"GL_ARB_multitexture", "_glActiveTextureARB"},
+		{"GL_EXT_blend_func_separate", "_glBlendFuncSeparateEXT"},
+		{"GL_EXT_blend_minmax", "_glBlendEquationEXT"},
+		{"GL_EXT_blend_subtract", "_glBlendEquationEXT"},
+		{"GL_EXT_blend_color", "_glBlendColorEXT"},
+		{"GL_EXT_secondary_color", "_glSecondaryColor3fEXT"},
+		{"GL_ARB_fragment_program", "_glProgramStringARB"},
+		{"GL_ARB_vertex_program", "_glProgramStringARB"},
+		{"GL_EXT_texture3D", "_glTexImage3D"},
+		{"GL_ARB_texture_compression", "_glCompressedTexImage2DARB"},
+		{"GL_APPLE_flush_render", "_glFlushRenderAPPLE"},
+		{"GL_ARB_vertex_buffer_object", "_glBindBufferARB"},
+		{"GL_EXT_fog_coord", "_glFogCoordPointerEXT"},
+		{"GL_ARB_point_parameters", "_glPointParameterfARB"},
+		{"GL_ARB_window_pos", "_glWindowPos2dARB"},
+		{"GL_EXT_multi_draw_arrays", "_glMultiDrawArraysEXT"},
+	};
+	static const char all[] = OSXQUARTZEXTENSIONS;
+	const char *name;
+	const char *end;
+	size_t length;
+	size_t used;
+	size_t index;
+	int keep;
+	memset(list, 0, size);
+	used = 0;
+	for (name = all; *name; name = *end ? end + 1 : end) {
+		end = strchr(name, ' ');
+		if (!end)
+			end = name + strlen(name);
+		length = (size_t)(end - name);
+		keep = 1;
+		for (index = 0; index < sizeof(required) / sizeof(required[0]); index++)
+			if (strlen(required[index][0]) == length && !memcmp(required[index][0], name, length))
+				keep = OsxGuestQuartzSymbol(image, required[index][1]) != 0;
+		if (!keep || !length || used + length + 1 >= size)
+			continue;
+		if (used)
+			list[used++] = ' ';
+		memcpy(list + used, name, length);
+		used += length;
+	}
+}
+
 static uint32 OsxGuestQuartzLinkWord(const OsxQuartzImage *image, uint32 entry)
 {
 	uint32 position;
@@ -1630,6 +1682,8 @@ static int OsxGuestPrepareQuartz(OsxMachine *machine, OsxHfsVolume *volume, OsxA
 		OsxGuestQuartzOpenImage(volume, QUARTZFRAMEWORK, framework) &&
 		OsxGuestQuartzLibraryPatches(machine, library, sizeof(strings)) && OsxGuestQuartzFrameworkPatches(framework);
 	if (result) {
+		OsxGuestQuartzFilterExtensions(library, machine->quartzextensionlist, sizeof(machine->quartzextensionlist));
+		memcpy(strings, machine->quartzextensionlist, sizeof(extensions));
 		stringbytes = NULL;
 		stringoffset = machine->quartzstrings;
 		stringlength = sizeof(strings);
@@ -1673,6 +1727,8 @@ static int OsxGuestPrepareQuartz(OsxMachine *machine, OsxHfsVolume *volume, OsxA
 		bus->patchcount = renderercount;
 	if (machine->log)
 		fprintf(machine->log, "quartz prepared %d disk overlays base %08x strings %x extensions %s\n", bus->patchcount - originalcount, machine->quartzbase, machine->quartzstrings, machine->quartzextensions ? "embedded" : "allocated");
+	if (machine->log && strcmp(machine->quartzextensionlist, OSXQUARTZEXTENSIONS))
+		fprintf(machine->log, "quartz extensions limited to libGL's exports: %s\n", machine->quartzextensionlist);
 	return 1;
 }
 

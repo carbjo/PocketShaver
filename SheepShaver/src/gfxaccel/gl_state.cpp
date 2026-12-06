@@ -2691,7 +2691,9 @@ void NativeGLClientActiveTextureARB(GLContext *ctx, uint32_t texture)
 {
 	if (!ctx) return;
 	int unit = (int)(texture - GL_TEXTURE0_ARB);
-	if (unit < 0 || unit >= GL_RENDER_TEXTURE_UNITS) {
+	// Every unit with a texcoord array; the OS X guest engine reports 4 units.
+	const int units = (int)(sizeof(ctx->texcoord_array) / sizeof(ctx->texcoord_array[0]));
+	if (unit < 0 || unit >= units) {
 		if (!ctx->last_error) ctx->last_error = GL_INVALID_ENUM;
 		return;
 	}
