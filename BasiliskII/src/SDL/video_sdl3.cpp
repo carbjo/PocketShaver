@@ -832,6 +832,20 @@ static float get_display_scale()
 	return scale > 0.0f ? scale : 1.0f;
 }
 
+/* iOS (not Catalyst): the window is never SDL-fullscreen (UIKit owns
+ * fullscreen), so mark it borderless. SDL's view controller hides the status
+ * bar only for fullscreen or borderless windows. iPhones hide it in landscape
+ * anyway, but the iPhone Duo inner screen (regular size class) shows it. The
+ * SDL2 build gets the same result from its fullscreen "dga" window. */
+static Uint32 SDLPlatformWindowFlags()
+{
+#if TARGET_OS_IPHONE && !TARGET_OS_MACCATALYST
+	return SDL_WINDOW_BORDERLESS;
+#else
+	return 0;
+#endif
+}
+
 #if TARGET_OS_MACCATALYST
 struct SDLWindowCreateJob {
 	int w, h;
@@ -905,7 +919,7 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
 		}
 	}
 
-	window_flags |= SDLGfxAccelWindowFlags();
+	window_flags |= SDLGfxAccelWindowFlags() | SDLPlatformWindowFlags();
 #ifdef SDL_PLATFORM_MACOS
 	// SDL refuses a window that is both OpenGL and Metal; gfxaccel needs GL.
 	if (!(window_flags & SDL_WINDOW_OPENGL) && MetalIsAvailable())
@@ -1808,7 +1822,7 @@ SDL_Surface *SDLSetVideoModeQuietly(int width, int height, int depth, Uint32 fla
 	PocketShaverRunOnMainSync(CreateSDLWindowOnMain, &job);
 	sdl_window = job.win;
 #else
-	sdl_window = SDL_CreateWindow("", (int)(width * scale), (int)(height * scale), flags | SDLGfxAccelWindowFlags());
+	sdl_window = SDL_CreateWindow("", (int)(width * scale), (int)(height * scale), flags | SDLGfxAccelWindowFlags() | SDLPlatformWindowFlags());
 #endif
 	if (sdl_window == NULL) {
 		fprintf(stderr, "SDLSetVideoModeQuietly: SDL_CreateWindow failed: %s\n", SDL_GetError());
