@@ -2627,6 +2627,41 @@ static void ios_map_window_point_to_guest(float px, float py, int &fx, int &fy, 
 }
 #endif
 
+// Turns wheel steps into the key presses selected by "mousewheelmode", since
+// the guest has no wheel support. steps > 0 scrolls up (SDL convention).
+static void send_mouse_wheel_steps(int steps)
+{
+	if (input_disabled || steps == 0) return;
+	const bool down = (steps < 0) ^ mouse_wheel_reverse;
+	const int count = steps < 0 ? -steps : steps;
+	for (int n = 0; n < count; n++) {
+		if (!mouse_wheel_mode) {
+			int key = down ? 0x79 : 0x74;	// Page up/down
+			ADBKeyDown(key);
+			ADBKeyUp(key);
+		}
+		else {
+			int key = down ? 0x3d : 0x3e;	// Cursor up/down
+			for (int i = 0; i < mouse_wheel_lines; i++) {
+				ADBKeyDown(key);
+				ADBKeyUp(key);
+			}
+		}
+	}
+}
+
+// Wheel steps from the UIKit scroll recognizer. Catalyst only: SDL gets
+// wheel input from GCMouse, which delivers no scroll events there.
+extern "C" void VideoMouseWheelSteps(int steps)
+{
+#if TARGET_OS_MACCATALYST
+	if (!drv) return;
+	send_mouse_wheel_steps(steps);
+#else
+	(void)steps;
+#endif
+}
+
 static void handle_mouse_event(SDL_Event &event)
 {
 	switch (event.type) {
@@ -2689,19 +2724,15 @@ static void handle_mouse_event(SDL_Event &event)
 		break;
 
 	case SDL_MOUSEWHEEL:
-		if (!event.wheel.y) break;
-		if (!mouse_wheel_mode) {
-			int key = (event.wheel.y < 0) ^ mouse_wheel_reverse ? 0x79 : 0x74;	// Page up/down
-			ADBKeyDown(key);
-			ADBKeyUp(key);
-		}
-		else {
-			int key = (event.wheel.y < 0) ^ mouse_wheel_reverse ? 0x3d : 0x3e;	// Cursor up/down
-			for (int i = 0; i < mouse_wheel_lines; i++) {
-				ADBKeyDown(key);
-				ADBKeyUp(key);
-			}
-		}
+#if TARGET_OS_MACCATALYST
+		// Scrolling comes from the UIKit recognizer (VideoMouseWheelSteps);
+		// should GCMouse ever deliver too, this would double every step.
+		(void)event;
+#else
+		// One step per event, as before: SDL's integer y can exceed 1.
+		if (event.wheel.y)
+			send_mouse_wheel_steps(event.wheel.y > 0 ? 1 : -1);
+#endif
 		break;
 	}
 }
