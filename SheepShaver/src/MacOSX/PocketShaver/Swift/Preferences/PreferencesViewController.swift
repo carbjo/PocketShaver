@@ -102,6 +102,7 @@ public class PreferencesViewController: UIViewController {
 	private var pendingBoot: (() -> Void)?
 	private var bootRotationRequestID = UUID()
 	private var activeSizeTransition: ObjectIdentifier?
+	private var rotateToLandscapePrompt: UIAlertController?
 
 	public override var shouldAutorotate: Bool {
 		return true
@@ -230,8 +231,42 @@ public class PreferencesViewController: UIViewController {
 			  view.window?.windowScene?.interfaceOrientation.isLandscape == true,
 			  view.bounds.width > view.bounds.height else { return }
 		self.pendingBoot = nil
+		let prompt = rotateToLandscapePrompt
+		rotateToLandscapePrompt = nil
 		// Leave UIKit's layout callback before removing the preferences window.
-		DispatchQueue.main.async(execute: pendingBoot)
+		DispatchQueue.main.async {
+			if let prompt {
+				prompt.dismiss(animated: false, completion: pendingBoot)
+			} else {
+				pendingBoot()
+			}
+		}
+	}
+
+	private var needsManualRotationToLandscape: Bool {
+		guard UIDevice.isIPhoneDuo,
+			  let scene = view.window?.windowScene else { return false }
+		return scene.screen != UIScreen.main && !scene.interfaceOrientation.isLandscape
+	}
+
+	private func promptRotationToLandscapeThenBoot(_ bootBlock: @escaping () -> Void) {
+		pendingBoot = bootBlock
+		bootRotationRequestID = UUID()
+		bottomButton.isEnabled = false
+
+		let prompt = UIAlertController(
+			title: "Rotate to landscape",
+			message: "Turn your iPhone to landscape to boot.",
+			preferredStyle: .alert
+		)
+		prompt.addAction(.init(title: "Cancel", style: .cancel) { [weak self] _ in
+			guard let self else { return }
+			pendingBoot = nil
+			rotateToLandscapePrompt = nil
+			bottomButton.isEnabled = true
+		})
+		rotateToLandscapePrompt = prompt
+		present(prompt, animated: true)
 	}
 
 	private func cancelPendingBootRotation(_ message: String) {
@@ -339,6 +374,10 @@ public class PreferencesViewController: UIViewController {
 
 			if UIDevice.deviceType != .mac,
 			   MiscellaneousSettings.current.alwaysLandscapeMode {
+				if needsManualRotationToLandscape {
+					promptRotationToLandscapeThenBoot(bootBlock)
+					return
+				}
 				lockInterfaceOrientationsToLandscape = true
 				pendingBoot = bootBlock
 				let requestID = UUID()
