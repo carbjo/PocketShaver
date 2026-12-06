@@ -55,7 +55,13 @@ public class OverlayViewController: UIViewController {
 	/// Hide the on-screen gamepad on any Mac (Designed-for-iPad or Catalyst).
 	private static let hideGamepad: Bool = UIDevice.deviceType == .mac
 
-	private lazy var gamepadLayerView: GamepadLayerView = {
+	// Recreated by rebuildGamepadLayerViews() when the screen size changes (e.g. iPhone Duo fold),
+	// since GamepadLayerView computes its layout from the screen size and safe area at init.
+	private lazy var gamepadLayerView: GamepadLayerView = makeGamepadLayerView()
+	private lazy var previousGamepadLayerView: GamepadLayerView = makeSecondaryGamepadLayerView()
+	private lazy var nextGamepadLayerView: GamepadLayerView = makeSecondaryGamepadLayerView()
+
+	private func makeGamepadLayerView() -> GamepadLayerView {
 		let view = GamepadLayerView(
 			inputInteractionModel: inputInteractionModel,
 			didRequestAssignmentForButton: { [weak self] position in
@@ -72,19 +78,13 @@ public class OverlayViewController: UIViewController {
 		view.alpha = 0
 		view.isHidden = Self.hideGamepad
 		return view
-	}()
+	}
 
-	private lazy var previousGamepadLayerView: GamepadLayerView = {
+	private func makeSecondaryGamepadLayerView() -> GamepadLayerView {
 		let view = GamepadLayerView()
 		view.isHidden = Self.hideGamepad
 		return view
-	}()
-
-	private lazy var nextGamepadLayerView: GamepadLayerView = {
-		let view = GamepadLayerView()
-		view.isHidden = Self.hideGamepad
-		return view
-	}()
+	}
 
 	private lazy var hiddenInputField: HiddenInputField = { [weak self] in
 		guard let self else { fatalError() }
@@ -216,11 +216,8 @@ public class OverlayViewController: UIViewController {
 
 	private func setupViews() {
 		view.addSubview(gestureInputView)
-		gestureInputView.addSubview(gamepadLayerView)
-		gestureInputView.addSubview(previousGamepadLayerView)
-		gestureInputView.addSubview(nextGamepadLayerView)
-
 		gestureInputView.addSubview(hiddenInputField)
+		addGamepadLayerViews()
 
 		view.addSubview(informationView)
 
@@ -233,21 +230,6 @@ public class OverlayViewController: UIViewController {
 			gestureInputView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
 			gestureInputView.topAnchor.constraint(equalTo: view.topAnchor),
 			gestureInputView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-
-			gamepadLayerView.leadingAnchor.constraint(equalTo: gestureInputView.leadingAnchor),
-			gamepadLayerView.trailingAnchor.constraint(equalTo: gestureInputView.trailingAnchor),
-			gamepadLayerView.topAnchor.constraint(equalTo: gestureInputView.topAnchor),
-			gamepadLayerView.bottomAnchor.constraint(equalTo: gestureInputView.bottomAnchor),
-
-			previousGamepadLayerView.widthAnchor.constraint(equalTo: gamepadLayerView.widthAnchor),
-			previousGamepadLayerView.heightAnchor.constraint(equalTo: gamepadLayerView.heightAnchor),
-			previousGamepadLayerView.centerYAnchor.constraint(equalTo: gamepadLayerView.centerYAnchor),
-			previousGamepadLayerView.trailingAnchor.constraint(equalTo: gamepadLayerView.leadingAnchor),
-
-			nextGamepadLayerView.widthAnchor.constraint(equalTo: gamepadLayerView.widthAnchor),
-			nextGamepadLayerView.heightAnchor.constraint(equalTo: gamepadLayerView.heightAnchor),
-			nextGamepadLayerView.centerYAnchor.constraint(equalTo: gamepadLayerView.centerYAnchor),
-			nextGamepadLayerView.leadingAnchor.constraint(equalTo: gamepadLayerView.trailingAnchor),
 
 			hiddenInputField.centerXAnchor.constraint(equalTo: view.centerXAnchor),
 			hiddenInputField.bottomAnchor.constraint(equalTo: view.topAnchor, constant: -3000),
@@ -264,6 +246,49 @@ public class OverlayViewController: UIViewController {
 		if UIDevice.isSimulator {
 			becomeFirstResponder()
 		}
+	}
+
+	private func addGamepadLayerViews() {
+		gestureInputView.insertSubview(gamepadLayerView, belowSubview: hiddenInputField)
+		gestureInputView.insertSubview(previousGamepadLayerView, belowSubview: hiddenInputField)
+		gestureInputView.insertSubview(nextGamepadLayerView, belowSubview: hiddenInputField)
+
+		NSLayoutConstraint.activate([
+			gamepadLayerView.leadingAnchor.constraint(equalTo: gestureInputView.leadingAnchor),
+			gamepadLayerView.trailingAnchor.constraint(equalTo: gestureInputView.trailingAnchor),
+			gamepadLayerView.topAnchor.constraint(equalTo: gestureInputView.topAnchor),
+			gamepadLayerView.bottomAnchor.constraint(equalTo: gestureInputView.bottomAnchor),
+
+			previousGamepadLayerView.widthAnchor.constraint(equalTo: gamepadLayerView.widthAnchor),
+			previousGamepadLayerView.heightAnchor.constraint(equalTo: gamepadLayerView.heightAnchor),
+			previousGamepadLayerView.centerYAnchor.constraint(equalTo: gamepadLayerView.centerYAnchor),
+			previousGamepadLayerView.trailingAnchor.constraint(equalTo: gamepadLayerView.leadingAnchor),
+
+			nextGamepadLayerView.widthAnchor.constraint(equalTo: gamepadLayerView.widthAnchor),
+			nextGamepadLayerView.heightAnchor.constraint(equalTo: gamepadLayerView.heightAnchor),
+			nextGamepadLayerView.centerYAnchor.constraint(equalTo: gamepadLayerView.centerYAnchor),
+			nextGamepadLayerView.leadingAnchor.constraint(equalTo: gamepadLayerView.trailingAnchor),
+		])
+	}
+
+	// Needed for adapting offsets when an iPhone Duo folds/unfolds
+	private func rebuildGamepadLayerViews() {
+		let alpha = gamepadLayerView.alpha
+		let transform = gamepadLayerView.transform
+
+		gamepadLayerView.removeFromSuperview()
+		previousGamepadLayerView.removeFromSuperview()
+		nextGamepadLayerView.removeFromSuperview()
+
+		gamepadLayerView = makeGamepadLayerView()
+		previousGamepadLayerView = makeSecondaryGamepadLayerView()
+		nextGamepadLayerView = makeSecondaryGamepadLayerView()
+		addGamepadLayerViews()
+		loadGamepadSettings()
+
+		gamepadLayerView.alpha = alpha
+		gamepadLayerView.set(isEditing: state == .editingGamepad)
+		transformAllGamepadLayoutViews(transform)
 	}
 
 	public override var canBecomeFirstResponder: Bool {
@@ -527,6 +552,9 @@ public class OverlayViewController: UIViewController {
 			}
 		}
 		guard laidOutSize != view.bounds.size else { return }
+		if laidOutSize != .zero, !Self.hideGamepad {
+			rebuildGamepadLayerViews()
+		}
 		laidOutSize = view.bounds.size
 		if state == .normal || state == .showingKeyboard {
 			transformAllGamepadLayoutViews(.init(translationX: 0, y: -view.bounds.height))

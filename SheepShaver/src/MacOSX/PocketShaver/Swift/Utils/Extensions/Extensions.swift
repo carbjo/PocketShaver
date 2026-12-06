@@ -78,6 +78,31 @@ extension UIScreen {
 		return .init(width: portraitModeSize.height, height: portraitModeSize.width)
 	}
 
+	private static let iPhoneDuoInnerPortraitSize = CGSize(width: 669, height: 951)
+
+	static let iPhoneDuoInnerLargestSafeAreaInset: CGFloat = 82
+
+	/// Portrait-oriented screen size that monitor resolutions are derived from.
+	static var resolutionPortraitSize: CGSize {
+		UIDevice.isIPhoneDuo ? iPhoneDuoInnerPortraitSize : portraitModeSize
+	}
+
+	static var resolutionLandscapeSize: CGSize {
+		let size = resolutionPortraitSize
+		return .init(width: size.height, height: size.width)
+	}
+
+	/// The screen the app is displayed on. Usually `main`, but on the unfolded
+	/// iPhone Duo `main` stays the outer screen, with bounds that don't follow
+	/// the interface orientation, while the app runs on the inner screen.
+	@objc static var hostScreen: UIScreen {
+		if UIDevice.isIPhoneDuo,
+		   let innerScreen = screens.first(where: { $0 != main }) {
+			return innerScreen
+		}
+		return main
+	}
+
 	/// Height in points of the notch / menu-bar strip on Catalyst, where UIKit
 	/// doesn't report it as a safe-area inset. Zero off Catalyst and on notchless
 	/// or external displays.
@@ -92,13 +117,13 @@ extension UIScreen {
 	/// Screen size minus the Catalyst notch strip on the physical-vertical axis,
 	/// matching Designed-for-iPad, whose `bounds` already exclude it.
 	static var pixelAlignedLandscapeSize: CGSize {
-		var size = landscapeModeSize
+		var size = resolutionLandscapeSize
 		size.height -= macCatalystNotchInset
 		return size
 	}
 
 	static var pixelAlignedPortraitSize: CGSize {
-		var size = portraitModeSize
+		var size = resolutionPortraitSize
 		size.width -= macCatalystNotchInset
 		return size
 	}
@@ -165,6 +190,11 @@ extension UIDevice {
 			return .iPhone
 		}
 		#endif
+	}
+
+	/// Matches both device and simulator ("Simulator iPhone Duo"), see `modelName`.
+	static var isIPhoneDuo: Bool {
+		modelName.hasSuffix("iPhone Duo")
 	}
 
 	static var isSimulator: Bool {

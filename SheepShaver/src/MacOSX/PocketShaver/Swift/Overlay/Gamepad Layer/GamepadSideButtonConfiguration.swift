@@ -21,6 +21,9 @@ enum GamepadSideButtonLayout: String, Codable, CaseIterable {
 	}
 
 	static var isSupported: Bool {
+		if UIDevice.isIPhoneDuo {
+			return true
+		}
 		if UIDevice.isIPadIdiom {
 			return false
 		}
@@ -31,7 +34,11 @@ enum GamepadSideButtonLayout: String, Codable, CaseIterable {
 	}
 
 	static var isAvailable: Bool {
-		isSupported && !UIScreen.isPortraitMode
+		if UIDevice.isIPhoneDuo {
+			return true
+		}
+
+		return isSupported && !UIScreen.isPortraitMode
 	}
 
 	var centerXOffset: CGFloat {
