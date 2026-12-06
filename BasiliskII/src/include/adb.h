@@ -89,5 +89,8 @@ extern void (*ADBHostWindowPointHandler)(double winX, double winY);
 // Relative mouse mode requests (the overlay's second-finger drag and toggle)
 // go here while set, instead of to the classic video driver's mouse grab.
 extern void (*ADBHostRelativeMouseHandler)(bool on);
+// Scroll wheel steps from the Catalyst scroll recognizer (steps > 0 scrolls
+// up) go here while set, instead of to the classic video driver.
+extern void (*ADBHostMouseWheelHandler)(int steps);
 
 #endif

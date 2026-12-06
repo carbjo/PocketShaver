@@ -346,7 +346,7 @@ static int OsxGuestHostButton(int button)
 #endif
 	return -1;
 }
-#if SDL_VERSION_ATLEAST(2, 0, 0)
+#if SDL_VERSION_ATLEAST(2, 0, 0) && !TARGET_OS_MACCATALYST
 static int OsxGuestHostWheelButton(int wheely)
 {
 	if (wheely > 0)
@@ -521,6 +521,24 @@ static void OsxGuestHostWindowPoint(double winX, double winY)
 #endif
 	OsxGuestHostWindowToGuest(osx_adb_video, winX, winY, 0, 0, &x, &y);
 	ADBMouseMoved(x, y);
+}
+
+// Catalyst: SDL takes wheel input from GCMouse, which gets no scroll events
+// there, so GestureInputView's scroll recognizer sends steps here (steps > 0
+// scrolls up). Held until the next event pump, which runs the guest's input.
+static int osx_pending_wheel;
+
+static void OsxGuestHostMouseWheel(int steps)
+{
+	if (osx_adb_video && steps)
+		__atomic_fetch_add(&osx_pending_wheel, steps, __ATOMIC_RELAXED);
+}
+
+static void OsxGuestHostDrainWheel(OsxHostVideo *video)
+{
+	int steps = __atomic_exchange_n(&osx_pending_wheel, 0, __ATOMIC_RELAXED);
+	if (steps)
+		video->input(video->context, OSXHOSTWHEEL, steps, 0);
 }
 
 static void OsxGuestHostSendPointer(OsxHostVideo *video, int x, int y)
@@ -708,6 +726,8 @@ OsxHostVideo *OsxGuestHostOpen(int width, int height, OsxHostInput input, void *
 	osx_adb_video = video;
 	ADBHostWindowPointHandler = OsxGuestHostWindowPoint;
 	ADBHostRelativeMouseHandler = OsxGuestHostRelativeMouse;
+	__atomic_store_n(&osx_pending_wheel, 0, __ATOMIC_RELAXED);
+	ADBHostMouseWheelHandler = OsxGuestHostMouseWheel;
 	objc_initOverlayViewController();
 	PocketShaverRemoveSDLPinchGestures();
 	// Touch/ADB mapping and overlay offsets follow the guest size. The depth
@@ -1326,7 +1346,12 @@ void OsxGuestHostEvents(OsxHostVideo *video, const uint8 *vram)
 			break;
 		#if SDL_VERSION_ATLEAST(2, 0, 0)
 		case OSXEVENTWHEEL:
+#if !TARGET_OS_MACCATALYST
+			// Catalyst scrolling comes from the UIKit recognizer
+			// (OsxGuestHostMouseWheel); should GCMouse ever deliver too, this
+			// would double every step.
 			input(context, OSXHOSTBUTTON, OsxGuestHostWheelButton((int)event.wheel.y), 1);
+#endif
 			break;
 		#if SDL_VERSION_ATLEAST(3, 0, 0)
 		case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
@@ -1362,6 +1387,7 @@ void OsxGuestHostEvents(OsxHostVideo *video, const uint8 *vram)
 #if TARGET_OS_IPHONE
 	// Overlay gestures and buttons run inside SDL's event pump above
 	OsxGuestHostDrainAdb(video);
+	OsxGuestHostDrainWheel(video);
 #endif
 }
 

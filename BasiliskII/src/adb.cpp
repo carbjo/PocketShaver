@@ -2273,6 +2273,7 @@ void ADBSetHoverGestureDragging(bool is_on) {
 
 void (*ADBHostWindowPointHandler)(double winX, double winY) = NULL;
 void (*ADBHostRelativeMouseHandler)(bool on) = NULL;
+void (*ADBHostMouseWheelHandler)(int steps) = NULL;
 
 void ADBHostAttach(void)
 {
@@ -2295,6 +2296,7 @@ void ADBHostDetach(void)
 {
 	ADBHostWindowPointHandler = NULL;
 	ADBHostRelativeMouseHandler = NULL;
+	ADBHostMouseWheelHandler = NULL;
 	host_drained = false;
 	key_read_ptr = key_write_ptr;
 	button_read_ptr = button_write_ptr;

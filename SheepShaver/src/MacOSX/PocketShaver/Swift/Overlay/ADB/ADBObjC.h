@@ -56,6 +56,13 @@ extern "C"
 #endif
 void objc_ADBMouseMovedFromWindowPoint(CGFloat winX, CGFloat winY);
 
+// Sends scroll wheel steps to the guest (as keys, per "mousewheelmode").
+// steps > 0 scrolls up. Catalyst only; a no-op elsewhere.
+#ifdef __cplusplus
+extern "C"
+#endif
+void objc_ADBMouseWheelSteps(NSInteger steps);
+
 #ifdef __cplusplus
 extern "C"
 #endif
