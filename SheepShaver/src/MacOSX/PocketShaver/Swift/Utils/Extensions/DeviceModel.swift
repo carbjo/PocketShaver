@@ -76,6 +76,7 @@ public extension UIDevice {
 			case "iPhone18,4":                                    return "iPhone Air"
 			case "iPhone18,1":                                    return "iPhone 17 Pro"
 			case "iPhone18,2":                                    return "iPhone 17 Pro Max"
+			case "iPhone19,4":                                    return "iPhone Duo"
 			case "iPhone8,4":                                     return "iPhone SE"
 			case "iPhone12,8":                                    return "iPhone SE (2nd gen)"
 			case "iPhone14,6":                                    return "iPhone SE (3rd gen)"
