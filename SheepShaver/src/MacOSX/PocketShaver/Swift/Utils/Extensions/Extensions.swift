@@ -92,6 +92,17 @@ extension UIScreen {
 		return .init(width: size.height, height: size.width)
 	}
 
+	/// The screen the app is displayed on. Usually `main`, but on the unfolded
+	/// iPhone Duo `main` stays the outer screen, with bounds that don't follow
+	/// the interface orientation, while the app runs on the inner screen.
+	@objc static var hostScreen: UIScreen {
+		if UIDevice.isIPhoneDuo,
+		   let innerScreen = screens.first(where: { $0 != main }) {
+			return innerScreen
+		}
+		return main
+	}
+
 	/// Height in points of the notch / menu-bar strip on Catalyst, where UIKit
 	/// doesn't report it as a safe-area inset. Zero off Catalyst and on notchless
 	/// or external displays.
