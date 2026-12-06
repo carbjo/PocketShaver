@@ -221,10 +221,12 @@ public class MonitorResolutionManager: NSObject {
 	}
 
 	func registerSafeAreaInsets(_ safeAreaInsets: UIEdgeInsets) {
-		// The iPhone Duo uses its inner screen's inset in both postures, see `UIScreen.resolutionPortraitSize`.
-		let largestInset = UIDevice.isIPhoneDuo
-			? UIScreen.iPhoneDuoInnerLargestSafeAreaInset
-			: [safeAreaInsets.left, safeAreaInsets.top, safeAreaInsets.right, safeAreaInsets.bottom].max()!
+		let largestInset: CGFloat
+		if UIDevice.isIPhoneDuo {
+			largestInset = 48 // Adapted for inner screen bezel edges
+		} else {
+			largestInset = [safeAreaInsets.left, safeAreaInsets.top, safeAreaInsets.right, safeAreaInsets.bottom].max()!
+		}
 
 		if largestInset == 0 {
 			return
@@ -267,6 +269,59 @@ public class MonitorResolutionManager: NSObject {
 		}
 
 		return
+	}
+
+	/// Sanity check purge: drop every enabled resolution that is not one of the options
+	/// the resolution picker offers for that orientation (stale sizes from another display,
+	/// options of the other orientation, sections hidden on 4:3 devices). Surviving entries
+	/// are swapped for the current option, so outdated descriptions don't make them show
+	/// up as deselected. Returns whether anything changed.
+	@discardableResult
+	func purgeUnavailableEnabledResolutions() -> Bool {
+		let purgedPortrait = purged(enabledPortraitResolutions, isPortrait: true)
+		let purgedLandscape = purged(enabledLandscapeResolutions, isPortrait: false)
+
+		var hasChanged = false
+		if purgedPortrait != enabledPortraitResolutions {
+			enabledPortraitResolutions = purgedPortrait
+			hasChanged = true
+		}
+		if purgedLandscape != enabledLandscapeResolutions {
+			enabledLandscapeResolutions = purgedLandscape
+			hasChanged = true
+		}
+		return hasChanged
+	}
+
+	private func purged(_ enabled: [MonitorResolutionOption], isPortrait: Bool) -> [MonitorResolutionOption] {
+		var categories: [MonitorResolutionCategory] = isPortrait
+			? [.pixelAlignedPortrait, .standardResolution]
+			: [.pixelAlignedLandscape, .standardResolution]
+		if !is4to3ratioDevice {
+			categories.append(isPortrait ? .standardWidthPortrait : .standardHeightLandscape)
+		}
+
+		let available = categories.flatMap { availableResolutions[$0] ?? [] }
+
+		var result = [MonitorResolutionOption]()
+		for option in enabled {
+			let match = available.first {
+				$0.category == option.category && $0.resolution == option.resolution
+			}
+
+			if let match, !result.contains(match) {
+				result.append(match)
+			}
+		}
+
+		// The boot resolution cannot be deselected
+		let bootCategory: MonitorResolutionCategory = isPortrait ? .pixelAlignedPortrait : .pixelAlignedLandscape
+		if let boot = availableResolutions[bootCategory]?.first,
+		   !result.contains(boot) {
+			result.insert(boot, at: 0)
+		}
+
+		return result
 	}
 
 	@objc
@@ -483,8 +538,7 @@ extension MonitorResolutionCategory {
 extension MonitorResolutionOption {
 	var label: String {
 		"\(resolution.width) x \(resolution.height)"
-	}
-}
+	}}
 
 extension MonitorResolutionManager.Margins {
 	// Translate what the edge insets means in terms of dimension ratio, assuming the
