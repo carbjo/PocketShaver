@@ -63,12 +63,56 @@ class GestureInputView: UIView {
 			window.addGestureRecognizer(hover)
 			catalystHover = hover
 		}
+		if let window {
+			installCatalystScrollRecognizer(on: window)
+		}
 	}
 
 	@objc private func handleCatalystPointerHover(_ recognizer: UIHoverGestureRecognizer) {
 		guard state != .editingGamepad, let window else { return }
 		let p = recognizer.location(in: window)
 		objc_ADBMouseMovedFromWindowPoint(p.x, p.y)
+	}
+
+	// Catalyst: SDL takes wheel input from GCMouse, which gets no scroll events
+	// here. A pan recognizer that accepts only scroll input (no touch types)
+	// sees mouse wheel and trackpad scrolling without taking clicks or drags.
+	private weak var catalystScroll: UIPanGestureRecognizer?
+	private var catalystScrollRemainder: CGFloat = 0
+	// Points of scroll per wheel step.
+	private static let catalystScrollStep: CGFloat = 12
+
+	private func installCatalystScrollRecognizer(on window: UIWindow) {
+		guard catalystScroll == nil else { return }
+		let scroll = UIPanGestureRecognizer(target: self, action: #selector(handleCatalystScroll(_:)))
+		scroll.allowedScrollTypesMask = .all
+		scroll.allowedTouchTypes = []
+		scroll.cancelsTouchesInView = false
+		window.addGestureRecognizer(scroll)
+		catalystScroll = scroll
+	}
+
+	@objc private func handleCatalystScroll(_ recognizer: UIPanGestureRecognizer) {
+		switch recognizer.state {
+		case .began:
+			catalystScrollRemainder = 0
+		case .changed:
+			break
+		default:
+			catalystScrollRemainder = 0
+			return
+		}
+		guard state != .editingGamepad else { return }
+		// Translation follows the content, already adjusted for the user's
+		// natural scrolling setting: positive y shows content above, which is
+		// a wheel-up step.
+		let dy = recognizer.translation(in: recognizer.view).y
+		recognizer.setTranslation(.zero, in: recognizer.view)
+		catalystScrollRemainder += dy
+		let steps = Int(catalystScrollRemainder / Self.catalystScrollStep)
+		guard steps != 0 else { return }
+		catalystScrollRemainder -= CGFloat(steps) * Self.catalystScrollStep
+		objc_ADBMouseWheelSteps(steps)
 	}
 #endif
 	

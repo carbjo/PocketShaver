@@ -51,6 +51,13 @@ void objc_ADBMouseMovedFromWindowPoint(CGFloat winX, CGFloat winY) {
 	VideoMapWindowPointToGuestAndMove((double)winX, (double)winY);
 }
 
+// Defined in video_sdl2.cpp.
+extern "C" void VideoMouseWheelSteps(int steps);
+
+void objc_ADBMouseWheelSteps(NSInteger steps) {
+	VideoMouseWheelSteps((int)steps);
+}
+
 void objc_ADBEnableHoverModeWith(CGFloat offset_x, CGFloat offset_y) {
 	ADBEnableHoverModeWith((int)offset_x, (int) offset_y);
 }
