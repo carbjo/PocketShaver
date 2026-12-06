@@ -384,11 +384,19 @@ static void OsxGuestMonitorInput(void *context, int operation, int first, int se
 #endif
 
 #if OSXHOSTCPUFRAME
-// Window points to guest pixels through the aspect-fit frame view
-static void OsxGuestHostMapPoint(OsxHostVideo *video, Sint32 *x, Sint32 *y, int clamp)
+// Points to guest pixels through the aspect-fit frame view. A UIWindow point
+// (the overlay's steering finger) maps through the frame view's rect in the
+// window. A point of SDL's own mouse events is in SDL's view, which the frame
+// view fills: the overlay's keyboard mode translates that view up inside the
+// window, which moves the window rect but not SDL's coordinates, so those map
+// within the view itself, as the classic guest does (video_sdl2.cpp).
+static void OsxGuestHostMapPoint(OsxHostVideo *video, Sint32 *x, Sint32 *y, int clamp, int sdlview)
 {
-	int left, top, width, height;
-	MetalCompositorGetPresentRect(&left, &top, &width, &height);
+	int left = 0, top = 0, width = 0, height = 0;
+	if (sdlview)
+		SDL_GetWindowSize(sdl_window, &width, &height);
+	else
+		MetalCompositorGetPresentRect(&left, &top, &width, &height);
 	if (width <= 0 || height <= 0 || video->width <= 0 || video->height <= 0)
 		return;
 	// UIViewContentModeScaleAspectFit centres the frame inside the view
@@ -459,8 +467,9 @@ static void OsxGuestHostMapWindowPoint(OsxHostVideo *video, Sint32 *x, Sint32 *y
 // result is read back each event pump (OsxGuestHostDrainAdb).
 static OsxHostVideo *osx_adb_video;
 
-// A point in SDL window space (UIWindow points on iOS) to guest pixels
-static void OsxGuestHostWindowToGuest(OsxHostVideo *video, double wx, double wy, int clamp, int *gx, int *gy)
+// A point in SDL window space (UIWindow points on iOS) to guest pixels.
+// sdlview: the point is from SDL's own mouse events, in SDL's view.
+static void OsxGuestHostWindowToGuest(OsxHostVideo *video, double wx, double wy, int clamp, int sdlview, int *gx, int *gy)
 {
 #if SDL_VERSION_ATLEAST(3, 0, 0) && !OSXHOSTCPUFRAME
 	int width, height;
@@ -486,8 +495,9 @@ static void OsxGuestHostWindowToGuest(OsxHostVideo *video, double wx, double wy,
 	}
 #else
 	Sint32 x = (Sint32)wx, y = (Sint32)wy;
+	(void)sdlview;
 #if OSXHOSTCPUFRAME
-	OsxGuestHostMapPoint(video, &x, &y, clamp);
+	OsxGuestHostMapPoint(video, &x, &y, clamp, sdlview);
 #elif OSXHOSTSTAGING2
 	OsxGuestHostMapWindowPoint(video, &x, &y, clamp);
 #endif
@@ -509,7 +519,7 @@ static void OsxGuestHostWindowPoint(double winX, double winY)
 	winX -= osx_adb_video->viewx;
 	winY -= osx_adb_video->viewy;
 #endif
-	OsxGuestHostWindowToGuest(osx_adb_video, winX, winY, 0, &x, &y);
+	OsxGuestHostWindowToGuest(osx_adb_video, winX, winY, 0, 0, &x, &y);
 	ADBMouseMoved(x, y);
 }
 
@@ -1272,7 +1282,7 @@ void OsxGuestHostEvents(OsxHostVideo *video, const uint8 *vram)
 			// the steering finger arrives through OsxGuestHostWindowPoint
 			if (!ADBIsHoverModeActive()) {
 				int x, y;
-				OsxGuestHostWindowToGuest(video, event.motion.x, event.motion.y, 1, &x, &y);
+				OsxGuestHostWindowToGuest(video, event.motion.x, event.motion.y, 1, 1, &x, &y);
 				ADBMouseMoved(x, y);
 			}
 			break;
@@ -1282,7 +1292,7 @@ void OsxGuestHostEvents(OsxHostVideo *video, const uint8 *vram)
 			event.motion.x = event.motion.x * video->width / width;
 			event.motion.y = event.motion.y * video->height / height;
 #elif OSXHOSTCPUFRAME
-			OsxGuestHostMapPoint(video, &event.motion.x, &event.motion.y, 1);
+			OsxGuestHostMapPoint(video, &event.motion.x, &event.motion.y, 1, 1);
 #elif OSXHOSTSTAGING2
 			OsxGuestHostMapWindowPoint(video, &event.motion.x, &event.motion.y, 1);
 #endif
