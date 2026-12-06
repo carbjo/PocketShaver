@@ -167,6 +167,11 @@ extension UIDevice {
 		#endif
 	}
 
+	/// Matches both device and simulator ("Simulator iPhone Duo"), see `modelName`.
+	static var isIPhoneDuo: Bool {
+		modelName.hasSuffix("iPhone Duo")
+	}
+
 	static var isSimulator: Bool {
 #if targetEnvironment(simulator)
 		return true

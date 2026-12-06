@@ -66,7 +66,16 @@ class GamepadLayerView: UIView, ImageDerivable {
 		let safeAreaInsets: UIEdgeInsets
 		switch mode {
 		case .default:
-			safeAreaInsets = UIApplication.safeAreaInsets
+			if GamepadSideButtonLayout.isSupported {
+				safeAreaInsets = .init(
+					top: UIApplication.safeAreaInsets.top,
+					left: max(62, UIApplication.safeAreaInsets.left),
+					bottom: UIApplication.safeAreaInsets.bottom,
+					right: max(62, UIApplication.safeAreaInsets.right)
+				)
+			} else {
+				safeAreaInsets = UIApplication.safeAreaInsets
+			}
 		case .thumbnail:
 			if GamepadSideButtonLayout.isSupported {
 				safeAreaInsets = .init(top: 0, left: 62, bottom: 0, right: 62)
@@ -78,10 +87,10 @@ class GamepadLayerView: UIView, ImageDerivable {
 		// Capture horizontal insets before insertion to avoid a jump when switching layouts.
 		NSLayoutConstraint.activate([
 			leftCollectionStackView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: sideMargin + safeAreaInsets.left),
-			leftCollectionStackView.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
+			leftCollectionStackView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -safeAreaInsets.bottom),
 
 			rightCollectionStackView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -sideMargin - safeAreaInsets.right),
-			rightCollectionStackView.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
+			rightCollectionStackView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -safeAreaInsets.bottom),
 
 			settingsButton.centerXAnchor.constraint(equalTo: centerXAnchor),
 			settingsButton.centerYAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -UIScreen.main.bounds.size.height * GamepadSettingsButton.verticalScreenPositionRatio),
