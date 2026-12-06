@@ -22,7 +22,7 @@ void objc_initOverlayViewController(void) {
 }
 
 void objc_reportVideoSize(unsigned short width, unsigned short height, unsigned int depth) {
-	CGSize deviceScreenSize = UIScreen.mainScreen.bounds.size;
+	CGSize deviceScreenSize = UIScreen.hostScreen.bounds.size;
 	double deviceApsectRatio = deviceScreenSize.width / deviceScreenSize.height;
 	double emulatedAspectRatio = ((double) width) / ((double) height);
 
