@@ -382,6 +382,10 @@ static void OsxGuestNetReceive(void *context, const uint8 *frame, int length)
 	WSCriticalSection_Unlock(&network->lock);
 }
 
+void OsxGuestHostNetAddress(uint8 *address)
+{
+}
+
 void *OsxGuestHostNetOpen(const uint8 *address)
 {
 	OsxSflNetwork *network = new OsxSflNetwork;

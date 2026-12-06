@@ -67,6 +67,8 @@ int OsxGuestHostClipboardUrgent(void);
 // through OsxGuestHostClipboardSet)
 void OsxGuestHostClipboardFetched(void);
 
+// The host may replace the guest NIC's default hardware address
+void OsxGuestHostNetAddress(uint8 *address);
 void *OsxGuestHostNetOpen(const uint8 *address);
 void OsxGuestHostNetClose(void *network);
 int OsxGuestHostNetReady(void *network);

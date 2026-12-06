@@ -1533,7 +1533,7 @@ void OsxGuestAudioPoll(OsxMachine *machine, uint64 now)
 #define BMACIDLEPOLL (OSXTIMEBASEFREQUENCY / 100)
 #define BMACBUSYPERIOD (OSXTIMEBASEFREQUENCY * 2)
 
-static const uint8 BmacAddress[6] = { 0x00, 0x05, 0x02, 0x4f, 0x53, 0x58 };
+static const uint8 BmacDefaultAddress[6] = { 0x00, 0x05, 0x02, 0x4f, 0x53, 0x58 };
 
 static uint8 OsxGuestReverseBits(uint8 value)
 {
@@ -1549,18 +1549,21 @@ static uint8 OsxGuestReverseBits(uint8 value)
 
 void OsxGuestBmacHardwareAddress(uint8 *address)
 {
-	memcpy(address, BmacAddress, sizeof(BmacAddress));
+	memcpy(address, BmacDefaultAddress, sizeof(BmacDefaultAddress));
+	OsxGuestHostNetAddress(address);
 }
 
 void OsxGuestBmacReset(OsxMachine *machine)
 {
 	OsxBmac *bmac;
+	uint8 address[6];
 	int index;
 	bmac = &machine->bmac;
+	OsxGuestBmacHardwareAddress(address);
 	memset(bmac->registers, 0, sizeof(bmac->registers));
 	memset(bmac->srom, 0xff, sizeof(bmac->srom));
 	for (index = 0; index < 3; index++)
-		bmac->srom[BMACSROMMACWORD + index] = (uint16)(OsxGuestReverseBits(BmacAddress[index * 2]) | (OsxGuestReverseBits(BmacAddress[index * 2 + 1]) << 8));
+		bmac->srom[BMACSROMMACWORD + index] = (uint16)(OsxGuestReverseBits(address[index * 2]) | (OsxGuestReverseBits(address[index * 2 + 1]) << 8));
 	bmac->status = 0;
 	bmac->srombits = 0;
 	bmac->sromcommand = 0;
@@ -1571,7 +1574,7 @@ void OsxGuestBmacReset(OsxMachine *machine)
 	machine->dbdma[OSXDBDMABMACTX].irq = OSXIRQBMACTXDMA;
 	machine->dbdma[OSXDBDMABMACRX].irq = OSXIRQBMACRXDMA;
 	if (!bmac->attached && PrefsFindString("ether") && strcmp(PrefsFindString("ether"), "slirp") == 0) {
-		bmac->slirpthread = OsxGuestHostNetOpen(BmacAddress);
+		bmac->slirpthread = OsxGuestHostNetOpen(address);
 		bmac->attached = bmac->slirpthread != NULL;
 	}
 	if (machine->log)

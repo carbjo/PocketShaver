@@ -70,6 +70,10 @@
 #include <signal.h>
 #include <map>
 #include <string>
+#include <atomic>
+#include <deque>
+#include <mutex>
+#include <vector>
 
 #if defined(__FreeBSD__) || defined (__sun__) || defined(sgi) || (defined(__APPLE__) && defined(__MACH__))
 #include <net/if.h>
@@ -1213,7 +1217,72 @@ static void *receive_func(void *arg)
 }
 
 #if TARGET_OS_IPHONE
+/*
+ *  Bonjour backend for the OS X guest. Its NIC polls for frames instead of
+ *  taking OS 9 Ethernet interrupts, so received frames are queued here.
+ */
+
+#define BONJOUR_GUEST_QUEUE_LIMIT 256
+#define BONJOUR_GUEST_FRAME_LIMIT 1514
+
+static std::mutex bonjour_guest_lock;
+static std::deque<std::vector<uint8> > bonjour_guest_queue;
+static std::atomic<bool> bonjour_guest_open(false);
+
+void *EtherBonjourOpen(void)
+{
+	std::lock_guard<std::mutex> guard(bonjour_guest_lock);
+	bonjour_guest_queue.clear();
+	bonjour_guest_open = true;
+	return &bonjour_guest_queue;
+}
+
+void EtherBonjourClose(void)
+{
+	std::lock_guard<std::mutex> guard(bonjour_guest_lock);
+	bonjour_guest_open = false;
+	bonjour_guest_queue.clear();
+}
+
+int EtherBonjourReceive(uint8 *packet)
+{
+	std::lock_guard<std::mutex> guard(bonjour_guest_lock);
+	if (bonjour_guest_queue.empty())
+		return 0;
+	std::vector<uint8> &frame = bonjour_guest_queue.front();
+	int length = (int)frame.size();
+	memcpy(packet, frame.data(), length);
+	bonjour_guest_queue.pop_front();
+	return length;
+}
+
+void EtherBonjourSend(const uint8 *packet, int length)
+{
+	objc_bonjourSendData((uint8 *)packet, length);
+	objc_reportBytesTransferred(length);
+}
+
+static bool bonjour_guest_enqueue(const uint8 *data, int length)
+{
+	if (!bonjour_guest_open)
+		return false;
+	std::lock_guard<std::mutex> guard(bonjour_guest_lock);
+	if (!bonjour_guest_open)
+		return false;
+	if (length > 0 && length <= BONJOUR_GUEST_FRAME_LIMIT) {
+		if (bonjour_guest_queue.size() >= BONJOUR_GUEST_QUEUE_LIMIT)
+			bonjour_guest_queue.pop_front();
+		bonjour_guest_queue.push_back(std::vector<uint8>(data, data + length));
+	}
+	return true;
+}
+
 void receive_rawdata_func(unsigned char *data, int length) {
+    if (bonjour_guest_enqueue(data, length)) {
+        objc_reportBytesTransferred(length);
+        return;
+    }
+
     if (!ready_to_receive) {
         printf("- rejected package\n");
         return;

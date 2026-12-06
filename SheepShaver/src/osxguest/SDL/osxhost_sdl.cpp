@@ -44,6 +44,7 @@ extern "C" void PocketShaverRemoveSDLPinchGestures(void);
 #include "OverlayViewControllerObjC.h"
 #include "MiscellaneousSettingsObjCCppHeader.h"
 #include "PreferencesViewControllerObjCCppHeader.h"
+#include "NetworkSettingsObjCCppHeader.h"
 // utils_ios.mm: keeps SDL's Playback audio session from ducking other apps
 void install_audio_session_no_duck_hook(void);
 #include "adb.h"
@@ -1360,32 +1361,86 @@ void EtherSlirpPoll(void);
 int EtherSlirpReceive(uint8 *packet);
 void EtherSlirpSend(const uint8 *packet, int length);
 
+#if TARGET_OS_IPHONE
+// LAN (Bonjour) networking, chosen in the app's Network preferences
+static void *OsxGuestHostNetBonjour;
+void *EtherBonjourOpen(void);
+void EtherBonjourClose(void);
+int EtherBonjourReceive(uint8 *packet);
+void EtherBonjourSend(const uint8 *packet, int length);
+
+static bool OsxGuestHostNetIsBonjour(void *network)
+{
+	return network != NULL && network == OsxGuestHostNetBonjour;
+}
+#else
+static bool OsxGuestHostNetIsBonjour(void *network)
+{
+	return false;
+}
+#endif
+
+void OsxGuestHostNetAddress(uint8 *address)
+{
+#if TARGET_OS_IPHONE
+	// Bonjour peers address frames to the hardware address set in the app
+	if (objc_getNetworkServiceTypeIsBonjour())
+		objc_fetchHardwareAddressData(address);
+#endif
+}
+
 void *OsxGuestHostNetOpen(const uint8 *address)
 {
+#if TARGET_OS_IPHONE
+	if (objc_getNetworkServiceTypeIsBonjour()) {
+		OsxGuestHostNetBonjour = EtherBonjourOpen();
+		return OsxGuestHostNetBonjour;
+	}
+#endif
 	return EtherSlirpOpen();
 }
 
 void OsxGuestHostNetClose(void *network)
 {
+#if TARGET_OS_IPHONE
+	if (OsxGuestHostNetIsBonjour(network)) {
+		EtherBonjourClose();
+		OsxGuestHostNetBonjour = NULL;
+	}
+#endif
 }
 
 int OsxGuestHostNetReady(void *network)
 {
+	if (OsxGuestHostNetIsBonjour(network))
+		return 1;
 	return EtherSlirpReady(network);
 }
 
 void OsxGuestHostNetPoll(void *network)
 {
+	if (OsxGuestHostNetIsBonjour(network))
+		return;
 	EtherSlirpPoll();
 }
 
 int OsxGuestHostNetReceive(void *network, uint8 *packet)
 {
+#if TARGET_OS_IPHONE
+	if (OsxGuestHostNetIsBonjour(network))
+		return EtherBonjourReceive(packet);
+#endif
 	return EtherSlirpReceive(packet);
 }
 
 void OsxGuestHostNetSend(void *network, const uint8 *packet, int length)
 {
+#if TARGET_OS_IPHONE
+	if (OsxGuestHostNetIsBonjour(network)) {
+		EtherBonjourSend(packet, length);
+		return;
+	}
+#endif
 	EtherSlirpSend(packet, length);
 }
 
