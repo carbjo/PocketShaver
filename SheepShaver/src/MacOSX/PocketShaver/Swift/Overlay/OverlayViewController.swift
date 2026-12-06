@@ -291,6 +291,35 @@ public class OverlayViewController: UIViewController {
 		transformAllGamepadLayoutViews(transform)
 	}
 
+	public override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+		super.viewWillTransition(to: size, with: coordinator)
+
+		updateFleetingSideButtonAnchorsIfEligible(to: size, with: coordinator)
+	}
+
+	private func updateFleetingSideButtonAnchorsIfEligible(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+		guard !Self.hideGamepad,
+			  size == view.bounds.size,
+			  GamepadSideButtonLayout.isAvailable else {
+			return
+		}
+
+		coordinator.animate(alongsideTransition: { [weak self] _ in
+			self?.updateFleetingSideButtonAnchors()
+		}, completion: { [weak self] _ in
+			// In case the scene orientation wasn't updated yet during the animation
+			self?.updateFleetingSideButtonAnchors()
+		})
+	}
+
+	private func updateFleetingSideButtonAnchors() {
+		for gamepadLayerView in [gamepadLayerView, previousGamepadLayerView, nextGamepadLayerView] {
+			if gamepadLayerView.updateFleetingSideButtonAnchor() {
+				gamepadLayerView.layoutIfNeeded()
+			}
+		}
+	}
+
 	public override var canBecomeFirstResponder: Bool {
 		get {
 			return UIDevice.isSimulator

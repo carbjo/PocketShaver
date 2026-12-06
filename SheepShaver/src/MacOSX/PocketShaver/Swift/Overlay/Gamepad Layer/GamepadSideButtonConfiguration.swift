@@ -13,6 +13,11 @@ enum GamepadSideButtonLayout: String, Codable, CaseIterable {
 	case bottomLeft
 	case topRight
 	case bottomRight
+	case fleetingMiddle
+
+	// iPhone Duo only
+	case middleLeft
+	case middleRight
 
 	struct LayoutBasis {
 		let verticalDistance: CGFloat
@@ -41,7 +46,7 @@ enum GamepadSideButtonLayout: String, Codable, CaseIterable {
 		return isSupported && !UIScreen.isPortraitMode
 	}
 
-	var centerXOffset: CGFloat {
+	func centerXOffset(isLandscapeLeft: Bool) -> CGFloat {
 		let safeAreaInset: CGFloat
 		if UIApplication.safeAreaInsets.left > 0 {
 			safeAreaInset = UIApplication.safeAreaInsets.left
@@ -54,10 +59,12 @@ enum GamepadSideButtonLayout: String, Codable, CaseIterable {
 		let offset = offsetToNormalButtons / 2
 
 		switch self {
-		case .topLeft, .bottomLeft:
+		case .topLeft, .bottomLeft, .middleLeft:
 			return offset
-		case .topRight, .bottomRight:
+		case .topRight, .bottomRight, .middleRight:
 			return -offset
+		case .fleetingMiddle:
+			return isLandscapeLeft ? offset : -offset
 		}
 	}
 
@@ -67,6 +74,8 @@ enum GamepadSideButtonLayout: String, Codable, CaseIterable {
 			return Self.layoutBasis.verticalDistance
 		case .bottomLeft, .bottomRight:
 			return -Self.layoutBasis.verticalDistance
+		case .fleetingMiddle, .middleLeft, .middleRight:
+			return 0
 		}
 	}
 
@@ -77,6 +86,9 @@ enum GamepadSideButtonLayout: String, Codable, CaseIterable {
 	var numberOfSlots: Int {
 		guard Self.isSupported else {
 			return 0
+		}
+		if self == .fleetingMiddle {
+			return 2
 		}
 		return Self.layoutBasis.numberOfSlots
 	}

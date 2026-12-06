@@ -17,10 +17,21 @@ class GamepadLayerView: UIView, ImageDerivable {
 	private let leftCollectionStackView: GamepadButtonStackViewCollectionStackView
 	private let rightCollectionStackView: GamepadButtonStackViewCollectionStackView
 	private var sideButtonStackViews: [GamepadSideButtonLayout: GamepadSideButtonStackView] = [:]
+	private var fleetingSideButtonCenterXConstraint: NSLayoutConstraint?
+	private var fleetingSideButtonIsLandscapeLeft = false
 
 	private lazy var settingsButton: GamepadSettingsButton = {
 		GamepadSettingsButton()
 	}()
+
+	private var isLandscapeLeft: Bool {
+		if let scene = window?.windowScene,
+		   scene.interfaceOrientation == .landscapeLeft {
+			return true
+		} else {
+			return false
+		}
+	}
 
 	private let inputInteractionModel: InputInteractionModel?
 	private let didRequestAssignmentForSideButton: ((GamepadSideButtonPosition) -> Void)
@@ -66,7 +77,14 @@ class GamepadLayerView: UIView, ImageDerivable {
 		let safeAreaInsets: UIEdgeInsets
 		switch mode {
 		case .default:
-			if GamepadSideButtonLayout.isSupported {
+			if UIDevice.isIPhoneDuo {
+				safeAreaInsets = .init(
+					top: UIApplication.safeAreaInsets.top,
+					left: 64,
+					bottom: UIApplication.safeAreaInsets.bottom,
+					right: 64
+				)
+			} else if GamepadSideButtonLayout.isSupported {
 				safeAreaInsets = .init(
 					top: UIApplication.safeAreaInsets.top,
 					left: max(62, UIApplication.safeAreaInsets.left),
@@ -127,6 +145,28 @@ class GamepadLayerView: UIView, ImageDerivable {
 				horizontalAnchor: trailingAnchor,
 				verticalAnchor: bottomAnchor
 			)
+			if UIDevice.isIPhoneDuo {
+				addStackView(
+					for: .middleLeft,
+					horizontalAnchor: leadingAnchor,
+					verticalAnchor: centerYAnchor
+				)
+				addStackView(
+					for: .middleRight,
+					horizontalAnchor: trailingAnchor,
+					verticalAnchor: centerYAnchor
+				)
+			} else {
+				// No window yet, so this starts out as if not landscape left.
+				// Corrected in didMoveToWindow() and on rotation via updateFleetingSideButtonAnchor().
+				fleetingSideButtonCenterXConstraint = addStackView(
+					for: .fleetingMiddle,
+					horizontalAnchor: fleetingSideButtonHorizontalAnchor(isLandscapeLeft: fleetingSideButtonIsLandscapeLeft),
+					verticalAnchor: centerYAnchor,
+					isLandscapeLeft: fleetingSideButtonIsLandscapeLeft
+				)
+			}
+
 		}
 
 		settingsButton.addTarget(self, action: #selector(didTapSettingsButton), for: .touchUpInside)
@@ -222,11 +262,49 @@ class GamepadLayerView: UIView, ImageDerivable {
 		stackView.updateSlotVisiblity()
 	}
 
+	override func didMoveToWindow() {
+		super.didMoveToWindow()
+		updateFleetingSideButtonAnchor()
+	}
+
+	// Moves the fleeting side buttons to the side away from the notch.
+	@discardableResult
+	func updateFleetingSideButtonAnchor() -> Bool {
+		guard window != nil,
+			  let oldConstraint = fleetingSideButtonCenterXConstraint,
+			  let stackView = sideButtonStackViews[.fleetingMiddle] else {
+			return false
+		}
+
+		let isLandscapeLeft = self.isLandscapeLeft
+		guard isLandscapeLeft != fleetingSideButtonIsLandscapeLeft else {
+			return false
+		}
+		fleetingSideButtonIsLandscapeLeft = isLandscapeLeft
+
+		let newConstraint = stackView.centerXAnchor.constraint(
+			equalTo: fleetingSideButtonHorizontalAnchor(isLandscapeLeft: isLandscapeLeft),
+			constant: GamepadSideButtonLayout.fleetingMiddle.centerXOffset(isLandscapeLeft: isLandscapeLeft)
+		)
+		NSLayoutConstraint.deactivate([oldConstraint])
+		NSLayoutConstraint.activate([newConstraint])
+		fleetingSideButtonCenterXConstraint = newConstraint
+		setNeedsLayout()
+
+		return true
+	}
+
+	private func fleetingSideButtonHorizontalAnchor(isLandscapeLeft: Bool) -> NSLayoutXAxisAnchor {
+		isLandscapeLeft ? leadingAnchor : trailingAnchor
+	}
+
+	@discardableResult
 	private func addStackView(
 		for sideButtonLayout: GamepadSideButtonLayout,
 		horizontalAnchor: NSLayoutXAxisAnchor,
-		verticalAnchor: NSLayoutYAxisAnchor
-	) {
+		verticalAnchor: NSLayoutYAxisAnchor,
+		isLandscapeLeft: Bool = false
+	) -> NSLayoutConstraint {
 		let stackView = GamepadSideButtonStackView(
 			sideButtonLayout: sideButtonLayout,
 			horizontalAnchor: horizontalAnchor,
@@ -238,12 +316,18 @@ class GamepadLayerView: UIView, ImageDerivable {
 
 		addSubview(stackView)
 
+		let centerXConstraint = stackView.centerXAnchor.constraint(
+			equalTo: horizontalAnchor,
+			constant: sideButtonLayout.centerXOffset(isLandscapeLeft: isLandscapeLeft)
+		)
 		NSLayoutConstraint.activate([
-			stackView.centerXAnchor.constraint(equalTo: horizontalAnchor, constant: sideButtonLayout.centerXOffset),
+			centerXConstraint,
 			stackView.centerYAnchor.constraint(equalTo: verticalAnchor, constant: sideButtonLayout.centerYOffset)
 		])
 
 		sideButtonStackViews[sideButtonLayout] = stackView
+
+		return centerXConstraint
 	}
 
 	@objc private func didTapSettingsButton() {
