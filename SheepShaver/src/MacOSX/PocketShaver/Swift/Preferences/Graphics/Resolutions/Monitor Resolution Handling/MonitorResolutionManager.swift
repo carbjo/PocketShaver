@@ -113,7 +113,7 @@ public class MonitorResolutionManager: NSObject {
 	}
 
 	var is4to3ratioDevice: Bool {
-		UIScreen.portraitModeSize.width / UIScreen.portraitModeSize.height == 3/4
+		UIScreen.resolutionPortraitSize.width / UIScreen.resolutionPortraitSize.height == 3/4
 	}
 
 	var enabledResolutions: [MonitorResolutionOption] {
@@ -221,7 +221,10 @@ public class MonitorResolutionManager: NSObject {
 	}
 
 	func registerSafeAreaInsets(_ safeAreaInsets: UIEdgeInsets) {
-		let largestInset = [safeAreaInsets.left, safeAreaInsets.top, safeAreaInsets.right, safeAreaInsets.bottom].max()!
+		// The iPhone Duo uses its inner screen's inset in both postures, see `UIScreen.resolutionPortraitSize`.
+		let largestInset = UIDevice.isIPhoneDuo
+			? UIScreen.iPhoneDuoInnerLargestSafeAreaInset
+			: [safeAreaInsets.left, safeAreaInsets.top, safeAreaInsets.right, safeAreaInsets.bottom].max()!
 
 		if largestInset == 0 {
 			return
@@ -237,7 +240,7 @@ public class MonitorResolutionManager: NSObject {
 
 		if hasInsets { // status bar alone does not count, since it will be hidden
 			let portraitMargins = Margins(isPortrait: true, edgeInsets: .init(top: largestInset, left: 0, bottom: largestInset, right: 0))
-			availableResolutions[.pixelAlignedPortrait]!.append(contentsOf: Self.getPixelAlignedResolutions(size: UIScreen.portraitModeSize, margins: portraitMargins))
+			availableResolutions[.pixelAlignedPortrait]!.append(contentsOf: Self.getPixelAlignedResolutions(size: UIScreen.resolutionPortraitSize, margins: portraitMargins))
 			availableResolutions[.standardWidthPortrait]!.append(Self.getScaledToFitResolution(forWidth: 640, margins: portraitMargins))
 			availableResolutions[.standardWidthPortrait]!.append(Self.getScaledToFitResolution(forWidth: 800, margins: portraitMargins))
 
@@ -245,7 +248,7 @@ public class MonitorResolutionManager: NSObject {
 			let landscapeMargins = Margins(isPortrait: false, edgeInsets: .init(top: 0, left: largestInset, bottom: 0, right: largestInset))
 			let maxWidth480HeightWithMarginsResolution = Self.getScaledToFitResolution(forHeight: 480, margins: landscapeMargins)
 
-			availableResolutions[.pixelAlignedLandscape]!.append(contentsOf: Self.getPixelAlignedResolutions(size: UIScreen.landscapeModeSize, margins: landscapeMargins))
+			availableResolutions[.pixelAlignedLandscape]!.append(contentsOf: Self.getPixelAlignedResolutions(size: UIScreen.resolutionLandscapeSize, margins: landscapeMargins))
 			availableResolutions[.standardHeightLandscape]!.append(maxWidth480HeightWithMarginsResolution)
 			availableResolutions[.standardHeightLandscape]!.append(Self.getScaledToFitResolution(forHeight: 600, margins: landscapeMargins))
 			self.maxWidth480HeightWithMarginsResolution = maxWidth480HeightWithMarginsResolution
@@ -412,7 +415,7 @@ public class MonitorResolutionManager: NSObject {
 	}
 
 	private static func getScaledToFitResolution(forHeight height: Int, margins: Margins? = nil) -> MonitorResolutionOption {
-		let screenSize = UIScreen.landscapeModeSize
+		let screenSize = UIScreen.resolutionLandscapeSize
 		let widthToHeightRatio = screenSize.width / screenSize.height
 		let width: Int
 		if let margins {
@@ -430,7 +433,7 @@ public class MonitorResolutionManager: NSObject {
 	}
 
 	private static func getScaledToFitResolution(forWidth width: Int, margins: Margins? = nil) -> MonitorResolutionOption {
-		let screenSize = UIScreen.portraitModeSize
+		let screenSize = UIScreen.resolutionPortraitSize
 		let heightToWidthRatio = screenSize.height / screenSize.width
 		let height: Int
 		if let margins {
@@ -488,13 +491,13 @@ extension MonitorResolutionManager.Margins {
 	// "non-edge inset affected" side takes the full length
 	func ratioWithFixedSide() -> CGFloat {
 		if isPortrait {
-			let portraitScreenSize = UIScreen.portraitModeSize
+			let portraitScreenSize = UIScreen.resolutionPortraitSize
 			let maxInset = max(edgeInsets.top, edgeInsets.bottom)
 			let preferedTotalVerticalInset = maxInset*2
 			let adjustedHeight = portraitScreenSize.height - preferedTotalVerticalInset
 			return adjustedHeight / portraitScreenSize.width
 		} else {
-			let landscapeScreenSize = UIScreen.landscapeModeSize
+			let landscapeScreenSize = UIScreen.resolutionLandscapeSize
 			let maxInset = max(edgeInsets.left, edgeInsets.right)
 			let preferedTotalHorizontalInset = maxInset*2
 			let adjustedWidth = landscapeScreenSize.width - preferedTotalHorizontalInset

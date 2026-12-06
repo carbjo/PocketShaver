@@ -78,6 +78,20 @@ extension UIScreen {
 		return .init(width: portraitModeSize.height, height: portraitModeSize.width)
 	}
 
+	private static let iPhoneDuoInnerPortraitSize = CGSize(width: 669, height: 951)
+
+	static let iPhoneDuoInnerLargestSafeAreaInset: CGFloat = 82
+
+	/// Portrait-oriented screen size that monitor resolutions are derived from.
+	static var resolutionPortraitSize: CGSize {
+		UIDevice.isIPhoneDuo ? iPhoneDuoInnerPortraitSize : portraitModeSize
+	}
+
+	static var resolutionLandscapeSize: CGSize {
+		let size = resolutionPortraitSize
+		return .init(width: size.height, height: size.width)
+	}
+
 	/// Height in points of the notch / menu-bar strip on Catalyst, where UIKit
 	/// doesn't report it as a safe-area inset. Zero off Catalyst and on notchless
 	/// or external displays.
@@ -92,13 +106,13 @@ extension UIScreen {
 	/// Screen size minus the Catalyst notch strip on the physical-vertical axis,
 	/// matching Designed-for-iPad, whose `bounds` already exclude it.
 	static var pixelAlignedLandscapeSize: CGSize {
-		var size = landscapeModeSize
+		var size = resolutionLandscapeSize
 		size.height -= macCatalystNotchInset
 		return size
 	}
 
 	static var pixelAlignedPortraitSize: CGSize {
-		var size = portraitModeSize
+		var size = resolutionPortraitSize
 		size.width -= macCatalystNotchInset
 		return size
 	}
