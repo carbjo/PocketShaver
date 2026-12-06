@@ -66,7 +66,16 @@ class GamepadLayerView: UIView, ImageDerivable {
 		let safeAreaInsets: UIEdgeInsets
 		switch mode {
 		case .default:
-			safeAreaInsets = UIApplication.safeAreaInsets
+			if GamepadSideButtonLayout.isSupported {
+				safeAreaInsets = .init(
+					top: UIApplication.safeAreaInsets.top,
+					left: max(62, UIApplication.safeAreaInsets.left),
+					bottom: UIApplication.safeAreaInsets.bottom,
+					right: max(62, UIApplication.safeAreaInsets.right)
+				)
+			} else {
+				safeAreaInsets = UIApplication.safeAreaInsets
+			}
 		case .thumbnail:
 			if GamepadSideButtonLayout.isSupported {
 				safeAreaInsets = .init(top: 0, left: 62, bottom: 0, right: 62)
