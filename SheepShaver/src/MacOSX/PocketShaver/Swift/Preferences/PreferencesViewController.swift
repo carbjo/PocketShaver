@@ -285,6 +285,10 @@ public class PreferencesViewController: UIViewController {
 		case .general:
 			contentView.bringSubviewToFront(generalVC.view)
 		case .graphics:
+			if model.mode == .startup,
+			   MonitorResolutionManager.shared.purgeUnavailableEnabledResolutions() {
+				model.changeSubject.send(.selectedResolutionsChanged)
+			}
 			contentView.bringSubviewToFront(graphicsVC.view)
 		case .network:
 			contentView.bringSubviewToFront(networkVC.view)
@@ -363,6 +367,7 @@ public class PreferencesViewController: UIViewController {
 			let bootBlock = { [weak self] in
 				guard let self else { return }
 
+				MonitorResolutionManager.shared.purgeUnavailableEnabledResolutions()
 				Self.writePreferences()
 
 				removeFromParent()

@@ -80,8 +80,6 @@ extension UIScreen {
 
 	private static let iPhoneDuoInnerPortraitSize = CGSize(width: 669, height: 951)
 
-	static let iPhoneDuoInnerLargestSafeAreaInset: CGFloat = 82
-
 	/// Portrait-oriented screen size that monitor resolutions are derived from.
 	static var resolutionPortraitSize: CGSize {
 		UIDevice.isIPhoneDuo ? iPhoneDuoInnerPortraitSize : portraitModeSize
