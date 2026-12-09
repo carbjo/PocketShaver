@@ -254,18 +254,16 @@ class PreferencesGraphicsViewController: PreferencesTableViewController {
 			.monitorResolutionsInformation(model.monitorResolutionsState.willBootFromCD)
 		])
 
-#if POCKETSHAVERX
 		snapshot.appendSections([.graphicsAcceleration])
 		snapshot.appendItems([.graphicsAccelerationInfo])
-#endif
 
+#if !POCKETSHAVERX
 		snapshot.appendSections([.rendering])
 		snapshot.appendItems([
 			.renderingFilterMode,
 			.renderingFilterModeInfo
 		])
 
-#if !POCKETSHAVERX
 		snapshot.appendSections([.gammaRampSetting])
 		snapshot.appendItems([
 			.gammaRampSetting,
