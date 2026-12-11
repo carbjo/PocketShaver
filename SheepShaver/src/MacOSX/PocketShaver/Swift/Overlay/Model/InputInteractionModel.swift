@@ -161,6 +161,11 @@ class InputInteractionModel {
 		}
 	}
 
+	// One mouse wheel step, sent as the guest's scroll input
+	func handleScroll(isDown: Bool) {
+		objc_ADBMouseWheelSteps(isDown ? -1 : 1)
+	}
+
 	func handle(_ button: SpecialButton, isDown: Bool) {
 		switch button {
 		case .hoverJustAboveToggle:

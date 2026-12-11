@@ -3782,16 +3782,13 @@ extern "C" void VideoMapWindowPointToGuestAndMove(double winX, double winY)
 #endif
 }
 
-// Wheel steps from the UIKit scroll recognizer. Catalyst only: SDL gets
-// wheel input from GCMouse, which delivers no scroll events there.
+// Wheel steps from UIKit: the Catalyst scroll recognizer (SDL gets wheel
+// input from GCMouse, which delivers no scroll events there) and the
+// overlay's gamepad scroll trackpad.
 extern "C" void VideoMouseWheelSteps(int steps)
 {
-#if TARGET_OS_MACCATALYST
 	if (!drv) return;
 	send_mouse_wheel_steps(steps);
-#else
-	(void)steps;
-#endif
 }
 
 #endif //IPHONE

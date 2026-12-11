@@ -103,14 +103,11 @@
 		8FEBCE8F6706A767386AF130 /* MultipleChoiceButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EC546A9C84F1DFD8C7EF47A /* MultipleChoiceButton.swift */; };
 		9817F8861C1C18AE572FB67E /* shears.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F52ED426DCAB4491684887E6 /* shears.cpp */; };
 		9C1F84EA59320F18A50CF108 /* pcibridge.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 369344E34CEC3899B3CC4739 /* pcibridge.cpp */; };
-		9CB4C77215B5E748A9ECDF1C /* SelectionWheelButtonCreationCells.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17525480A53E4D1FD3E848D1 /* SelectionWheelButtonCreationCells.swift */; };
 		A057D229A909825B65D5E355 /* imageio.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A50A4CCAFC85D16708C5E252 /* imageio.cpp */; };
-		A3B103CFA4B347C99D405467 /* SelectionWheelButtonCreationViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 958CC098F04D84E329619949 /* SelectionWheelButtonCreationViewController.swift */; };
 		A3B72E9F1C8D450E9F2A7B01 /* rave_engine.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7D4F1A3E82C60D9B1E5F3C02 /* rave_engine.cpp */; };
 		A590DE392ED48A6EF9CB71F3 /* pictpdf.c in Sources */ = {isa = PBXBuildFile; fileRef = FB9BDA8C7E2E10D1C9F3F04E /* pictpdf.c */; };
 		A7B1921418C35D4700791D8D /* DiskType.m in Sources */ = {isa = PBXBuildFile; fileRef = A7B1921318C35D4700791D8D /* DiskType.m */; };
 		AD5BE71AAF2FCC367C493AEC /* qcow.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C07DEADFAF8A2E4D875D3183 /* qcow.cpp */; };
-		B15B0960D50C69075EE1A5EE /* SelectionWheelButtonAssigmentBrowserViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00697565B1949AC6C64BB34D /* SelectionWheelButtonAssigmentBrowserViewController.swift */; };
 		B5C83D7A2E9F560C4A1B8D03 /* rave_engine.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7D4F1A3E82C60D9B1E5F3C02 /* rave_engine.cpp */; };
 		BC02190B1905EC4DA6D986E6 /* printing.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7F83A5B57E450A615099A956 /* printing.cpp */; };
 		C4A043F21D1EAD0AE1C1948A /* GamepadThumbnailCacheKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3BF14D18649E473C145B7A7 /* GamepadThumbnailCacheKey.swift */; };
@@ -179,6 +176,11 @@
 		C7699F172EC4663F0083B3B3 /* PreferencesCompatibilityListModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7699F162EC4663B0083B3B3 /* PreferencesCompatibilityListModel.swift */; };
 		C7699F192EC4664D0083B3B3 /* PreferencesCompatibilityListCells.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7699F182EC466440083B3B3 /* PreferencesCompatibilityListCells.swift */; };
 		C771C50C2EFEAB9C00062767 /* GamepadSettingsButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = C771C50B2EFEAB9700062767 /* GamepadSettingsButton.swift */; };
+		C772489C30C9AD260008670D /* SelectionWheelButtonCreationViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C772489A30C9AD260008670D /* SelectionWheelButtonCreationViewController.swift */; };
+		C772489D30C9AD260008670D /* SelectionWheelButtonCreationCells.swift in Sources */ = {isa = PBXBuildFile; fileRef = C772489830C9AD260008670D /* SelectionWheelButtonCreationCells.swift */; };
+		C772489E30C9AD260008670D /* SelectionWheelButtonCreationModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C772489930C9AD260008670D /* SelectionWheelButtonCreationModel.swift */; };
+		C772489F30C9AD260008670D /* SelectionWheelButtonAssigmentBrowserViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C772489730C9AD260008670D /* SelectionWheelButtonAssigmentBrowserViewController.swift */; };
+		C77248A130C9AE050008670D /* GamepadScrollTrackpad.swift in Sources */ = {isa = PBXBuildFile; fileRef = C77248A030C9ADC60008670D /* GamepadScrollTrackpad.swift */; };
 		C77CF0742E7823D900D2A854 /* RomManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C3D2782E78232B0018DB8B /* RomManager.swift */; };
 		C77F121B2F3879DE0033BE25 /* MCPeerID+Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C77F12152F3879DE0033BE25 /* MCPeerID+Extensions.swift */; };
 		C77F121C2F3879DE0033BE25 /* BonjourSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = C77F12172F3879DE0033BE25 /* BonjourSession.swift */; };
@@ -322,7 +324,6 @@
 		CEACF401302CCCD400F53B01 /* dsp_flatten_restore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CEACF3FF302CCCD400F53B01 /* dsp_flatten_restore.cpp */; };
 		CEACF403302CCCE200F53B01 /* dsp_alt_buffer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CEACF402302CCCE200F53B01 /* dsp_alt_buffer.cpp */; };
 		CEACF404302CCCE200F53B01 /* dsp_alt_buffer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CEACF402302CCCE200F53B01 /* dsp_alt_buffer.cpp */; };
-		CF27D9149E0976C4D7A5B1F1 /* SelectionWheelButtonCreationModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 790B23708DEF2F83C98E2B21 /* SelectionWheelButtonCreationModel.swift */; };
 		D1CA9BB8045987FFBF2F807D /* osxclip.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 11397947DA7FCD0F2BF59A5C /* osxclip.cpp */; };
 		D71765974E20350B2DEB6001 /* rave_thunks.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1E29650A76D40B3E857985D3 /* rave_thunks.cpp */; };
 		DB5AF6FC571266A46ADA1424 /* osxhost_sdl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 81AB807E995E2191282E0EAF /* osxhost_sdl.cpp */; };
@@ -540,7 +541,6 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		00697565B1949AC6C64BB34D /* SelectionWheelButtonAssigmentBrowserViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SelectionWheelButtonAssigmentBrowserViewController.swift; path = "./PocketShaver/Swift/Overlay/Gamepad Layer/Assign Button/Selection wheel button creation/SelectionWheelButtonAssigmentBrowserViewController.swift"; sourceTree = SOURCE_ROOT; };
 		08003F851E0624D100A3ADAB /* basic-dyngen-ops-x86_32.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; name = "basic-dyngen-ops-x86_32.hpp"; path = "dyngen_precompiled/basic-dyngen-ops-x86_32.hpp"; sourceTree = "<group>"; };
 		08003F871E0624D100A3ADAB /* basic-dyngen-ops.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; name = "basic-dyngen-ops.hpp"; path = "dyngen_precompiled/basic-dyngen-ops.hpp"; sourceTree = "<group>"; };
 		08003F881E0624D100A3ADAB /* ppc-dyngen-ops-x86_32.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; name = "ppc-dyngen-ops-x86_32.hpp"; path = "dyngen_precompiled/ppc-dyngen-ops-x86_32.hpp"; sourceTree = "<group>"; };
@@ -727,12 +727,11 @@
 		11397947DA7FCD0F2BF59A5C /* osxclip.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxclip.cpp; path = ../osxguest/osxclip.cpp; sourceTree = SOURCE_ROOT; };
 		11E985384176EB3D294EBB07 /* osxcpu970.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxcpu970.cpp; path = ../osxguest/osxcpu970.cpp; sourceTree = SOURCE_ROOT; };
 		137422B10E5364E93142CAC4 /* ppc-nativejit.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = "ppc-nativejit.cpp"; path = "../kpx_cpu/src/cpu/ppc/ppc-nativejit.cpp"; sourceTree = SOURCE_ROOT; };
-		17525480A53E4D1FD3E848D1 /* SelectionWheelButtonCreationCells.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SelectionWheelButtonCreationCells.swift; path = "./PocketShaver/Swift/Overlay/Gamepad Layer/Assign Button/Selection wheel button creation/SelectionWheelButtonCreationCells.swift"; sourceTree = SOURCE_ROOT; };
 		1D13B1FAC121F44D9CBDEA4F /* osxbus.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxbus.cpp; path = ../osxguest/osxbus.cpp; sourceTree = SOURCE_ROOT; };
 		1E29650A76D40B3E857985D3 /* rave_thunks.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = rave_thunks.cpp; path = ../gfxaccel/rave_thunks.cpp; sourceTree = SOURCE_ROOT; };
-		1EC546A9C84F1DFD8C7EF47A /* MultipleChoiceButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MultipleChoiceButton.swift; path = "./PocketShaver/Swift/Models and Persistence/Gamepad/MultipleChoiceButton.swift"; sourceTree = SOURCE_ROOT; };
+		1EC546A9C84F1DFD8C7EF47A /* MultipleChoiceButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MultipleChoiceButton.swift; path = "PocketShaver/Swift/Models and Persistence/Gamepad/MultipleChoiceButton.swift"; sourceTree = SOURCE_ROOT; };
 		2204D306B0EB1155FA8F7DE9 /* sbkernels.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = sbkernels.c; path = ../../../guest/sheepbench/sbkernels.c; sourceTree = SOURCE_ROOT; };
-		26EB03F39A0EBCBED831575F /* GamepadSelectionWheelButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GamepadSelectionWheelButton.swift; path = "./PocketShaver/Swift/Overlay/Gamepad Layer/GamepadSelectionWheelButton.swift"; sourceTree = SOURCE_ROOT; };
+		26EB03F39A0EBCBED831575F /* GamepadSelectionWheelButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GamepadSelectionWheelButton.swift; path = "PocketShaver/Swift/Overlay/Gamepad Layer/GamepadSelectionWheelButton.swift"; sourceTree = SOURCE_ROOT; };
 		369344E34CEC3899B3CC4739 /* pcibridge.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = pcibridge.cpp; path = ../pcibridge.cpp; sourceTree = SOURCE_ROOT; };
 		3D2C25B4221092BA00B635DE /* SheepVM.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = SheepVM.icns; sourceTree = "<group>"; };
 		3F292D13124536EA224C8041 /* osxcpu.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxcpu.cpp; path = ../osxguest/osxcpu.cpp; sourceTree = SOURCE_ROOT; };
@@ -754,13 +753,11 @@
 		5DDE950E2255C8B3004D0E79 /* audio_macosx.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = audio_macosx.cpp; path = ../../../BasiliskII/src/MacOSX/audio_macosx.cpp; sourceTree = "<group>"; };
 		5DF4CB7E22B5BD5D00512A86 /* audio.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = audio.cpp; path = ../../../BasiliskII/src/audio.cpp; sourceTree = "<group>"; };
 		6E3A1413BE9C45EDC38C52D6 /* osxglbridge.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxglbridge.cpp; path = ../osxguest/osxglbridge.cpp; sourceTree = SOURCE_ROOT; };
-		790B23708DEF2F83C98E2B21 /* SelectionWheelButtonCreationModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SelectionWheelButtonCreationModel.swift; path = "./PocketShaver/Swift/Overlay/Gamepad Layer/Assign Button/Selection wheel button creation/SelectionWheelButtonCreationModel.swift"; sourceTree = SOURCE_ROOT; };
 		7D4F1A3E82C60D9B1E5F3C02 /* rave_engine.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = rave_engine.cpp; path = ../gfxaccel/rave_engine.cpp; sourceTree = SOURCE_ROOT; };
 		7F83A5B57E450A615099A956 /* printing.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = printing.cpp; path = ../../../BasiliskII/src/printing.cpp; sourceTree = SOURCE_ROOT; };
 		81AB807E995E2191282E0EAF /* osxhost_sdl.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxhost_sdl.cpp; path = ../osxguest/SDL/osxhost_sdl.cpp; sourceTree = SOURCE_ROOT; };
 		84FBF6E4DF75F25514F8C8D5 /* osxglengine.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxglengine.cpp; path = ../osxguest/osxglengine.cpp; sourceTree = SOURCE_ROOT; };
 		8F998D9C866ACA84F9E2B1FB /* osxtest.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = osxtest.cpp; path = ../osxguest/osxtest.cpp; sourceTree = SOURCE_ROOT; };
-		958CC098F04D84E329619949 /* SelectionWheelButtonCreationViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SelectionWheelButtonCreationViewController.swift; path = "./PocketShaver/Swift/Overlay/Gamepad Layer/Assign Button/Selection wheel button creation/SelectionWheelButtonCreationViewController.swift"; sourceTree = SOURCE_ROOT; };
 		962A45254564A37ADF8FA150 /* folderiso.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = folderiso.cpp; path = ../../../BasiliskII/src/folderiso.cpp; sourceTree = SOURCE_ROOT; };
 		A1B2C3D4E5F6A7B80002 /* rave_metal_renderer.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = rave_metal_renderer.h; sourceTree = "<group>"; };
 		A50A4CCAFC85D16708C5E252 /* imageio.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = imageio.cpp; path = ../../../BasiliskII/src/imageio.cpp; sourceTree = SOURCE_ROOT; };
@@ -868,6 +865,11 @@
 		C7699F162EC4663B0083B3B3 /* PreferencesCompatibilityListModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesCompatibilityListModel.swift; sourceTree = "<group>"; };
 		C7699F182EC466440083B3B3 /* PreferencesCompatibilityListCells.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesCompatibilityListCells.swift; sourceTree = "<group>"; };
 		C771C50B2EFEAB9700062767 /* GamepadSettingsButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamepadSettingsButton.swift; sourceTree = "<group>"; };
+		C772489730C9AD260008670D /* SelectionWheelButtonAssigmentBrowserViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionWheelButtonAssigmentBrowserViewController.swift; sourceTree = "<group>"; };
+		C772489830C9AD260008670D /* SelectionWheelButtonCreationCells.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionWheelButtonCreationCells.swift; sourceTree = "<group>"; };
+		C772489930C9AD260008670D /* SelectionWheelButtonCreationModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionWheelButtonCreationModel.swift; sourceTree = "<group>"; };
+		C772489A30C9AD260008670D /* SelectionWheelButtonCreationViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionWheelButtonCreationViewController.swift; sourceTree = "<group>"; };
+		C77248A030C9ADC60008670D /* GamepadScrollTrackpad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamepadScrollTrackpad.swift; sourceTree = "<group>"; };
 		C77F12152F3879DE0033BE25 /* MCPeerID+Extensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MCPeerID+Extensions.swift"; sourceTree = "<group>"; };
 		C77F12172F3879DE0033BE25 /* BonjourSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BonjourSession.swift; sourceTree = "<group>"; };
 		C77F12182F3879DE0033BE25 /* Peer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Peer.swift; sourceTree = "<group>"; };
@@ -1200,43 +1202,6 @@
 		0856CCAC14A99DE0000B1711 = {
 			isa = PBXGroup;
 			children = (
-				1EC546A9C84F1DFD8C7EF47A /* MultipleChoiceButton.swift */,
-				00697565B1949AC6C64BB34D /* SelectionWheelButtonAssigmentBrowserViewController.swift */,
-				17525480A53E4D1FD3E848D1 /* SelectionWheelButtonCreationCells.swift */,
-				790B23708DEF2F83C98E2B21 /* SelectionWheelButtonCreationModel.swift */,
-				958CC098F04D84E329619949 /* SelectionWheelButtonCreationViewController.swift */,
-				26EB03F39A0EBCBED831575F /* GamepadSelectionWheelButton.swift */,
-				0E713B4EAEFD3489B101BBCF /* nativejitarm64.cpp */,
-				137422B10E5364E93142CAC4 /* ppc-nativejit.cpp */,
-				0D778BBF476D0DFCD815FD35 /* chd.cpp */,
-				A50A4CCAFC85D16708C5E252 /* imageio.cpp */,
-				AF5A79345ECEC6E4EA33409D /* pdfgen.c */,
-				FB9BDA8C7E2E10D1C9F3F04E /* pictpdf.c */,
-				7F83A5B57E450A615099A956 /* printing.cpp */,
-				C07DEADFAF8A2E4D875D3183 /* qcow.cpp */,
-				962A45254564A37ADF8FA150 /* folderiso.cpp */,
-				0DDEA81B8AB77650F46E2C35 /* gfxaccelhost.cpp */,
-				81AB807E995E2191282E0EAF /* osxhost_sdl.cpp */,
-				C081018D731651A2017719D2 /* osxata.cpp */,
-				F1BFE873CC068C96E83D9815 /* osxboot.cpp */,
-				1D13B1FAC121F44D9CBDEA4F /* osxbus.cpp */,
-				11397947DA7FCD0F2BF59A5C /* osxclip.cpp */,
-				3F292D13124536EA224C8041 /* osxcpu.cpp */,
-				11E985384176EB3D294EBB07 /* osxcpu970.cpp */,
-				A8103172C032D0EC52D1A91F /* osxcuda.cpp */,
-				AA79588ADB0DFF4ADF97A9AF /* osxg5.cpp */,
-				6E3A1413BE9C45EDC38C52D6 /* osxglbridge.cpp */,
-				84FBF6E4DF75F25514F8C8D5 /* osxglengine.cpp */,
-				D3B433110A87836E4E6467A0 /* osxjit.cpp */,
-				AE7574B9F1C27B94A2C7BF5A /* osxmain.cpp */,
-				D13B0F4E92A5F506891DA142 /* osxpointer.cpp */,
-				4F3AA23A8B58C28AF22EB7AD /* osxsmp.cpp */,
-				8F998D9C866ACA84F9E2B1FB /* osxtest.cpp */,
-				369344E34CEC3899B3CC4739 /* pcibridge.cpp */,
-				F52ED426DCAB4491684887E6 /* shears.cpp */,
-				52161B8A58A74C7406168590 /* soundinput.cpp */,
-				4F4847FCBD814B3318A83C2C /* usbuim.cpp */,
-				2204D306B0EB1155FA8F7DE9 /* sbkernels.c */,
 				CE6AB8D33040D6AE008D5B02 /* SDL3.xcframework */,
 				0856CCC814A99E30000B1711 /* Sources */,
 				C7F42CE92E5B4FEA00FA7169 /* Supporting files */,
@@ -1260,41 +1225,6 @@
 		0856CCC814A99E30000B1711 /* Sources */ = {
 			isa = PBXGroup;
 			children = (
-				CE6AB8EB3040F032008D5B02 /* glide_engine.cpp */,
-				CE6AB8E83040EC0A008D5B02 /* usbhid.cpp */,
-				CE6AB8E53040EBB3008D5B02 /* macio_escc.cpp */,
-				CE6AB8E23040E8FD008D5B02 /* mmio.cpp */,
-				CE6AB8D83040E7D1008D5B02 /* glide_pef_register.cpp */,
-				CE6AB8803040B2A4008D5B02 /* dsp_dispatch_sdlgpu.cpp */,
-				CE6AB8813040B2A4008D5B02 /* dsp_draw_context_sdlgpu.cpp */,
-				CE6AB8823040B2A4008D5B02 /* dsp_sdlgpu_renderer.cpp */,
-				CE6AB8833040B2A4008D5B02 /* gfxaccel_arc_shim.cpp */,
-				CE6AB8843040B2A4008D5B02 /* gfxaccel_backend.h */,
-				CE6AB8853040B2A4008D5B02 /* gfxaccel_resources_heap_sdlgpu.cpp */,
-				CE6AB8863040B2A4008D5B02 /* gfxaccel_resources_sdlgpu.cpp */,
-				CE6AB8873040B2A4008D5B02 /* gl_compositor_sdlgpu.cpp */,
-				CE6AB8883040B2A4008D5B02 /* gl_dispatch_sdlgpu.cpp */,
-				CE6AB8893040B2A4008D5B02 /* gl_engine_sdlgpu.cpp */,
-				CE6AB88A3040B2A4008D5B02 /* gl_ffp_sdlgpu_renderer.cpp */,
-				CE6AB88B3040B2A4008D5B02 /* glide_dispatch_sdlgpu.cpp */,
-				CE6AB88C3040B2A4008D5B02 /* glide_sdlgpu_renderer.cpp */,
-				CE6AB88D3040B2A4008D5B02 /* glide_state_sdlgpu.cpp */,
-				CE6AB88E3040B2A4008D5B02 /* nqd_sdlgpu_renderer.cpp */,
-				CE6AB88F3040B2A4008D5B02 /* pso_archive_sdlgpu.cpp */,
-				CE6AB8903040B2A4008D5B02 /* rave_dispatch_sdlgpu.cpp */,
-				CE6AB8913040B2A4008D5B02 /* rave_draw_context_sdlgpu.cpp */,
-				CE6AB8923040B2A4008D5B02 /* rave_sdlgpu_renderer.cpp */,
-				CE6AB8933040B2A4008D5B02 /* sdlgpu_ffp.hlsl */,
-				CE6AB8943040B2A4008D5B02 /* sdlgpu_ffp_msl.h */,
-				CE6AB8953040B2A4008D5B02 /* sdlgpu_ffp_ps_dxil.h */,
-				CE6AB8963040B2A4008D5B02 /* sdlgpu_ffp_ps_spirv.h */,
-				CE6AB8973040B2A4008D5B02 /* sdlgpu_ffp_vs_dxil.h */,
-				CE6AB8983040B2A4008D5B02 /* sdlgpu_ffp_vs_spirv.h */,
-				CE6AB8993040B2A4008D5B02 /* sdlgpu_gl_compat.h */,
-				CE6AB89A3040B2A4008D5B02 /* sdlgpu_gl_compat.cpp */,
-				CE6AB89B3040B2A4008D5B02 /* sdlgpu_transition_trace.h */,
-				CE6AB89C3040B2A4008D5B02 /* vbl_source_sdlgpu.cpp */,
-				CE6AB89D3040B2A4008D5B02 /* video_sdlgpu.cpp */,
 				E204B99A28BC7BF00081FDCA /* PocketShaver */,
 				087B91B11B780EC900825F7F /* CrossPlatform */,
 				C7D405732E9BD55A009BEBA7 /* impluse-hfs */,
@@ -1353,6 +1283,72 @@
 				0856CF7714A99EF0000B1711 /* user_strings.cpp */,
 				0856CF7814A99EF0000B1711 /* video.cpp */,
 				0856CFC014A99EF0000B1711 /* xpram.cpp */,
+				0E713B4EAEFD3489B101BBCF /* nativejitarm64.cpp */,
+				137422B10E5364E93142CAC4 /* ppc-nativejit.cpp */,
+				0D778BBF476D0DFCD815FD35 /* chd.cpp */,
+				A50A4CCAFC85D16708C5E252 /* imageio.cpp */,
+				AF5A79345ECEC6E4EA33409D /* pdfgen.c */,
+				FB9BDA8C7E2E10D1C9F3F04E /* pictpdf.c */,
+				7F83A5B57E450A615099A956 /* printing.cpp */,
+				C07DEADFAF8A2E4D875D3183 /* qcow.cpp */,
+				962A45254564A37ADF8FA150 /* folderiso.cpp */,
+				0DDEA81B8AB77650F46E2C35 /* gfxaccelhost.cpp */,
+				81AB807E995E2191282E0EAF /* osxhost_sdl.cpp */,
+				C081018D731651A2017719D2 /* osxata.cpp */,
+				F1BFE873CC068C96E83D9815 /* osxboot.cpp */,
+				1D13B1FAC121F44D9CBDEA4F /* osxbus.cpp */,
+				11397947DA7FCD0F2BF59A5C /* osxclip.cpp */,
+				3F292D13124536EA224C8041 /* osxcpu.cpp */,
+				11E985384176EB3D294EBB07 /* osxcpu970.cpp */,
+				A8103172C032D0EC52D1A91F /* osxcuda.cpp */,
+				AA79588ADB0DFF4ADF97A9AF /* osxg5.cpp */,
+				6E3A1413BE9C45EDC38C52D6 /* osxglbridge.cpp */,
+				84FBF6E4DF75F25514F8C8D5 /* osxglengine.cpp */,
+				D3B433110A87836E4E6467A0 /* osxjit.cpp */,
+				AE7574B9F1C27B94A2C7BF5A /* osxmain.cpp */,
+				D13B0F4E92A5F506891DA142 /* osxpointer.cpp */,
+				4F3AA23A8B58C28AF22EB7AD /* osxsmp.cpp */,
+				8F998D9C866ACA84F9E2B1FB /* osxtest.cpp */,
+				369344E34CEC3899B3CC4739 /* pcibridge.cpp */,
+				F52ED426DCAB4491684887E6 /* shears.cpp */,
+				52161B8A58A74C7406168590 /* soundinput.cpp */,
+				4F4847FCBD814B3318A83C2C /* usbuim.cpp */,
+				2204D306B0EB1155FA8F7DE9 /* sbkernels.c */,
+				CE6AB8EB3040F032008D5B02 /* glide_engine.cpp */,
+				CE6AB8E83040EC0A008D5B02 /* usbhid.cpp */,
+				CE6AB8E53040EBB3008D5B02 /* macio_escc.cpp */,
+				CE6AB8E23040E8FD008D5B02 /* mmio.cpp */,
+				CE6AB8D83040E7D1008D5B02 /* glide_pef_register.cpp */,
+				CE6AB8803040B2A4008D5B02 /* dsp_dispatch_sdlgpu.cpp */,
+				CE6AB8813040B2A4008D5B02 /* dsp_draw_context_sdlgpu.cpp */,
+				CE6AB8823040B2A4008D5B02 /* dsp_sdlgpu_renderer.cpp */,
+				CE6AB8833040B2A4008D5B02 /* gfxaccel_arc_shim.cpp */,
+				CE6AB8843040B2A4008D5B02 /* gfxaccel_backend.h */,
+				CE6AB8853040B2A4008D5B02 /* gfxaccel_resources_heap_sdlgpu.cpp */,
+				CE6AB8863040B2A4008D5B02 /* gfxaccel_resources_sdlgpu.cpp */,
+				CE6AB8873040B2A4008D5B02 /* gl_compositor_sdlgpu.cpp */,
+				CE6AB8883040B2A4008D5B02 /* gl_dispatch_sdlgpu.cpp */,
+				CE6AB8893040B2A4008D5B02 /* gl_engine_sdlgpu.cpp */,
+				CE6AB88A3040B2A4008D5B02 /* gl_ffp_sdlgpu_renderer.cpp */,
+				CE6AB88B3040B2A4008D5B02 /* glide_dispatch_sdlgpu.cpp */,
+				CE6AB88C3040B2A4008D5B02 /* glide_sdlgpu_renderer.cpp */,
+				CE6AB88D3040B2A4008D5B02 /* glide_state_sdlgpu.cpp */,
+				CE6AB88E3040B2A4008D5B02 /* nqd_sdlgpu_renderer.cpp */,
+				CE6AB88F3040B2A4008D5B02 /* pso_archive_sdlgpu.cpp */,
+				CE6AB8903040B2A4008D5B02 /* rave_dispatch_sdlgpu.cpp */,
+				CE6AB8913040B2A4008D5B02 /* rave_draw_context_sdlgpu.cpp */,
+				CE6AB8923040B2A4008D5B02 /* rave_sdlgpu_renderer.cpp */,
+				CE6AB8933040B2A4008D5B02 /* sdlgpu_ffp.hlsl */,
+				CE6AB8943040B2A4008D5B02 /* sdlgpu_ffp_msl.h */,
+				CE6AB8953040B2A4008D5B02 /* sdlgpu_ffp_ps_dxil.h */,
+				CE6AB8963040B2A4008D5B02 /* sdlgpu_ffp_ps_spirv.h */,
+				CE6AB8973040B2A4008D5B02 /* sdlgpu_ffp_vs_dxil.h */,
+				CE6AB8983040B2A4008D5B02 /* sdlgpu_ffp_vs_spirv.h */,
+				CE6AB8993040B2A4008D5B02 /* sdlgpu_gl_compat.h */,
+				CE6AB89A3040B2A4008D5B02 /* sdlgpu_gl_compat.cpp */,
+				CE6AB89B3040B2A4008D5B02 /* sdlgpu_transition_trace.h */,
+				CE6AB89C3040B2A4008D5B02 /* vbl_source_sdlgpu.cpp */,
+				CE6AB89D3040B2A4008D5B02 /* video_sdlgpu.cpp */,
 			);
 			name = Sources;
 			sourceTree = "<group>";
@@ -1873,8 +1869,10 @@
 				C73660E92E3643430055AA91 /* GamepadButtonStackView.swift */,
 				C73660E12E34C9170055AA91 /* GamepadButton.swift */,
 				C75CBADD2EF2E10C00F576ED /* GamepadJoystick.swift */,
+				26EB03F39A0EBCBED831575F /* GamepadSelectionWheelButton.swift */,
 				C791FA352F2CD70D00F52B02 /* GamepadSideButtonStackView.swift */,
 				C701C1AA2F29127200CC26E5 /* GamepadButtonSize.swift */,
+				C77248A030C9ADC60008670D /* GamepadScrollTrackpad.swift */,
 				C79469762F2BBEB000DFD2D3 /* GamepadSideButtonConfiguration.swift */,
 				C771C50B2EFEAB9700062767 /* GamepadSettingsButton.swift */,
 				C73660ED2E36498D0055AA91 /* UnassignedGamepadButton.swift */,
@@ -2001,6 +1999,17 @@
 				C7B4E21D2F33982800246FBE /* Fonts.xcassets */,
 			);
 			path = Resources;
+			sourceTree = "<group>";
+		};
+		C772489B30C9AD260008670D /* Selection wheel button creation */ = {
+			isa = PBXGroup;
+			children = (
+				C772489730C9AD260008670D /* SelectionWheelButtonAssigmentBrowserViewController.swift */,
+				C772489830C9AD260008670D /* SelectionWheelButtonCreationCells.swift */,
+				C772489930C9AD260008670D /* SelectionWheelButtonCreationModel.swift */,
+				C772489A30C9AD260008670D /* SelectionWheelButtonCreationViewController.swift */,
+			);
+			path = "Selection wheel button creation";
 			sourceTree = "<group>";
 		};
 		C77F12162F3879DE0033BE25 /* Extensions */ = {
@@ -2164,6 +2173,7 @@
 			children = (
 				C752E17830206D9F00CE3EC1 /* Button browser */,
 				C752E17930206DB300CE3EC1 /* Keys joystick creation */,
+				C772489B30C9AD260008670D /* Selection wheel button creation */,
 				C7C3D26D2E76F3B20018DB8B /* GamepadAssignButtonViewController.swift */,
 				C73C7A012F002FE700FC0467 /* GamepadAssignKeyboardAccessoryView.swift */,
 			);
@@ -2333,6 +2343,7 @@
 			isa = PBXGroup;
 			children = (
 				C73660F32E37B5C50055AA91 /* Gamepad.swift */,
+				1EC546A9C84F1DFD8C7EF47A /* MultipleChoiceButton.swift */,
 				C72FA6C32F0808AA0071889C /* SpecialButton.swift */,
 			);
 			path = Gamepad;
@@ -2845,10 +2856,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				8FEBCE8F6706A767386AF130 /* MultipleChoiceButton.swift in Sources */,
-				B15B0960D50C69075EE1A5EE /* SelectionWheelButtonAssigmentBrowserViewController.swift in Sources */,
-				9CB4C77215B5E748A9ECDF1C /* SelectionWheelButtonCreationCells.swift in Sources */,
-				CF27D9149E0976C4D7A5B1F1 /* SelectionWheelButtonCreationModel.swift in Sources */,
-				A3B103CFA4B347C99D405467 /* SelectionWheelButtonCreationViewController.swift in Sources */,
 				57B6AC6420C1EABBC8A4AA55 /* GamepadSelectionWheelButton.swift in Sources */,
 				1B127FA2A144B2D03BB1526A /* chd.cpp in Sources */,
 				A057D229A909825B65D5E355 /* imageio.cpp in Sources */,
@@ -2872,6 +2879,7 @@
 				3F495473380AE124455A3566 /* osxjit.cpp in Sources */,
 				37B9CE06F405A7CAB9D3C3F5 /* osxmain.cpp in Sources */,
 				3377FB6BFC9822B7B354A05C /* osxpointer.cpp in Sources */,
+				C77248A130C9AE050008670D /* GamepadScrollTrackpad.swift in Sources */,
 				E3515F6D82F88916DD6B612C /* osxsmp.cpp in Sources */,
 				66E048473FB140843E14686E /* osxtest.cpp in Sources */,
 				9C1F84EA59320F18A50CF108 /* pcibridge.cpp in Sources */,
@@ -3020,6 +3028,10 @@
 				E204B95B28BC3EBE0081FDCA /* about_window_unix.cpp in Sources */,
 				E204B95C28BC3EBE0081FDCA /* ip_icmp.c in Sources */,
 				C77F122D2F39D8FD0033BE25 /* BonjourManagerObjC.mm in Sources */,
+				C772489C30C9AD260008670D /* SelectionWheelButtonCreationViewController.swift in Sources */,
+				C772489D30C9AD260008670D /* SelectionWheelButtonCreationCells.swift in Sources */,
+				C772489E30C9AD260008670D /* SelectionWheelButtonCreationModel.swift in Sources */,
+				C772489F30C9AD260008670D /* SelectionWheelButtonAssigmentBrowserViewController.swift in Sources */,
 				E204B9E828BC7CE80081FDCA /* clip_ios.mm in Sources */,
 				E204B95D28BC3EBE0081FDCA /* video_sdl.cpp in Sources */,
 				C79469752F2BBB7A00DFD2D3 /* DeviceModel.swift in Sources */,

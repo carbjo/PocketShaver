@@ -666,6 +666,8 @@ public class OverlayViewController: UIViewController {
 					} catch {}
 				case .selectionWheelButton(let selectionWheelButtonConfig):
 					gamepadConfig.replace(with: selectionWheelButtonConfig, at: position)
+				case .gamepadScrollTrackpad:
+					gamepadConfig.replaceWithScrollTrackpad(at: position)
 				}
 			case .unassign:
 				gamepadConfig.removeAssignment(at: position)
@@ -704,6 +706,8 @@ public class OverlayViewController: UIViewController {
 				case .joystick,
 						.selectionWheelButton:
 					fatalError()
+				case .gamepadScrollTrackpad:
+					gamepadConfig.replaceWithScrollTrackpad(at: position)
 				}
 			case .unassign:
 				gamepadConfig.removeAssignment(at: position)

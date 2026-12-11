@@ -104,6 +104,8 @@ class GamepadButtonStackViewCollectionStackView: UIStackView {
 			}
 		case .selectionWheelButton(let selectionWheelButtonConfig):
 			stackView.set(selectionWheelButtonConfig, at: index)
+		case .gamepadScrollTrackpad:
+			stackView.setScrollTrackpad(at: index)
 		}
 	}
 

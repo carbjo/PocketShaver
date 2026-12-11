@@ -49,10 +49,10 @@ class GamepadButtonBrowserModel {
 			joystick = []
 			selectionWheelButton = []
 		}
-
+		let scrollTrackpad = [GamepadButtonBrowserOption(.gamepadScrollTrackpad)]
 		let specialKeys = SpecialButton.allCases.map({ GamepadButtonAssignment.specialButton($0) }).map(GamepadButtonBrowserOption.init)
 		let sdlKeys = SDLKey.allCases.map({ GamepadButtonAssignment.key($0) }).map(GamepadButtonBrowserOption.init)
-		originalList = (joystick + selectionWheelButton + specialKeys + sdlKeys) + alternativeNames
+		originalList = (joystick + selectionWheelButton + scrollTrackpad + specialKeys + sdlKeys) + alternativeNames
 		results = originalList
 	}
 
@@ -161,6 +161,8 @@ extension GamepadButtonAssignment {
 			}
 		case .selectionWheelButton(let selectionWheelButtonConfig):
 			return selectionWheelButtonConfig.buttonName
+		case .gamepadScrollTrackpad:
+			return "Scroll"
 		}
 	}
 
@@ -202,6 +204,8 @@ extension GamepadButtonAssignment {
 			}
 		case .selectionWheelButton:
 			fatalError("Should never happen")
+		case .gamepadScrollTrackpad:
+			return "A scroll trackpad. Expands when pressed. Drag and release veritically inside to scroll."
 		}
 	}
 }
