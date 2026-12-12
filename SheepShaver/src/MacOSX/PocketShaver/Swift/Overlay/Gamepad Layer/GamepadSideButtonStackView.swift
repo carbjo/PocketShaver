@@ -53,6 +53,8 @@ class GamepadSideButtonStackView: UIStackView {
 		case .joystick,
 				.selectionWheelButton:
 			fatalError()
+		case .gamepadScrollTrackpad:
+			setScrollTrackpad(at: index)
 		}
 	}
 
@@ -123,11 +125,33 @@ class GamepadSideButtonStackView: UIStackView {
 		)
 	}
 
+	func setScrollTrackpad(at index: Int) {
+		removeViewAt(index)
+
+		let button = GamepadScrollTrackpad(
+			gamepadButtonSize: .small,
+			didFire: { [weak self] isDown in
+				self?.inputInteractionModel?.handleScroll(isDown: isDown)
+			},
+			isEditing: isEditing,
+			didRequestAssignment: { [weak self] in
+				self?.didRequestAssignmentAtIndex(index)
+			}
+		)
+
+		insertArrangedSubview(
+			button,
+			at: index
+		)
+	}
+
 	func set(isEditing: Bool) {
 		self.isEditing = isEditing
 
 		for view in arrangedSubviews {
 			if let button = view as? GamepadButton {
+				button.set(isEditing: isEditing)
+			} else if let button = view as? GamepadScrollTrackpad {
 				button.set(isEditing: isEditing)
 			} else if let button = view as? UnassignedGamepadButton {
 				button.set(isEditing: isEditing)

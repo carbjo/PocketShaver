@@ -234,6 +234,8 @@ class GamepadLayerView: UIView, ImageDerivable {
 				case .joystick,
 						.selectionWheelButton:
 					fatalError()
+				case .gamepadScrollTrackpad:
+					stackView.setScrollTrackpad(at: sideButtonMapping.position.index)
 				}
 			}
 		}
