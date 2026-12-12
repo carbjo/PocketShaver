@@ -23,6 +23,7 @@ enum GamepadButtonAssignment: Codable, Equatable, Hashable {
 	case specialButton(SpecialButton)
 	case joystick(JoystickConfig)
 	case selectionWheelButton(SelectionWheelButtonConfig)
+	case gamepadScrollTrackpad
 }
 
 struct GamepadButtonMapping: Codable, Equatable, Hashable {

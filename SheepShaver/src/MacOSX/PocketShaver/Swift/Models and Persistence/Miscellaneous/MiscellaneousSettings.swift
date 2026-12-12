@@ -126,6 +126,9 @@ class MiscellaneousSettings: Codable {
 	private(set) var cdromSpeedSetting: CDROMSpeedSetting
 	private(set) var muteInSilentMode: Bool
 
+	private(set) var gamepadScrollSpeed: CGFloat
+	private(set) var gamepadScrollInverted: Bool
+
 	var secondFingerClick: Bool {
 		twoFingerSteeringSetting != .off
 	}
@@ -206,6 +209,8 @@ class MiscellaneousSettings: Codable {
 		skipPreferencesScreenAtLaunch = false
 		cdromSpeedSetting = .uncapped
 		muteInSilentMode = false
+		gamepadScrollSpeed = 1
+		gamepadScrollInverted = false
 	}
 
 	@MainActor
@@ -463,6 +468,20 @@ class MiscellaneousSettings: Codable {
 	@MainActor
 	func set(keysJoystickDeadZone: CGFloat) {
 		self.keysJoystickDeadZone = keysJoystickDeadZone
+
+		saveAsCurrent()
+	}
+
+	@MainActor
+	func set(gamepadScrollSpeed: CGFloat) {
+		self.gamepadScrollSpeed = gamepadScrollSpeed
+
+		saveAsCurrent()
+	}
+
+	@MainActor
+	func set(gamepadScrollInverted: Bool) {
+		self.gamepadScrollInverted = gamepadScrollInverted
 
 		saveAsCurrent()
 	}
