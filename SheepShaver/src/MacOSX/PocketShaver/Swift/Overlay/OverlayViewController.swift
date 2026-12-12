@@ -536,11 +536,9 @@ public class OverlayViewController: UIViewController {
 		}
 	}
 
-	/// A resolution change can re-host this view while fingers are down, and
-	/// their touches then never end here. Drop the gesture without committing
-	/// it: the overlay keeps its state and the gamepad returns to rest.
 	@objc
 	private func cancelGestureInProgress() {
+		// A resolution change or the GL bridge starting can re-host this view while fingers are down.
 		let draggingMode = gestureInputView.cancelGesture()
 		dragInteractionModel.cancelGesture()
 
@@ -560,6 +558,17 @@ public class OverlayViewController: UIViewController {
 		case .none:
 			break
 		}
+	}
+
+	fileprivate func endTouchesBeforeRehosting() {
+		let heldTouches = gestureInputView.heldTouches
+		cancelGestureInProgress()
+		// SDL's old view, which keeps its SDL window. Should it not be SDL's,
+		// UIView passes the touches on up the responder chain.
+		guard !heldTouches.isEmpty, let previousHost = view.superview else {
+			return
+		}
+		previousHost.touchesEnded(heldTouches, with: nil)
 	}
 
 	private func transformMainGamepadLayoutView(_ transform: CGAffineTransform) {
@@ -986,6 +995,7 @@ extension OverlayViewController {
 			// claimed for Metal/GPU rendering; the overlay stays a child but
 			// its view is left on the old one
 			if overlay.view.superview !== sdlVC.view {
+				(overlay as? OverlayViewController)?.endTouchesBeforeRehosting()
 				overlay.view.removeFromSuperview()
 				overlay.view.translatesAutoresizingMaskIntoConstraints = false
 				sdlVC.view.addSubview(overlay.view)

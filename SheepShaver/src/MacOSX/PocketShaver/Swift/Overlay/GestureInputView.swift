@@ -32,6 +32,11 @@ class GestureInputView: UIView {
 		draggingMode != .none
 	}
 
+	/// The fingers down now, as this view tracks them
+	var heldTouches: Set<UITouch> {
+		Set(touchDictionary.keys)
+	}
+
 	var reportTwoFingerDragProgress: ((CGFloat) -> Void)?
 	var reportThreeFingerDragProgress: ((CGVector) -> Void)?
 	var reportSecondFingerDragProgress: ((CGVector) -> Void)?

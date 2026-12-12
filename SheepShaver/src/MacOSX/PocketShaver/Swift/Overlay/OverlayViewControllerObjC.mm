@@ -16,11 +16,17 @@
 #import "ADBObjC.h"
 #include "utils_ios.h"
 
-void objc_initOverlayViewController(void) {
+static void InitOverlayViewControllerOnMain(void *) {
 	@autoreleasepool {
 		UIWindow *window = (__bridge UIWindow *)PocketShaverGetSDLUIWindow();
 		[OverlayViewController injectOverlayViewControllerIn:window];
 	}
+}
+
+void objc_initOverlayViewController(void) {
+	// The OS X guest re-embeds the overlay from the emulator thread when the
+	// GL bridge starts; this moves views and drops the touches in flight
+	PocketShaverRunOnMainSync(InitOverlayViewControllerOnMain, NULL);
 }
 
 void objc_reportVideoSize(unsigned short width, unsigned short height, unsigned int depth) {
