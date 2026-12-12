@@ -75,6 +75,14 @@ class GamepadConfig: Codable {
 	}
 
 	@MainActor
+	func replaceWithScrollTrackpad(at position: GamepadButtonPosition) {
+		removeAssignment(at: position)
+		mappings.append(.init(position: position, assignment: .gamepadScrollTrackpad))
+
+		saveChanges()
+	}
+
+	@MainActor
 	func removeAssignment(at position: GamepadButtonPosition) {
 		if let oldIndex = mappings.firstIndex(where: { $0.position == position }) {
 			mappings.remove(at: oldIndex)
@@ -103,6 +111,17 @@ class GamepadConfig: Codable {
 			sideButtonMappings = []
 		}
 		sideButtonMappings!.append(.init(position: position, assignment: .specialButton(specialButton)))
+
+		saveChanges()
+	}
+
+	@MainActor
+	func replaceWithScrollTrackpad(at position: GamepadSideButtonPosition) {
+		removeAssignment(at: position)
+		if sideButtonMappings == nil {
+			sideButtonMappings = []
+		}
+		sideButtonMappings!.append(.init(position: position, assignment: .gamepadScrollTrackpad))
 
 		saveChanges()
 	}

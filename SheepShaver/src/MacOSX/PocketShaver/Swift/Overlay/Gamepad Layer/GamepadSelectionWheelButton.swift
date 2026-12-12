@@ -45,13 +45,12 @@ class GamepadSelectionWheelButton: UIControl {
 	private var selectedIndex: Int?
 
 	private var augmentedBounds: CGRect {
-		let offset: CGFloat = radius
 		return bounds.inset(
 			by: .init(
-				top: -4 + offset/2,
-				left: -2 + offset/2,
-				bottom: -4 - offset/2,
-				right: -2 - offset/2
+				top: -4 - radius/2,
+				left: -2 - radius/2,
+				bottom: -4 - radius/2,
+				right: -2 - radius/2
 			)
 		)
 	}

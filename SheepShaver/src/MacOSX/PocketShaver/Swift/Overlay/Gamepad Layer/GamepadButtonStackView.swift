@@ -240,6 +240,30 @@ class GamepadButtonStackView: UIStackView {
 		)
 	}
 
+	func setScrollTrackpad(at index: Int) {
+		guard let sideCorrectedIndex = getSideCorrectedIndex(for: index) else {
+			return
+		}
+
+		removeViewAt(index)
+
+		let button = GamepadScrollTrackpad(
+			gamepadButtonSize: .regular,
+			didFire: { [weak self] isDown in
+				self?.inputInteractionModel?.handleScroll(isDown: isDown)
+			},
+			isEditing: isEditing,
+			didRequestAssignment: { [weak self] in
+				self?.didRequestAssignmentAtIndex(index)
+			}
+		)
+
+		insertArrangedSubview(
+			button,
+			at: sideCorrectedIndex
+		)
+	}
+
 	func setKeyObscured(_ isObscured: Bool, at index: Int) {
 		guard let sideCorrectedIndex = getSideCorrectedIndex(for: index),
 			  let unassignedButton = arrangedSubviews[sideCorrectedIndex] as? UnassignedGamepadButton else {
@@ -269,6 +293,8 @@ class GamepadButtonStackView: UIStackView {
 				joystick.set(isEditing: isEditing)
 			} else if let button = view as? GamepadSelectionWheelButton {
 				button.set(isEditing: isEditing)
+			} else if let button = view as? GamepadScrollTrackpad {
+				button.set(isEditing: isEditing)
 			} else if let button = view as? UnassignedGamepadButton {
 				button.set(isEditing: isEditing)
 			}
@@ -281,7 +307,8 @@ class GamepadButtonStackView: UIStackView {
 		for (index, button) in arrangedSubviews.enumerated() {
 			if button is GamepadButton ||
 				button is GamepadJoystick ||
-				button is GamepadSelectionWheelButton {
+				button is GamepadSelectionWheelButton ||
+				button is GamepadScrollTrackpad {
 				let sideCorrectedIndex = side == .right ? (numberOfButtons - 1 - index) : index
 				removeArrangedSubview(button)
 				button.removeFromSuperview()
@@ -304,6 +331,7 @@ class GamepadButtonStackView: UIStackView {
 			guard view is GamepadButton ||
 					view is GamepadJoystick ||
 					view is GamepadSelectionWheelButton ||
+					view is GamepadScrollTrackpad ||
 					isEditing else {
 				continue
 			}

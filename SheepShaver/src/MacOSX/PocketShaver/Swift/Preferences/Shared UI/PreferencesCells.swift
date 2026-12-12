@@ -361,6 +361,11 @@ class PreferencesRadioButtonChoiceCell: UITableViewCell {
 }
 
 class PreferencesPercentageSliderCell: UITableViewCell {
+	enum DisplayCurve {
+		case linear
+		case custom((Float) -> Float)
+	}
+
 	private lazy var titleLabel: UILabel = {
 		let label = UILabel.withoutConstraints()
 		label.numberOfLines = 0
@@ -388,6 +393,7 @@ class PreferencesPercentageSliderCell: UITableViewCell {
 	private var previousValue: CGFloat
 	private var deltaSinceLastIsChangingValueCall: Float = 0
 
+	private let displayCurve: DisplayCurve
 	private let isChangingValue: (() -> Void)
 	private let didChangeValue: ((CGFloat) -> Void)
 
@@ -396,10 +402,12 @@ class PreferencesPercentageSliderCell: UITableViewCell {
 		minimumValue: Float,
 		maximumValue: Float,
 		initialOffsetSetting: CGFloat,
+		displayCurve: DisplayCurve = .linear,
 		isChangingValue: @escaping (() -> Void),
 		didChangeValue: @escaping ((CGFloat) -> Void)
 	) {
 		self.previousValue = initialOffsetSetting
+		self.displayCurve = displayCurve
 		self.isChangingValue = isChangingValue
 		self.didChangeValue = didChangeValue
 
@@ -448,7 +456,14 @@ class PreferencesPercentageSliderCell: UITableViewCell {
 
 	@objc
 	private func valueChanged() {
-		let percent = Int(slider.value * 100)
+		let displayValue: Float
+		switch displayCurve {
+		case .linear:
+			displayValue = slider.value
+		case .custom(let customCurve):
+			displayValue = customCurve(slider.value)
+		}
+		let percent = Int(displayValue * 100)
 		valueLabel.text = "\(percent)%"
 
 		let delta = CGFloat(slider.value) - previousValue

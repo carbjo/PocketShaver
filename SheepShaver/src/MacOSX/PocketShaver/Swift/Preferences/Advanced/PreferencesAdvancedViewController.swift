@@ -51,6 +51,8 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 		case uiOptionsReportIpAddressAssignment
 		case uiOptionsReportClipboardSharingActivity
 		case uiOptionsKeysJoystickDeadZone
+		case uiOptionsGamepadScrollSpeed
+		case uiOptionsGamepadScrollInverted
 		case uiOptionsShowPreferencesAtLaunch
 		case uiOptionsShowPreferencesAtLaunchOffInfo
 		case uiOptionsEnableJitIfSkipPreferencesScreenAtLaunch
@@ -293,6 +295,28 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 				) { [weak self] value in
 					self?.model.keysJoystickDeadZone = value
 				}
+			case .uiOptionsGamepadScrollSpeed:
+				return PreferencesPercentageSliderCell(
+					title: "Scroll trackpad speed",
+					minimumValue: 0.5,
+					maximumValue: 2,
+					initialOffsetSetting: model.gamepadScrollSpeed,
+					displayCurve: .custom({ value in
+						value * value // quadratic
+					}),
+					isChangingValue: { [weak self] in
+						self?.percentageSliderFeedbackGenerator.selectionChanged()
+					}
+				) { [weak self] value in
+					self?.model.gamepadScrollSpeed = value
+				}
+			case .uiOptionsGamepadScrollInverted:
+				return PreferencesEnabledSettingCell(
+					title: "Invert scroll trackpad direction",
+					isOn: model.gamepadScrollInverted
+				) { [weak self] isOn in
+					self?.model.gamepadScrollInverted = isOn
+				}
 			case .uiOptionsShowPreferencesAtLaunch:
 				return PreferencesEnabledSettingCell(
 					title: "Show preferences screen at launch",
@@ -492,7 +516,11 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 		snapshot.appendItems([.uiOptionsReportIpAddressAssignment])
 		snapshot.appendItems([.uiOptionsReportClipboardSharingActivity])
 		if UIDevice.deviceType != .mac {
-			snapshot.appendItems([.uiOptionsKeysJoystickDeadZone])
+			snapshot.appendItems([
+				.uiOptionsKeysJoystickDeadZone,
+				.uiOptionsGamepadScrollSpeed,
+				.uiOptionsGamepadScrollInverted
+			])
 		}
 		snapshot.appendItems([.uiOptionsShowPreferencesAtLaunch])
 		if model.skipPreferencesScreenAtLaunch {

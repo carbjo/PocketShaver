@@ -82,6 +82,26 @@ class PreferencesAdvancedModel {
 	}
 
 	@MainActor
+	var gamepadScrollSpeed: CGFloat {
+		get {
+			miscSettings.gamepadScrollSpeed
+		}
+		set {
+			miscSettings.set(gamepadScrollSpeed: newValue)
+		}
+	}
+
+	@MainActor
+	var gamepadScrollInverted: Bool {
+		get {
+			miscSettings.gamepadScrollInverted
+		}
+		set {
+			miscSettings.set(gamepadScrollInverted: newValue)
+		}
+	}
+
+	@MainActor
 	var fpsReportingEnabled: Bool {
 		get {
 			miscSettings.fpsReporting

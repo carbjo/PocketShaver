@@ -80,7 +80,7 @@ class GamepadJoystick: UIControl {
 	private var anyCancellables = Set<AnyCancellable>()
 
 	private var augmentedBounds: CGRect {
-		let offset: CGFloat = radius // mode.isSmallSize ? 0 : radius
+		let offset: CGFloat = radius
 		return bounds.inset(
 			by: .init(
 				top: -4,

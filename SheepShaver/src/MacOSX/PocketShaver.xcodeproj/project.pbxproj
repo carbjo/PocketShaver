@@ -155,6 +155,7 @@
 		C7699F172EC4663F0083B3B3 /* PreferencesCompatibilityListModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7699F162EC4663B0083B3B3 /* PreferencesCompatibilityListModel.swift */; };
 		C7699F192EC4664D0083B3B3 /* PreferencesCompatibilityListCells.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7699F182EC466440083B3B3 /* PreferencesCompatibilityListCells.swift */; };
 		C771C50C2EFEAB9C00062767 /* GamepadSettingsButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = C771C50B2EFEAB9700062767 /* GamepadSettingsButton.swift */; };
+		C77248A130C9AE050008670D /* GamepadScrollTrackpad.swift in Sources */ = {isa = PBXBuildFile; fileRef = C77248A030C9ADC60008670D /* GamepadScrollTrackpad.swift */; };
 		C77CF0742E7823D900D2A854 /* RomManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C3D2782E78232B0018DB8B /* RomManager.swift */; };
 		C77F121B2F3879DE0033BE25 /* MCPeerID+Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C77F12152F3879DE0033BE25 /* MCPeerID+Extensions.swift */; };
 		C77F121C2F3879DE0033BE25 /* BonjourSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = C77F12172F3879DE0033BE25 /* BonjourSession.swift */; };
@@ -795,6 +796,7 @@
 		C7699F162EC4663B0083B3B3 /* PreferencesCompatibilityListModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesCompatibilityListModel.swift; sourceTree = "<group>"; };
 		C7699F182EC466440083B3B3 /* PreferencesCompatibilityListCells.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesCompatibilityListCells.swift; sourceTree = "<group>"; };
 		C771C50B2EFEAB9700062767 /* GamepadSettingsButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamepadSettingsButton.swift; sourceTree = "<group>"; };
+		C77248A030C9ADC60008670D /* GamepadScrollTrackpad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamepadScrollTrackpad.swift; sourceTree = "<group>"; };
 		C77F12152F3879DE0033BE25 /* MCPeerID+Extensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MCPeerID+Extensions.swift"; sourceTree = "<group>"; };
 		C77F12172F3879DE0033BE25 /* BonjourSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BonjourSession.swift; sourceTree = "<group>"; };
 		C77F12182F3879DE0033BE25 /* Peer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Peer.swift; sourceTree = "<group>"; };
@@ -1730,6 +1732,7 @@
 				C75CBADD2EF2E10C00F576ED /* GamepadJoystick.swift */,
 				C7E30678307B829C002E4A28 /* GamepadSelectionWheelButton.swift */,
 				C791FA352F2CD70D00F52B02 /* GamepadSideButtonStackView.swift */,
+				C77248A030C9ADC60008670D /* GamepadScrollTrackpad.swift */,
 				C701C1AA2F29127200CC26E5 /* GamepadButtonSize.swift */,
 				C79469762F2BBEB000DFD2D3 /* GamepadSideButtonConfiguration.swift */,
 				C771C50B2EFEAB9700062767 /* GamepadSettingsButton.swift */,
@@ -2953,6 +2956,7 @@
 				C74E108A2EA9228F00150945 /* ImpTextEncodingConverter.m in Sources */,
 				C7B23CC32F58122100B784E7 /* TableViewDiffableDataSource.swift in Sources */,
 				C791FA362F2CD71400F52B02 /* GamepadSideButtonStackView.swift in Sources */,
+				C77248A130C9AE050008670D /* GamepadScrollTrackpad.swift in Sources */,
 				C74E108B2EA9228F00150945 /* ImpSizeUtilities.m in Sources */,
 				C74E108C2EA9228F00150945 /* ImpBTreeFile.m in Sources */,
 				C74E108D2EA9228F00150945 /* ImpHFSSourceVolume.m in Sources */,
