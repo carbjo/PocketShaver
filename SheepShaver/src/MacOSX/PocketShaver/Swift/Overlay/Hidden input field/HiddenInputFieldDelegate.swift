@@ -155,6 +155,10 @@ class HiddenInputFieldDelegate: NSObject, UITextFieldDelegate {
 	}
 
 	func textFieldShouldEndEditing(_ textField: UITextField) -> Bool {
+		if (textField as? HiddenInputField)?.isReacquiringKeyboard == true {
+			return true
+		}
+
 		UIView.animate(withDuration: 0.2) {
 			textField.inputAccessoryView?.alpha = 0
 		}
