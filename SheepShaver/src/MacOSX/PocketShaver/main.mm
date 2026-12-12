@@ -261,6 +261,11 @@ int SDL_main(int argc, char * argv[]) {
 	/* Must run before the emulator core or Swift touches any files. */
 #if TARGET_OS_MACCATALYST
 	pocketshaver_migrate_home_if_needed();
+	/* Catalyst starts in the bundle's Contents/Resources. Logs and traces are
+	 * opened by relative path (osxguest.log, osxhost.log, ...), and writing
+	 * them into the bundle breaks its code signature, so work from the
+	 * PocketShaver Documents folder instead. */
+	chdir(document_directory());
 #endif
 	/* Install before SDL's run loop starts so the first didEnterBackground
 	 * isn't missed. */
