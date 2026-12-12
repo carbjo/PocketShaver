@@ -26,7 +26,9 @@
 #include "osxmachine.h"
 #include "bincue.h"
 #include <atomic>
+#include <cmath>
 #include <chrono>
+#include <cstdlib>
 #include <mutex>
 #include <thread>
 #ifdef ENABLE_EMULATOR_MONITOR
@@ -165,6 +167,20 @@ struct OsxHostVideo {
 	SDL_Surface *target;
 	int targetwidth;
 	int targetheight;
+#endif
+#if SDL_VERSION_ATLEAST(3, 0, 0) && !OSXHOSTCPUFRAME
+	// Staged frame copied at a whole-pixel scale (OsxGuestHostPlaceFrame):
+	// framesrc of the guest frame lands, framescale times as large, at
+	// framedst of the window surface. 0: stretched over the window instead.
+	int framescale;
+	SDL_Rect framesrc;
+	SDL_Rect framedst;
+	int surfacewidth;
+	int surfaceheight;
+	// Window surface the frame was last placed in
+	SDL_Surface *placedwindow;
+	int placedwidth;
+	int placedheight;
 #endif
 #if OSXHOSTSTAGING2
 	SDL_Surface *lastwindow;
@@ -474,18 +490,27 @@ static void OsxGuestHostWindowToGuest(OsxHostVideo *video, double wx, double wy,
 #if SDL_VERSION_ATLEAST(3, 0, 0) && !OSXHOSTCPUFRAME
 	int width, height;
 	SDL_GetWindowSize(sdl_window, &width, &height);
-#if OSXHOSTINSET3
-	// Same band OsxGuestHostPresent leaves above the frame
-	if (video->insetpoints > 0 && video->insetpoints < height) {
-		wy -= video->insetpoints;
-		height -= video->insetpoints;
-	}
-#endif
 	*gx = (int)wx;
 	*gy = (int)wy;
-	if (width > 0 && height > 0) {
-		*gx = (int)(wx * video->width / width);
-		*gy = (int)(wy * video->height / height);
+	if (video->framescale && width > 0 && height > 0) {
+		// Window points to surface pixels (the title bar band included in
+		// framedst), then down by the frame's whole-pixel scale
+		double px = wx * video->surfacewidth / width - video->framedst.x;
+		double py = wy * video->surfaceheight / height - video->framedst.y;
+		*gx = (int)floor(px / video->framescale) + video->framesrc.x;
+		*gy = (int)floor(py / video->framescale) + video->framesrc.y;
+	} else {
+#if OSXHOSTINSET3
+		// Same band OsxGuestHostPresent leaves above the frame
+		if (video->insetpoints > 0 && video->insetpoints < height) {
+			wy -= video->insetpoints;
+			height -= video->insetpoints;
+		}
+#endif
+		if (width > 0 && height > 0) {
+			*gx = (int)(wx * video->width / width);
+			*gy = (int)(wy * video->height / height);
+		}
 	}
 	if (clamp) {
 		if (*gx < 0) *gx = 0;
@@ -855,6 +880,60 @@ void OsxGuestHostClose(OsxHostVideo *video)
 	delete video;
 }
 
+#if SDL_VERSION_ATLEAST(3, 0, 0) && !OSXHOSTCPUFRAME
+// Window surfaces this many guest pixels or fewer off a whole multiple of the
+// guest frame, per axis, get it at that multiple rather than stretched
+#define OSXHOSTFRAMESLACK 2
+
+// Decides how OsxGuestHostPresent puts a staged frame into the window
+// surface's area below its top rows. On Catalyst the window surface is in
+// Retina pixels, twice the guest's point-sized mode on each axis, and a
+// full-screen window can come out a row short of the mode derived from the
+// screen (1728x1084 points for a 1728x1085 guest). A linear stretch blurs
+// every row there; a frame within a few pixels of a whole multiple is copied
+// at that multiple with nearest-pixel scaling, from its top-left, losing or
+// leaving the odd edge row or column, with the pointer mapped to match.
+static void OsxGuestHostPlaceFrame(OsxHostVideo *video, int top)
+{
+	int areaw = 0, areah = 0, scale = 0;
+	if (video->window && video->width > 0 && video->height > 0) {
+		areaw = video->window->w;
+		areah = video->window->h - top;
+		scale = (areaw + video->width / 2) / video->width;
+		if (scale < 1 || areah <= 0 ||
+		    abs(areaw - video->width * scale) > OSXHOSTFRAMESLACK * scale ||
+		    abs(areah - video->height * scale) > OSXHOSTFRAMESLACK * scale)
+			scale = 0;
+	}
+	if (scale) {
+		video->framesrc.x = 0;
+		video->framesrc.y = 0;
+		video->framesrc.w = areaw / scale < video->width ? areaw / scale : video->width;
+		video->framesrc.h = areah / scale < video->height ? areah / scale : video->height;
+		video->framedst.x = 0;
+		video->framedst.y = top;
+		video->framedst.w = video->framesrc.w * scale;
+		video->framedst.h = video->framesrc.h * scale;
+		video->surfacewidth = video->window->w;
+		video->surfaceheight = video->window->h;
+	}
+	if (video->window != video->placedwindow || (video->window && (video->window->w != video->placedwidth ||
+	    video->window->h != video->placedheight)) || scale != video->framescale) {
+		// Only dirty rows are copied, so a new surface or placement needs
+		// the whole frame resent (OSXHOSTREDRAW from OsxGuestHostLock)
+		video->target = NULL;
+		video->placedwindow = video->window;
+		video->placedwidth = video->window ? video->window->w : 0;
+		video->placedheight = video->window ? video->window->h : 0;
+#if OSXHOSTLOG
+		OsxGuestHostLog("guest %dx%d, surface %dx%d below row %d: %s %d\n", video->width, video->height,
+			video->placedwidth, video->placedheight, top, scale ? "scale" : "stretched", scale);
+#endif
+	}
+	video->framescale = scale;
+}
+#endif
+
 uint8 *OsxGuestHostLock(OsxHostVideo *video, int *pitch, int *raw)
 {
 #if OSXHOSTCPUFRAME
@@ -900,10 +979,12 @@ uint8 *OsxGuestHostLock(OsxHostVideo *video, int *pitch, int *raw)
 			pointswidth, pointsheight, video->window->w, video->window->h,
 			video->viewx, video->viewy, video->insetpoints, video->insettop);
 	}
+	OsxGuestHostPlaceFrame(video, video->insettop);
 	if (video->window && video->window->w == video->width && video->window->h == video->height &&
 	    video->insettop == 0)
 		video->screen = video->window;
 #else
+	OsxGuestHostPlaceFrame(video, 0);
 	if (video->window && video->window->w == video->width && video->window->h == video->height)
 		video->screen = video->window;
 #endif
@@ -1006,6 +1087,30 @@ int OsxGuestHostPresent(OsxHostVideo *video, const uint32 *runstart, const uint3
 	if (!video->window) {
 		PocketShaverPresentCPUFrame(video->screen->pixels, video->screen->w, video->screen->h, video->screen->pitch);
 		return 1;
+	}
+#endif
+#if !OSXHOSTCPUFRAME
+	if (video->window != video->screen && video->framescale) {
+		// The dirty rows, at the whole-pixel scale OsxGuestHostPlaceFrame chose
+		const int scale = video->framescale;
+		int count = 0;
+		bool ok = true;
+		for (index = 0; index < runs; index++) {
+			int first = (int)runstart[index], last = (int)runend[index];
+			if (last >= video->framesrc.h)
+				last = video->framesrc.h - 1;
+			if (first > last)
+				continue;
+			SDL_Rect src = { 0, first, video->framesrc.w, last - first + 1 };
+			SDL_Rect dst = { video->framedst.x, video->framedst.y + first * scale,
+			                 src.w * scale, src.h * scale };
+			if (scale == 1)
+				ok = SDL_BlitSurface(video->screen, &src, video->window, &dst) && ok;
+			else
+				ok = SDL_BlitSurfaceScaled(video->screen, &src, video->window, &dst, SDL_SCALEMODE_NEAREST) && ok;
+			rects[count++] = dst;
+		}
+		return (!count || SDL_UpdateWindowSurfaceRects(sdl_window, rects, count)) && ok;
 	}
 #endif
 	if (video->window != video->screen) {

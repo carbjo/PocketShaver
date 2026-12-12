@@ -626,8 +626,6 @@ public class OverlayViewController: UIViewController {
 		}
 	}
 
-	
-
 	@objc
 	private func presentPreferences() {
 		// Both the menu bar's key equivalent and SDL's opt-F6 key-up can request this.

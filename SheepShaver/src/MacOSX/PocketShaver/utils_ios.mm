@@ -265,6 +265,46 @@ static void PresentCPUFrameOnMain(void *p)
 		job->bitmapInfo);
 }
 
+// Guest pixels a frame may be off a whole multiple of the view, per axis, and
+// still be shown at that multiple
+#define CPU_FRAME_SLACK 2
+
+// Where the CPU frame view goes in area (points). Core Animation's linear
+// magnification blurs a pixel-aligned mode shown 2x or 3x; a frame within a
+// few pixels of filling one axis at a whole multiple k of the screen's pixels
+// gets a view exactly k times its size, centred on device pixels, with
+// nearest-pixel magnification. An edge row or column may fall just outside
+// area. Anything else keeps the aspect-fit, linear-filtered area. The view's
+// rect is what MetalCompositorGetPresentRect reports, so the pointer mapping
+// (aspect fit within that rect) follows either way.
+static CGRect PocketShaverCPUFrameWholePixelRect(CGRect area, int w, int h, UIWindow *window)
+{
+	static int s_logged_scale = -1;
+	CGFloat scale = window.screen.scale > 0 ? window.screen.scale : UIScreen.mainScreen.scale;
+	CGFloat pxw = area.size.width * scale, pxh = area.size.height * scale;
+	int k = (int)lround(MIN(pxw / w, pxh / h));
+	BOOL whole = k >= 1 &&
+		(CGFloat)w * k <= pxw + CPU_FRAME_SLACK * k && (CGFloat)h * k <= pxh + CPU_FRAME_SLACK * k &&
+		(fabs(pxw - (CGFloat)w * k) <= CPU_FRAME_SLACK * k || fabs(pxh - (CGFloat)h * k) <= CPU_FRAME_SLACK * k);
+	NSString *filter = whole ? kCAFilterNearest : kCAFilterLinear;
+	if (![s_cpu_frame_view.layer.magnificationFilter isEqualToString:filter])
+		s_cpu_frame_view.layer.magnificationFilter = filter;
+	if (s_logged_scale != (whole ? k : 0)) {
+		s_logged_scale = whole ? k : 0;
+		fprintf(stderr, "[video] CPU frame %dx%d in %.0fx%.0f px: %s %d\n", w, h, pxw, pxh,
+			whole ? "whole-pixel scale" : "aspect fit", s_logged_scale);
+	}
+	if (!whole)
+		return area;
+	CGFloat fw = (CGFloat)w * k, fh = (CGFloat)h * k;
+	CGRect rect;
+	rect.origin.x = (area.origin.x * scale + floor((pxw - fw) / 2)) / scale;
+	rect.origin.y = (area.origin.y * scale + floor((pxh - fh) / 2)) / scale;
+	rect.size.width = fw / scale;
+	rect.size.height = fh / scale;
+	return rect;
+}
+
 static void PocketShaverPresentCPUFrameWithInfo(const void *pixels, int w, int h, int pitch,
 	CGBitmapInfo bitmapInfo)
 {
@@ -318,6 +358,7 @@ static void PocketShaverPresentCPUFrameWithInfo(const void *pixels, int w, int h
 		if (!catalyst_is_window_fullscreen())
 			frame = UIEdgeInsetsInsetRect(frame, root.safeAreaInsets);
 #endif
+		frame = PocketShaverCPUFrameWholePixelRect(frame, w, h, uiWindow);
 		s_cpu_frame_view.frame = frame;
 		CGRect inWindow = [s_cpu_frame_view convertRect:s_cpu_frame_view.bounds toView:nil];
 		atomic_store_explicit(&s_present_rect_origin,

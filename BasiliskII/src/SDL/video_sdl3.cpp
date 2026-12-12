@@ -849,7 +849,7 @@ static Uint32 SDLPlatformWindowFlags()
 #if TARGET_OS_MACCATALYST
 struct SDLWindowCreateJob {
 	int w, h;
-	Uint32 flags;
+	SDL_WindowFlags flags;
 	SDL_Window *win;
 };
 
@@ -1816,9 +1816,13 @@ SDL_Surface *SDLSetVideoModeQuietly(int width, int height, int depth, Uint32 fla
 	sdl_window = NULL;
 	scale = get_display_scale();
 #if TARGET_OS_MACCATALYST
-	// As in init_sdl_video: create the UIKit window on the main thread.
+	// As in init_sdl_video: create the UIKit window on the main thread. High
+	// pixel density makes the window surface Retina pixels; the OS X host
+	// scales the guest frame up into it by whole pixels (OsxGuestHostPlaceFrame)
+	// instead of leaving a linear 2x upscale of a point-sized surface to the
+	// system, which blurs it.
 	SDLWindowCreateJob job = { (int)(width * scale), (int)(height * scale),
-		flags | SDLGfxAccelWindowFlags(), NULL };
+		flags | SDLGfxAccelWindowFlags() | SDL_WINDOW_HIGH_PIXEL_DENSITY, NULL };
 	PocketShaverRunOnMainSync(CreateSDLWindowOnMain, &job);
 	sdl_window = job.win;
 #else
