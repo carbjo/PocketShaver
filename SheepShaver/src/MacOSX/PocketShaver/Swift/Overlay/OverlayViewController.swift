@@ -167,7 +167,7 @@ public class OverlayViewController: UIViewController {
 		}
 
 		hiddenInputFieldDelegate.willEndEditing = { [weak self] in
-			self?.transition(to: .normal, allowHiddenInputFieldResponserResignation: false)
+			self?.handleWillEndHiddenInputEditing()
 		}
 
 		setupGestureInputView()
@@ -405,7 +405,7 @@ public class OverlayViewController: UIViewController {
 			gestureInputView.set(state: state)
 			gamepadLayerView.isUserInteractionEnabled = true
 		case .showingKeyboard:
-			hiddenInputField.becomeFirstResponder()
+			_ = hiddenInputField.becomeFirstResponder()
 			transformAllGamepadLayoutViews(.init(translationX: 0, y: -view.bounds.size.height))
 			gestureInputView.set(state: state)
 			gamepadLayerView.isUserInteractionEnabled = false
@@ -797,6 +797,25 @@ public class OverlayViewController: UIViewController {
 			present(alertVC, animated: true)
 		} else {
 			queuedAlertController = alertVC
+		}
+	}
+
+	private func handleWillEndHiddenInputEditing() {
+		if UIDevice.isIPhoneDuo && state == .showingKeyboard {
+			DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+				guard let self,
+					  state == .showingKeyboard,
+					  !hiddenInputField.isFirstResponder else {
+					return
+				}
+				if hiddenInputField.hasMovedToAnotherScreen {
+					hiddenInputField.reacquireKeyboard()
+				} else {
+					transition(to: .normal, allowHiddenInputFieldResponserResignation: false)
+				}
+			}
+		} else { // Not iPhone Duo showing keyboard
+			transition(to: .normal, allowHiddenInputFieldResponserResignation: false)
 		}
 	}
 
