@@ -545,12 +545,15 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 			.altivec,
 			.altivecInfo
 		])
+#if !POCKETSHAVERX
+		// Controls only the classic Mac OS JIT; Mac OS X guests always use their own JIT
 		if UIDevice.deviceType == .mac {
 			snapshot.appendItems([
 				.jitCompiler,
 				.jitCompilerInfo
 			])
 		}
+#endif
 
 #if !POCKETSHAVERX
 		if model.hasRomFile {
