@@ -4,7 +4,9 @@ A fork of [SheepShaver](https://github.com/kanjitalk755/macemu) that brings Mac 
 
 PocketShaver extends the SheepShaver PowerPC emulation core with a Metal-accelerated graphics engine, a customizable on-screen gamepad, Bonjour peer-to-peer networking, a modern preferences system that adapts to the running platform, and a PowerPC-to-arm64 JIT compiler (built in on Mac Catalyst; enabled through StikDebug on iOS). The upstream BasiliskII (68k) and desktop SheepShaver targets are preserved alongside the iOS-specific additions.
 
-(For emulation of Classic Mac OS, check original [PocketShaver](https://github.com/carbjo/PocketShaver).)
+For releases, check [GitHub releases](https://github.com/carbjo/PocketShaver/releases?q=PocketShaverX) and filter for PocketShaverX.
+
+For emulation of Classic Mac OS, check original [PocketShaver](https://github.com/carbjo/PocketShaver).
 
 ## Features
 
