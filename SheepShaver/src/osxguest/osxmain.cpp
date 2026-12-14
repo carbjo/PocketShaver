@@ -161,6 +161,17 @@ typedef struct OsxSession {
 #endif
 } OsxSession;
 
+static void OsxGuestLogBootDevice(OsxMachine *machine)
+{
+	char device[256];
+	char command[256];
+	if (machine->log == NULL)
+		return;
+	OsxGuestNvramReadString(machine->nvram, 0, device, sizeof(device));
+	OsxGuestNvramReadString(machine->nvram, 9, command, sizeof(command));
+	fprintf(machine->log, "nvram boot-device=%s boot-command=%s\n", device, command);
+}
+
 int OsxGuestRequested(void)
 {
 	int diskindex;
@@ -2067,8 +2078,10 @@ static int OsxGuestRunSession(OsxSession *session)
 	memcpy(machine->nvramclassic, machine->nvram, OSXNVRAMSIZE);
 	OsxGuestNvramMakeNewWorld(machine->nvram);
 #if OSXNEWWORLD
-	if (machine->newworld)
+	if (machine->newworld) {
 		OsxGuestG5PrepareNvram(machine);
+		OsxGuestG5SyncBootToFlash(machine);
+	}
 #endif
 	OsxGuestHookKernelSymbol(machine, "__ZN16IOPlatformExpert14getBootROMTypeEv", OsxGuestNewWorldEpochHook);
 	OsxGuestHookKernelSymbol(machine, "_getBootROMType__16IOPlatformExpert", OsxGuestNewWorldEpochHook);
@@ -2129,9 +2142,17 @@ static int OsxGuestRunSession(OsxSession *session)
 		return 1;
 #endif
 	OsxGuestRunMachine(session);
+#if OSXNEWWORLD
+	if (machine->newworld)
+		OsxGuestG5SyncBootFromFlash(machine);
+#endif
 	OsxGuestNvramFinishBoot(machine, XPRAM + 0x1378);
 	OsxGuestNvramRestoreOldWorld(machine->nvram, machine->nvramclassic);
+	OsxGuestLogBootDevice(machine);
 	memcpy(XPRAM, machine->nvram, OSXNVRAMSIZE);
+	// The next session (a guest restart, or the next launch) reloads XPRAM from disk,
+	// so the guest's Startup Disk choice must be written out here.
+	SaveXPRAM();
 	OsxGuestFlashSave(machine);
 	if (machine->log)
 		OsxGuestCpuDump(cpu, machine->log);

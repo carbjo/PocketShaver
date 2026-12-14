@@ -961,7 +961,7 @@ static void OsxGuestWritePartitionHeader(uint8 *nvram, uint32 offset, uint8 sign
 	nvram[offset + 1] = (uint8)sum;
 }
 
-static int OsxGuestSetCommonBoot(uint8 *nvram, const char *device, const char *command)
+int OsxGuestSetCommonBoot(uint8 *nvram, const char *device, const char *command)
 {
 	uint8 data[NVRAMSIZE];
 	uint32 start;

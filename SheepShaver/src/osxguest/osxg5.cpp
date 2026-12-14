@@ -1167,6 +1167,51 @@ void OsxGuestG5PrepareNvram(OsxMachine *machine)
 	machine->flashdirty = 1;
 }
 
+/*
+ *  New World guests keep their NVRAM in flash, but boot volume selection reads the
+ *  mac-io NVRAM (XPRAM). Copy the Startup Disk choice into the flash banks before boot,
+ *  and back out of the newest bank afterwards, so either side's choice wins.
+ */
+void OsxGuestG5SyncBootToFlash(OsxMachine *machine)
+{
+	char device[256];
+	char command[256];
+	uint8 *bank;
+	int index;
+	OsxGuestNvramReadString(machine->nvram, 0, device, sizeof(device));
+	OsxGuestNvramReadString(machine->nvram, 9, command, sizeof(command));
+	if (device[0] == 0)
+		return;
+	for (index = 0; index < OSXFLASHSIZE / OSXFLASHBANK; index++) {
+		bank = machine->flash + index * OSXFLASHBANK;
+		if (!OsxGuestFlashBankValid(bank) || !OsxGuestSetCommonBoot(bank, device, command))
+			continue;
+		OsxGuestBytesFromBus(bank + 16, 4, OsxGuestAdler32(bank + 20, OSXFLASHBANK - 20));
+		machine->flashdirty = 1;
+	}
+}
+
+void OsxGuestG5SyncBootFromFlash(OsxMachine *machine)
+{
+	char device[256];
+	char command[256];
+	const uint8 *bank = NULL;
+	const uint8 *candidate;
+	int index;
+	for (index = 0; index < OSXFLASHSIZE / OSXFLASHBANK; index++) {
+		candidate = machine->flash + index * OSXFLASHBANK;
+		if (OsxGuestFlashBankValid(candidate) &&
+			(bank == NULL || OsxGuestBusFromBytes(candidate + 20, 4) - OsxGuestBusFromBytes(bank + 20, 4) < 0x80000000u))
+			bank = candidate;
+	}
+	if (bank == NULL || !OsxGuestNvramIsNewWorld(bank))
+		return;
+	OsxGuestNvramReadString(bank, 0, device, sizeof(device));
+	OsxGuestNvramReadString(bank, 9, command, sizeof(command));
+	if (device[0] != 0)
+		OsxGuestSetCommonBoot(machine->nvram, device, command);
+}
+
 #define GMACSTAT 0x000c
 #define GMACIMASK 0x0010
 #define GMACIACK 0x0014

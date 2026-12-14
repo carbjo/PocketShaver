@@ -31,6 +31,10 @@ using std::string;
 // Defined in utils_ios.mm. On Catalyst the NVRAM lives in the app container's
 // Data directory, not $HOME (the real user home, since the build is unsandboxed).
 extern const char* pocketshaver_home_directory();
+#elif TARGET_OS_IPHONE
+// Defined in utils_ios.mm. On iOS $HOME is the sandbox root, which apps can't
+// write to, so the NVRAM lives next to the prefs file in Documents.
+extern const char* document_directory();
 #endif
 #endif
 
@@ -117,6 +121,8 @@ void LoadXPRAM(const char *vmdir)
 		xpram_path[0] = 0;
 #if TARGET_OS_MACCATALYST
 		const char *home = pocketshaver_home_directory();
+#elif TARGET_OS_IPHONE
+		const char *home = document_directory();
 #else
 		char *home = getenv("HOME");
 #endif
@@ -160,6 +166,8 @@ void ZapPRAM(void)
 	xpram_path[0] = 0;
 #if TARGET_OS_MACCATALYST
 	const char *home = pocketshaver_home_directory();
+#elif TARGET_OS_IPHONE
+	const char *home = document_directory();
 #else
 	char *home = getenv("HOME");
 #endif

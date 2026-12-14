@@ -560,7 +560,17 @@ int OsxGuestSelectBootImage(int *diskindex, int *partition)
 	OsxGuestNvramReadString(XPRAM, 0, device, sizeof(device));
 	OsxGuestNvramReadString(XPRAM, 9, command, sizeof(command));
 	wantclassic = OsxGuestNvramWantsClassic(device, command);
-	address = strstr(device, "/ata@");
+	// The controller node is "ata@" on the G3/G4 trees and "ata-3@" on Core99.
+	for (address = strstr(device, "/ata"); address != NULL; address = strstr(address + 4, "/ata")) {
+		const char *cursor = address + 4;
+		if (*cursor == '-')
+			while (*++cursor >= '0' && *cursor <= '9')
+				;
+		if (*cursor == '@') {
+			address = cursor - 4;
+			break;
+		}
+	}
 	if (address != NULL) {
 		controller = strtoul(address + 5, NULL, 16);
 		address = strchr(address + 5, '/');

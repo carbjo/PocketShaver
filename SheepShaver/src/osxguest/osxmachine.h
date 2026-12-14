@@ -670,6 +670,8 @@ void OsxGuestG5BusWrite(OsxMachine *machine, uint32 address, int size, uint32 va
 void OsxGuestG5SetLine(OsxMachine *machine, int source, int level);
 void OsxGuestG5SetPmuRequest(OsxMachine *machine, int level);
 void OsxGuestG5PrepareNvram(OsxMachine *machine);
+void OsxGuestG5SyncBootToFlash(OsxMachine *machine);
+void OsxGuestG5SyncBootFromFlash(OsxMachine *machine);
 void OsxGuestG5GmacReceive(OsxMachine *machine);
 uint8 *OsxGuestG5DmaHost(OsxMachine *machine, uint32 bus, uint32 length);
 int OsxGuestG5DmaCopy(OsxMachine *machine, uint32 bus, uint8 *data, uint32 length, int towardmemory);
@@ -724,6 +726,7 @@ void OsxGuestNvramReadString(const uint8 *nvram, int index, char *output, int si
 int OsxGuestNvramWantsClassic(const char *device, const char *command);
 int OsxGuestNvramIsNewWorld(const uint8 *nvram);
 void OsxGuestNvramMakeNewWorld(uint8 *nvram);
+int OsxGuestSetCommonBoot(uint8 *nvram, const char *device, const char *command);
 void OsxGuestNvramRestoreOldWorld(uint8 *nvram, const uint8 *classic);
 int OsxGuestNvramPrepareBoot(OsxMachine *machine, int bus, int unit, int partition);
 void OsxGuestNvramFinishBoot(OsxMachine *machine, const uint8 *startup);
