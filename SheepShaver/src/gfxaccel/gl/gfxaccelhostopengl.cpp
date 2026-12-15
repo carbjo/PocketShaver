@@ -404,6 +404,112 @@ void GfxAccelHostReadFramebufferAttach(void *handle, unsigned texture)
 	extensions->FramebufferTexture2D(GFXACCELHOSTREADFRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
 }
 
+/* The color texture the bound target draws into (resolved if multisampled). */
+unsigned GfxAccelHostTargetColorTexture(GLContext *context)
+{
+	if (!s_cur || !gfx_gl_ext().fbo)
+		return 0;
+	GLMetalResolveSamples(context);
+	return s_cur;
+}
+
+/* What a target renders into: one per window surface a context draws to. */
+typedef struct GfxAccelHostDrawable {
+	GLuint overlays[2];
+	GLuint current;
+	GLuint framebuffer;
+	GLuint depth;
+	uint32_t width;
+	uint32_t height;
+	uint32_t write;
+	int32_t left;
+	int32_t top;
+	int32_t drawwidth;
+	int32_t drawheight;
+	bool frameactive;
+	bool committed;
+} GfxAccelHostDrawable;
+
+/* Puts saved (or, when it is NULL, an empty drawable that the next resize
+   allocates) in place of the bound target's drawable, and returns the one
+   taken out. The target keeps its other state, such as ARB program bindings. */
+void *GfxAccelHostTargetSwapDrawable(GLContext *context, void *handle, void *saved)
+{
+	GfxAccelHostTarget *target;
+	GfxAccelHostDrawable *previous;
+	GfxAccelHostDrawable *next;
+	target = (GfxAccelHostTarget *)handle;
+	previous = (GfxAccelHostDrawable *)calloc(1, sizeof(*previous));
+	if (!previous)
+		return NULL;
+	next = (GfxAccelHostDrawable *)saved;
+	GfxAccelHostTargetLeave(handle);
+	previous->overlays[0] = target->overlays[0];
+	previous->overlays[1] = target->overlays[1];
+	previous->current = target->current;
+	previous->framebuffer = target->framebuffer;
+	previous->depth = target->depth;
+	previous->width = target->width;
+	previous->height = target->height;
+	previous->write = target->write;
+	previous->left = target->left;
+	previous->top = target->top;
+	previous->drawwidth = target->drawwidth;
+	previous->drawheight = target->drawheight;
+	previous->frameactive = target->frameactive;
+	previous->committed = target->committed;
+	target->overlays[0] = next ? next->overlays[0] : 0;
+	target->overlays[1] = next ? next->overlays[1] : 0;
+	target->current = next ? next->current : 0;
+	target->framebuffer = next ? next->framebuffer : 0;
+	target->depth = next ? next->depth : 0;
+	target->width = next ? next->width : 0;
+	target->height = next ? next->height : 0;
+	target->write = next ? next->write : 0;
+	target->left = next ? next->left : 0;
+	target->top = next ? next->top : 0;
+	target->drawwidth = next ? next->drawwidth : 0;
+	target->drawheight = next ? next->drawheight : 0;
+	target->frameactive = next ? next->frameactive : false;
+	target->committed = next ? next->committed : false;
+	free(next);
+	GfxAccelHostTargetEnter(handle);
+	GfxAccelHostTargetResume(context, handle);
+	return previous;
+}
+
+/* The size of the bound target's drawable. */
+void GfxAccelHostTargetSize(uint32_t *width, uint32_t *height)
+{
+	*width = s_ow;
+	*height = s_oh;
+}
+
+/* The color texture of a drawable that is not bound. */
+unsigned GfxAccelHostDrawableTexture(void *saved)
+{
+	return saved ? ((GfxAccelHostDrawable *)saved)->current : 0;
+}
+
+void GfxAccelHostDrawableDestroy(void *saved)
+{
+	GfxAccelHostDrawable *drawable;
+	GfxGLExt *extensions;
+	drawable = (GfxAccelHostDrawable *)saved;
+	if (!drawable)
+		return;
+	extensions = &gfx_gl_ext();
+	if (drawable->framebuffer && extensions->DeleteFramebuffers)
+		extensions->DeleteFramebuffers(1, &drawable->framebuffer);
+	if (drawable->depth && extensions->DeleteRenderbuffers)
+		extensions->DeleteRenderbuffers(1, &drawable->depth);
+	if (drawable->overlays[0])
+		GfxAccelHostOverlayRelease((void *)(uintptr_t)drawable->overlays[0]);
+	if (drawable->overlays[1] && drawable->overlays[1] != drawable->overlays[0])
+		GfxAccelHostOverlayRelease((void *)(uintptr_t)drawable->overlays[1]);
+	free(drawable);
+}
+
 void GfxAccelHostReadFramebufferRelease(void)
 {
 	GfxGLExt *extensions;
@@ -481,6 +587,27 @@ void GfxAccelHostTextureImage(int unit, uint32_t target, GLTextureObject *object
 	else
 		glTexSubImage2D(target, level, xoffset, yoffset, width, height, GL_BGRA, GL_UNSIGNED_BYTE, pixels);
 	GLMetalSelectTextureUnitZero();
+}
+
+/* Like GfxAccelHostTextureCopyFromRead, but the texture's first row is the
+   top of the read framebuffer, as in a window server surface. */
+void GfxAccelHostTextureCopyFromReadFlipped(int unit, uint32_t target, GLTextureObject *object, int width, int height)
+{
+	std::vector<uint8_t> pixels((size_t)width * height * 4);
+	std::vector<uint8_t> row((size_t)width * 4);
+	size_t pitch;
+	int top;
+	int bottom;
+	if (width <= 0 || height <= 0)
+		return;
+	pitch = (size_t)width * 4;
+	glReadPixels(0, 0, (GLsizei)width, (GLsizei)height, GL_BGRA, GL_UNSIGNED_BYTE, &pixels[0]);
+	for (top = 0, bottom = height - 1; top < bottom; top++, bottom--) {
+		memcpy(&row[0], &pixels[(size_t)top * pitch], pitch);
+		memcpy(&pixels[(size_t)top * pitch], &pixels[(size_t)bottom * pitch], pitch);
+		memcpy(&pixels[(size_t)bottom * pitch], &row[0], pitch);
+	}
+	GfxAccelHostTextureImage(unit, target, object, 0, 0, 0, width, height, &pixels[0], 1);
 }
 
 void GfxAccelHostTextureVolume(void *handle, int unit, GLTextureObject *object, int level, int xoffset, int yoffset, int zoffset, int width, int height, int depth, const uint8_t *pixels, int replacewholeimage)

@@ -1527,15 +1527,16 @@ static int OsxGuestQuartzLibraryPatches(OsxMachine *machine, OsxQuartzImage *ima
 	return result && OsxGuestQuartzAddPatch(image, machine->quartztails[0], OSXQUARTZTRAP);
 }
 
-#define QUARTZHOOKS 11
+#define QUARTZHOOKS 12
 
 static int OsxGuestQuartzFrameworkPatches(OsxQuartzImage *image)
 {
 	static const char *const hooks[QUARTZHOOKS] = { "_CGLGetParameter", "_CGLSetPBuffer", "_CGLTexImagePBuffer", "_CGLFlushDrawable", "_CGLDescribeRenderer",
-		"_CGLChoosePixelFormat", "_CGLDestroyContext", "_CGLSetOffScreen", "_CGLSetSurface", "_CGLDescribePixelFormat", "_CGLSetFullScreen" };
+		"_CGLChoosePixelFormat", "_CGLDestroyContext", "_CGLSetOffScreen", "_CGLSetSurface", "_CGLDescribePixelFormat", "_CGLSetFullScreen",
+		"_CGLSetParameter" };
 	static const uint32 calls[QUARTZHOOKS] = { OSXQUARTZCALLGETPARAMETER, OSXQUARTZCALLSETPBUFFER, OSXQUARTZCALLTEXIMAGEPBUFFER, OSXQUARTZCALLFLUSHDRAWABLE,
 		OSXQUARTZCALLDESCRIBERENDERER, OSXQUARTZCALLCHOOSEPIXELFORMAT, OSXQUARTZCALLDESTROYCONTEXT, OSXQUARTZCALLSETOFFSCREEN, OSXQUARTZCALLSETSURFACE,
-		OSXQUARTZCALLDESCRIBEPIXELFORMAT, OSXQUARTZCALLSETFULLSCREEN };
+		OSXQUARTZCALLDESCRIBEPIXELFORMAT, OSXQUARTZCALLSETFULLSCREEN, OSXQUARTZCALLSETPARAMETER };
 	uint32 entry;
 	uint32 position;
 	uint32 word;

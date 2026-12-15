@@ -3666,8 +3666,15 @@ static void SDLGPUComputeVertexColor(const float eye_position[4], float color[4]
 		SDLGPUNormalizeVector3(normal);
 	float material_ambient[4];
 	float material_diffuse[4];
+	float material_emission[4];
+	float material_specular[4];
 	SDLGPUCopyVector4(material_ambient, s_state.material.ambient);
 	SDLGPUCopyVector4(material_diffuse, s_state.material.diffuse);
+	SDLGPUCopyVector4(material_emission, s_state.material.emission);
+	SDLGPUCopyVector4(material_specular, s_state.material.specular);
+	/* glColorMaterial can track any of the four terms. Myst IV draws its
+	   menu text with GL_EMISSION: the glyph colours are the emission, and
+	   with only ambient/diffuse tracked the text took the material's black. */
 	if (s_state.color_material_enabled) {
 		if (s_state.color_material_mode == GL_AMBIENT ||
 			s_state.color_material_mode == GL_AMBIENT_AND_DIFFUSE)
@@ -3675,9 +3682,13 @@ static void SDLGPUComputeVertexColor(const float eye_position[4], float color[4]
 		if (s_state.color_material_mode == GL_DIFFUSE ||
 			s_state.color_material_mode == GL_AMBIENT_AND_DIFFUSE)
 			SDLGPUCopyVector4(material_diffuse, s_state.current_color);
+		if (s_state.color_material_mode == GL_EMISSION)
+			SDLGPUCopyVector4(material_emission, s_state.current_color);
+		if (s_state.color_material_mode == GL_SPECULAR)
+			SDLGPUCopyVector4(material_specular, s_state.current_color);
 	}
 	for (int channel = 0; channel < 3; channel++) {
-		color[channel] = s_state.material.emission[channel] +
+		color[channel] = material_emission[channel] +
 			s_state.light_model_ambient[channel] * material_ambient[channel];
 		secondary[channel] = 0.0f;
 	}
@@ -3731,7 +3742,7 @@ static void SDLGPUComputeVertexColor(const float eye_position[4], float color[4]
 			color[channel] += attenuation * (light.ambient[channel] * material_ambient[channel] +
 				light.diffuse[channel] * material_diffuse[channel] * diffuse);
 			secondary[channel] += attenuation * light.specular[channel] *
-				s_state.material.specular[channel] * specular;
+				material_specular[channel] * specular;
 		}
 	}
 	for (int channel = 0; channel < 3; channel++) {
@@ -5392,9 +5403,14 @@ extern "C" void SDLGPUglLightModeli(GLenum name, GLint parameter)
 		s_state.light_model_two_side = parameter != 0;
 }
 
-extern "C" void SDLGPUglMaterialfv(GLenum, GLenum name, const GLfloat *parameters)
+extern "C" void SDLGPUglMaterialfv(GLenum face, GLenum name, const GLfloat *parameters)
 {
-	if (!parameters)
+	/* Vertices are lit with the front material only (no two-sided lighting).
+	   The shared renderer pushes GL_FRONT and then GL_BACK on every lit draw,
+	   so a back material must not replace the front one: Myst IV sets only
+	   GL_FRONT (emission 1 on its video quads), and the default back material
+	   left them at 0.04 brightness. */
+	if (!parameters || face == GL_BACK)
 		return;
 	if (name == GL_AMBIENT) SDLGPUCopyVector4(s_state.material.ambient, parameters);
 	else if (name == GL_DIFFUSE) SDLGPUCopyVector4(s_state.material.diffuse, parameters);

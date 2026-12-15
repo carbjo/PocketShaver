@@ -37,6 +37,7 @@
 #define OSXQUARTZCALLFLUSHDRAWABLE 1018u
 #define OSXQUARTZCALLSETPBUFFER 1019u
 #define OSXQUARTZCALLTEXIMAGEPBUFFER 1020u
+#define OSXQUARTZCALLSETPARAMETER 1021u
 #define OSXQUARTZCALLASSIGNDISPATCH 1022u
 #define OSXQUARTZCALLGETPARAMETER 1023u
 #define OSXQUARTZVERSION "1.4 APPLE-bridge"
@@ -99,6 +100,8 @@ unsigned OsxGuestEngineTextureCreate(void *engine, OsxCpu *cpu, uint32 width, ui
 void OsxGuestEngineTextureDelete(void *engine, OsxCpu *cpu, unsigned texture);
 void OsxGuestEngineAttachTexture(void *engine, OsxCpu *cpu, unsigned texture, uint32 width, uint32 height);
 void OsxGuestEngineCopyTexture(void *engine, OsxCpu *cpu, unsigned texture, uint32 width, uint32 height, uint32 internalformat, uint32 texturetarget);
+void OsxGuestEngineCopySurface(void *engine, void *source, OsxCpu *cpu, uint32 surface, uint32 width, uint32 height, uint32 internalformat, uint32 texturetarget);
+int OsxGuestEngineSelectSurface(void *engine, OsxCpu *cpu, uint32 surface, uint32 *width, uint32 *height);
 void OsxGuestEngineBlendSeparate(void *engine, OsxCpu *cpu, int separate);
 int OsxGuestEngineCoreCall(void *engine, OsxCpu *cpu, uint32 call);
 int OsxGuestEngineProgramCall(void *engine, OsxCpu *cpu, uint32 call);

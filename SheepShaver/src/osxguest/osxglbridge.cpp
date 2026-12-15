@@ -118,6 +118,7 @@ typedef struct OsxQuartzPbuffer {
 } OsxQuartzPbuffer;
 
 #define QUARTZWINDOWLISTMAX 64
+#define QUARTZDRAWNSURFACES 8
 #define QUARTZMARKS 2
 #define QUARTZMARKFLOAT 0
 #define QUARTZMARKSAMPLES 1
@@ -156,6 +157,10 @@ typedef struct OsxQuartzContext {
 	uint32 windowid;
 	uint32 surfaceid;
 	int surfaceknown;
+	/* The window surfaces this context has drawn to, and when (bridge
+	   drawserial), oldest replaced first; see OsxGuestQuartzSurfaceTexture. */
+	uint32 drawnsurface[QUARTZDRAWNSURFACES];
+	uint64 drawnserial[QUARTZDRAWNSURFACES];
 	int geometryvalid;
 	int windowvisible;
 	int windowshown;
@@ -197,6 +202,7 @@ typedef struct OsxQuartzContext {
 
 struct OsxQuartzBridge {
 	OsxQuartzContext *contexts;
+	uint64 drawserial;
 	const char *extensionlist;	/* sizeof(OSXQUARTZEXTENSIONS) bytes, zero padded */
 	OsxQuartzPbuffer *pbuffers;
 	uint32 marksegment[QUARTZMARKS];
@@ -745,6 +751,83 @@ static int OsxGuestQuartzPbufferTexture(OsxQuartzBridge *bridge, OsxCpu *cpu)
 	if (!pbuffer)
 		return 0;
 	OsxGl::OsxGuestEngineCopyTexture(destination->gl, cpu, pbuffer->texture, pbuffer->width, pbuffer->height, internalformat, target);
+	cpu->gpr[3] = 0;
+	OsxGuestQuartzReturn(cpu);
+	return 1;
+}
+
+static void OsxGuestQuartzNoteDrawn(OsxQuartzBridge *bridge, OsxQuartzContext *context)
+{
+	int index;
+	int slot;
+	slot = 0;
+	for (index = 0; index < QUARTZDRAWNSURFACES; index++) {
+		if (context->drawnserial[index] && context->drawnsurface[index] == context->surfaceid) {
+			slot = index;
+			break;
+		}
+		if (context->drawnserial[index] < context->drawnserial[slot])
+			slot = index;
+	}
+	context->drawnsurface[slot] = context->surfaceid;
+	context->drawnserial[slot] = ++bridge->drawserial;
+}
+
+/* aglSurfaceTexture(context, target, internalformat, surfacecontext) reads the
+   surface ID of surfacecontext with CGLGetSurface and passes
+   { surface, target, internalformat, width, height, type } to the renderer as
+   the private CGLSetParameter 999. The guest renderer cannot see the host
+   drawing, so copy the host image of the context drawing to that surface.
+   Myst IV attaches its main context to a hidden 640x360 window, clears it to
+   transparent black or renders its 3D view there, switches back to its full
+   screen surface, and then takes the hidden surface (named by a second
+   context that never draws) into the rectangle texture it lays over the view;
+   without the copy the texture stayed white. The image is the drawable, for
+   that surface, of the context that last drew on it. Its camera draws to a
+   third surface in the same frames, so each context remembers every surface
+   it drew to, not only the last. */
+#define QUARTZCGLSURFACETEXTURE 999
+
+static int OsxGuestQuartzSurfaceTexture(OsxQuartzBridge *bridge, OsxCpu *cpu)
+{
+	OsxQuartzContext *context;
+	OsxQuartzContext *destination;
+	OsxQuartzContext *source;
+	uint32 values[5];
+	uint32 index;
+	uint64 serial;
+	destination = NULL;
+	source = NULL;
+	for (index = 0; index < 5; index++)
+		if (!OsxGuestCpuReadVirtual(cpu, cpu->gpr[5] + 4 * index, &values[index]))
+			return 0;
+	if ((values[1] != GLBRIDGETEXTURE2D && values[1] != 0x84f5) || !values[3] || !values[4])
+		return 0;
+	for (context = bridge->contexts; context; context = context->next)
+		if (context->segment == cpu->sr[0] && context->address == cpu->gpr[3])
+			destination = context;
+	if (!destination || !destination->gl)
+		return 0;
+	serial = 0;
+	for (context = bridge->contexts; context; context = context->next) {
+		if (!context->gl || context->segment != destination->segment || context->process != destination->process)
+			continue;
+		for (index = 0; index < QUARTZDRAWNSURFACES; index++)
+			if (context->drawnserial[index] > serial && context->drawnsurface[index] == values[0]) {
+				serial = context->drawnserial[index];
+				source = context;
+			}
+	}
+	for (context = bridge->contexts; context && !source; context = context->next)
+		if (context->gl && context->surfaceknown && context->surfaceid == values[0] &&
+			context->segment == destination->segment && context->process == destination->process)
+			source = context;
+	if (!source)
+		return 0;
+	if (source->pbuffer)
+		OsxGl::OsxGuestEngineCopyTexture(destination->gl, cpu, source->pbuffer->texture, values[3], values[4], values[2], values[1]);
+	else
+		OsxGl::OsxGuestEngineCopySurface(destination->gl, source->gl, cpu, values[0], values[3], values[4], values[2], values[1]);
 	cpu->gpr[3] = 0;
 	OsxGuestQuartzReturn(cpu);
 	return 1;
@@ -1965,6 +2048,8 @@ int OsxGuestQuartzBridgeCall(OsxQuartzBridge *bridge, OsxCpu *cpu, const uint32 
 	uint32 process;
 	uint32 offset;
 	OsxQuartzContext *sharecontext;
+	uint32 width;
+	uint32 height;
 	int pointer;
 	int result;
 	context = NULL;
@@ -1987,6 +2072,10 @@ int OsxGuestQuartzBridgeCall(OsxQuartzBridge *bridge, OsxCpu *cpu, const uint32 
 				candidate->surfaceknown = 1;
 				candidate->drawableflush = 0;
 				candidate->geometryvalid = 0;
+				if (candidate->gl && OsxGl::OsxGuestEngineSelectSurface(candidate->gl, cpu, candidate->surfaceid, &width, &height)) {
+					candidate->targetwidth = width;
+					candidate->targetheight = height;
+				}
 				break;
 			}
 		}
@@ -2080,6 +2169,11 @@ int OsxGuestQuartzBridgeCall(OsxQuartzBridge *bridge, OsxCpu *cpu, const uint32 
 	}
 	if (call == OSXQUARTZCALLTEXIMAGEPBUFFER) {
 		if (!OsxGuestQuartzPbufferTexture(bridge, cpu))
+			cpu->gpr[0] = cpu->lr;
+		return 1;
+	}
+	if (call == OSXQUARTZCALLSETPARAMETER) {
+		if (cpu->gpr[4] != QUARTZCGLSURFACETEXTURE || !OsxGuestQuartzSurfaceTexture(bridge, cpu))
 			cpu->gpr[0] = cpu->lr;
 		return 1;
 	}
@@ -2185,6 +2279,8 @@ int OsxGuestQuartzBridgeCall(OsxQuartzBridge *bridge, OsxCpu *cpu, const uint32 
 		return 1;
 	if (!context->appviewport && !context->offscreenaddress && !context->pbuffer && OsxGuestQuartzCallDraws(call))
 		OsxGuestQuartzEnsureTarget(bridge, cpu, context, bridge->width, bridge->height);
+	if (context->surfaceknown && OsxGuestQuartzCallDraws(call))
+		OsxGuestQuartzNoteDrawn(bridge, context);
 	next = cpu->nextpc;
 	if (OsxGuestQuartzBufferCall(bridge, context, cpu, call))
 		result = 1;

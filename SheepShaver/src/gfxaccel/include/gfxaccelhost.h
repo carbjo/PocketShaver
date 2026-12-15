@@ -152,6 +152,12 @@ unsigned GfxAccelHostTextureCreate(uint32_t width, uint32_t height, int floatpix
 void GfxAccelHostTextureDelete(unsigned texture);
 int GfxAccelHostFramebufferAvailable(void);
 void GfxAccelHostReadFramebufferAttach(void *target, unsigned texture);
+unsigned GfxAccelHostTargetColorTexture(GLContext *context);
+void *GfxAccelHostTargetSwapDrawable(GLContext *context, void *target, void *saved);
+unsigned GfxAccelHostDrawableTexture(void *saved);
+void GfxAccelHostTargetSize(uint32_t *width, uint32_t *height);
+void GfxAccelHostTextureCopyFromReadFlipped(int unit, uint32_t target, GLTextureObject *object, int width, int height);
+void GfxAccelHostDrawableDestroy(void *saved);
 void GfxAccelHostReadFramebufferRelease(void);
 void GfxAccelHostTextureCopyFromRead(GLTextureObject *object, uint32_t internalformat, int width, int height);
 void GfxAccelHostShadowTextureCreate(GLContext *context, GLTextureObject *object);

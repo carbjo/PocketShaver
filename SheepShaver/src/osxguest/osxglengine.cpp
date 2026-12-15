@@ -76,6 +76,11 @@ static inline void GLPixelUnpackRGBA5551ToBGRA(uint16_t packed, bool reversed, u
 
 #define OSXGLSCRATCHBASE 0xfffc0000u
 #define OSXGLSCRATCHWORD 512u
+/* From OSXGLSCRATCHBASE up to the commpage (0xffff8000). Display list
+   replay copies each recorded draw's vertex data here: with 1 KB, any list
+   above about 500 bytes failed to replay, so Myst IV's menu text (a quad per
+   letter) showed only in the frame that compiled it. */
+#define OSXGLSCRATCHBYTES 0x38000u
 #define OSXGLSTACKSCRATCH 32u
 
 #define ReadMacInt8 OsxGuestRead8
@@ -287,8 +292,7 @@ struct OsxGuestSharedTextures {
 struct OsxGuestState {
 	void *guestcpu;
 	void *guesttarget;
-	uint8_t guestscratch[1024];
-	uint32_t guestscratchused;
+	uint8_t guestscratch[OSXGLSCRATCHBYTES];
 	int32_t guestunpackrowbytes;
 	uint32_t guestreadpages[GUESTREADPAGES];
 	uint8_t *guestreadhosts[GUESTREADPAGES];
@@ -315,6 +319,10 @@ struct OsxGuestState {
 	int guestproxyheight;
 	uint32_t guestproxyinternalformat;
 	bool guestfaultraised;
+	/* The window surface the target draws into, and the drawables of the
+	   other surfaces this context has drawn to (OsxGuestEngineSelectSurface). */
+	uint32_t guestsurface;
+	std::map<uint32_t, void *> guestdrawables;
 };
 
 struct OsxGuestContext : GLContext {
@@ -412,6 +420,7 @@ void *OsxGuestEngineCreate(void *share)
 	context = created;
 	context->generic_aliases_conventional = true;
 	OsxGuestStateOf(context)->guesttarget = GfxAccelHostTargetCreate();
+	OsxGuestStateOf(context)->guestsurface = 0;
 	if (share) {
 		OsxGuestStateOf(context)->sharedtextures = OsxGuestStateOf((GLContext *)share)->sharedtextures;
 		OsxGuestStateOf(context)->sharedtextures->referencecount++;
@@ -479,6 +488,10 @@ void OsxGuestEngineDestroy(void *engine)
 	OsxGuestEngineBind(context, (OsxCpu *)OsxGuestStateOf(context)->guestcpu);
 	GfxAccelHostShadowTextureDestroy(&OsxGuestStateOf(context)->guestshadowtexture);
 	GfxAccelHostTargetReleaseOverlays(OsxGuestTargetOf(context));
+	for (std::map<uint32_t, void *>::iterator drawable = OsxGuestStateOf(context)->guestdrawables.begin();
+		drawable != OsxGuestStateOf(context)->guestdrawables.end(); ++drawable)
+		GfxAccelHostDrawableDestroy(drawable->second);
+	OsxGuestStateOf(context)->guestdrawables.clear();
 	if (OsxGuestStateOf(context)->sharedtextures->referencecount > 1) {
 		OsxGuestStateOf(context)->sharedtextures->referencecount--;
 		if (OsxGuestStateOf(context)->sharedtextures->holder == context) {
@@ -1873,7 +1886,9 @@ void OsxGuestEngineAttachTexture(void *engine, OsxCpu *cpu, unsigned texture, ui
 	context->scissor_box[3] = (int32_t)height;
 }
 
-void OsxGuestEngineCopyTexture(void *engine, OsxCpu *cpu, unsigned texture, uint32 width, uint32 height, uint32 internalformat, uint32 texturetarget)
+/* flip: the texture's first row is the top of the image, as for a window
+   server surface (aglSurfaceTexture); a pbuffer keeps OpenGL's row order. */
+static void OsxGuestEngineCopy(void *engine, OsxCpu *cpu, unsigned texture, uint32 width, uint32 height, uint32 internalformat, uint32 texturetarget, int flip)
 {
 	GLContext *context;
 	GLTextureObject *object;
@@ -1892,12 +1907,89 @@ void OsxGuestEngineCopyTexture(void *engine, OsxCpu *cpu, unsigned texture, uint
 		GfxAccelHostUploadTexture(context, object, 0, (int)width, (int)height, vec_data(blank), (int)blank.size());
 	}
 	GfxAccelHostReadFramebufferAttach(OsxGuestTargetOf(context), texture);
-	if (kind >= 0)
+	if (flip) {
+		object->width = (int)width;
+		object->height = (int)height;
+		GfxAccelHostTextureCopyFromReadFlipped(context->active_texture, kind >= 0 ? texturetarget : GL_TEXTURE_2D, object, (int)width, (int)height);
+	} else if (kind >= 0)
 		OsxGuestCopyFramebufferToKindTexture(context, texturetarget, 0, internalformat, 0, 0, (int)width, (int)height, 0, 0, 1);
 	else
 		GfxAccelHostTextureCopyFromRead(object, internalformat, (int)width, (int)height);
 	GfxAccelHostReadFramebufferRelease();
 	GfxAccelHostInvalidateState(context);
+}
+
+void OsxGuestEngineCopyTexture(void *engine, OsxCpu *cpu, unsigned texture, uint32 width, uint32 height, uint32 internalformat, uint32 texturetarget)
+{
+	OsxGuestEngineCopy(engine, cpu, texture, width, height, internalformat, texturetarget, 0);
+}
+
+/* A context moved to another window surface (CGLSetSurface) draws into a
+   drawable of its own for that surface, as it would on a Mac, instead of over
+   the image of the surface it left. Myst IV renders its view into a hidden
+   window with its main context and then switches back; sharing one drawable
+   left that view under its full screen frame (upside down on iOS). The first
+   surface keeps the drawable the context already has. Returns 1 when the
+   drawable changed, with its size in width and height (0 when new). */
+int OsxGuestEngineSelectSurface(void *engine, OsxCpu *cpu, uint32 surface, uint32 *width, uint32 *height)
+{
+	GLContext *context;
+	OsxGuestState *state;
+	std::map<uint32_t, void *>::iterator saved;
+	void *previous;
+	void *next;
+	context = (GLContext *)engine;
+	state = OsxGuestStateOf(context);
+	if (!surface || state->guestsurface == surface)
+		return 0;
+	if (!state->guestsurface) {
+		state->guestsurface = surface;
+		return 0;
+	}
+	OsxGuestEngineBind(engine, cpu);
+	if (gl_current_context != context)
+		return 0;
+	next = NULL;
+	saved = state->guestdrawables.find(surface);
+	if (saved != state->guestdrawables.end()) {
+		next = saved->second;
+		state->guestdrawables.erase(saved);
+	}
+	if (GfxAccelHostTargetFrameActive())
+		GfxAccelHostTargetFlush();
+	previous = GfxAccelHostTargetSwapDrawable(context, state->guesttarget, next);
+	if (!previous) {
+		if (next)
+			state->guestdrawables[surface] = next;
+		return 0;
+	}
+	state->guestdrawables[state->guestsurface] = previous;
+	state->guestsurface = surface;
+	GfxAccelHostTargetSize(width, height);
+	return 1;
+}
+
+/* aglSurfaceTexture: the texture bound to target in engine takes the image
+   that source has drawn into the window surface, top row first as the window
+   server stores it. Myst IV's texture matrix expects that order: copied in
+   OpenGL's order its view showed upside down. */
+void OsxGuestEngineCopySurface(void *engine, void *source, OsxCpu *cpu, uint32 surface, uint32 width, uint32 height, uint32 internalformat, uint32 texturetarget)
+{
+	std::map<uint32_t, void *>::iterator saved;
+	OsxGuestState *state;
+	unsigned texture;
+	state = OsxGuestStateOf((GLContext *)source);
+	texture = 0;
+	if (state->guestsurface == surface || !state->guestsurface) {
+		OsxGuestEngineBind(source, cpu);
+		texture = GfxAccelHostTargetColorTexture((GLContext *)source);
+	} else {
+		saved = state->guestdrawables.find(surface);
+		if (saved != state->guestdrawables.end())
+			texture = GfxAccelHostDrawableTexture(saved->second);
+	}
+	if (texture)
+		OsxGuestEngineCopy(engine, cpu, texture, width, height, internalformat, texturetarget, 1);
 }
 
 void OsxGuestEngineBlendSeparate(void *engine, OsxCpu *cpu, int separate)
@@ -2496,23 +2588,34 @@ uint8 *OsxGuestHostAddress(uint32 address)
 	return OsxGuestScratch(address);
 }
 
+/* Scratch blocks by offset, for every context: display list replay keeps its
+   scratch slots across contexts, so an offset is in use in all of them. */
+static std::map<uint32, uint32> OsxGuestScratchBlocks;
+
 void OsxGuestFree(uint32 address)
 {
-	(void)address;
+	OsxGuestScratchBlocks.erase(address - OSXGLSCRATCHBASE);
 }
 
 uint32 OsxGuestAllocate(uint32 size)
 {
-	GLContext *context;
-	uint32 address;
-	context = gl_current_context;
-	if (OsxGuestStateOf(context)->guestscratchused < OSXGLSCRATCHWORD)
-		OsxGuestStateOf(context)->guestscratchused = OSXGLSCRATCHWORD;
-	if (size > sizeof(OsxGuestStateOf(context)->guestscratch) - OsxGuestStateOf(context)->guestscratchused)
+	std::map<uint32, uint32>::iterator block;
+	uint32 offset;
+	if (!size || size > OSXGLSCRATCHBYTES - OSXGLSCRATCHWORD)
 		return 0;
-	address = OSXGLSCRATCHBASE + OsxGuestStateOf(context)->guestscratchused;
-	OsxGuestStateOf(context)->guestscratchused += size;
-	return address;
+	size = (size + 7u) & ~7u;
+	/* First fit between the blocks in use, above the opcode word. */
+	offset = OSXGLSCRATCHWORD;
+	for (block = OsxGuestScratchBlocks.begin(); block != OsxGuestScratchBlocks.end(); ++block) {
+		if (block->first - offset >= size && block->first >= offset)
+			break;
+		if (block->first + block->second > offset)
+			offset = block->first + block->second;
+	}
+	if (offset > OSXGLSCRATCHBYTES || OSXGLSCRATCHBYTES - offset < size)
+		return 0;
+	OsxGuestScratchBlocks[offset] = size;
+	return OSXGLSCRATCHBASE + offset;
 }
 
 void *OsxGuestSet(uint32 address, int value, size_t length)
