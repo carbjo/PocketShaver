@@ -130,6 +130,77 @@ enum SDLKey: String, Codable, Hashable, CaseIterable {
 enum Keyboard: String {
 	case en = "en-US"
 	case sv = "sv-SE"
+	case de = "de-DE"
+
+	/// From an input mode's language: "de-DE", "de-AT" and "de-CH" are all German.
+	init?(language: String?) {
+		guard let language else { return nil }
+		if let exact = Keyboard(rawValue: language) {
+			self = exact
+		} else if language.hasPrefix("de") {
+			self = .de
+		} else if language.hasPrefix("sv") {
+			self = .sv
+		} else if language.hasPrefix("en") {
+			self = .en
+		} else {
+			return nil
+		}
+	}
+}
+
+/// One character as a key on the guest's keyboard: the Mac virtual key code plus the
+/// modifiers held with it.
+struct MacKeystroke: Equatable {
+	let code: Int
+	var shift = false
+	var option = false
+}
+
+/// The German Mac OS keyboard layout ("Deutsch"), character -> keystroke.
+///
+/// The soft keyboard sent every character as the key it has on a US keyboard, so on a German
+/// Mac OS "z" came out as "y", "-" as "ß" and "@" not at all. The dead keys
+/// ("^", "´", "`", "~") are left out on purpose: they need a second key press.
+enum GermanMacLayout {
+	static func keystroke(for char: Character) -> MacKeystroke? {
+		if let code = plain[char] { return MacKeystroke(code: code) }
+		if let code = shifted[char] { return MacKeystroke(code: code, shift: true) }
+		if let code = optioned[char] { return MacKeystroke(code: code, option: true) }
+		if let code = shiftOptioned[char] { return MacKeystroke(code: code, shift: true, option: true) }
+		if char.isUppercase, let lower = char.lowercased().first, let code = plain[lower] {
+			return MacKeystroke(code: code, shift: true)
+		}
+		return nil
+	}
+
+	private static let plain: [Character: Int] = [
+		"a": 0x00, "s": 0x01, "d": 0x02, "f": 0x03, "h": 0x04, "g": 0x05, "y": 0x06, "x": 0x07,
+		"c": 0x08, "v": 0x09, "b": 0x0b, "q": 0x0c, "w": 0x0d, "e": 0x0e, "r": 0x0f, "z": 0x10,
+		"t": 0x11, "o": 0x1f, "u": 0x20, "i": 0x22, "p": 0x23, "l": 0x25, "j": 0x26, "k": 0x28,
+		"n": 0x2d, "m": 0x2e,
+		"1": 0x12, "2": 0x13, "3": 0x14, "4": 0x15, "5": 0x17, "6": 0x16, "7": 0x1a, "8": 0x1c,
+		"9": 0x19, "0": 0x1d,
+		"ß": 0x1b, "ü": 0x21, "+": 0x1e, "ö": 0x29, "ä": 0x27, "#": 0x2a,
+		",": 0x2b, ".": 0x2f, "-": 0x2c, "<": 0x32,
+		" ": 0x31, "\t": 0x30, "\n": 0x24,
+	]
+
+	private static let shifted: [Character: Int] = [
+		"!": 0x12, "\"": 0x13, "§": 0x14, "$": 0x15, "%": 0x17, "&": 0x16, "/": 0x1a, "(": 0x1c,
+		")": 0x19, "=": 0x1d, "?": 0x1b, "*": 0x1e, "'": 0x2a, ";": 0x2b, ":": 0x2f, "_": 0x2c,
+		">": 0x32, "°": 0x0a,
+	]
+
+	private static let optioned: [Character: Int] = [
+		"[": 0x17, "]": 0x16, "|": 0x1a, "{": 0x1c, "}": 0x19,
+	]
+
+	// Read from the guest's own 'KCHR' 3 ("Deutsch", Mac OS 9.0): "@" is shift-option-1 there,
+	// option-L gives "¬".
+	private static let shiftOptioned: [Character: Int] = [
+		"@": 0x12, "\\": 0x1a, "€": 0x02,
+	]
 }
 
 extension SDLKey {
@@ -251,6 +322,7 @@ extension SDLKey {
 		switch keyboard {
 		case .en: return enValue
 		case .sv: return svValue
+		case .de: return enValue   // German goes by MacKeystroke (GermanMacLayout), not by SDLKey
 		}
 	}
 }

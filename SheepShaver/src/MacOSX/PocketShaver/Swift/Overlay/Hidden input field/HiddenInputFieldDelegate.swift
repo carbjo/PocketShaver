@@ -11,6 +11,9 @@ struct HiddenInputFieldOutput {
 	let key: SDLKey
 	let withShift: Bool
 	let keyboard: Keyboard?
+	/// Set when the character was mapped by the guest's own layout (German): then this is
+	/// the key to press, and `key` is not used.
+	var mac: MacKeystroke? = nil
 
 	var value: Int {
 		key.value(for: keyboard ?? .en)
@@ -35,10 +38,9 @@ class HiddenInputFieldDelegate: NSObject, UITextFieldDelegate {
 			return
 		}
 
-		var keyboard: Keyboard?
-		if let primaryLanguage = textField.textInputMode?.primaryLanguage {
-			keyboard = Keyboard(rawValue: primaryLanguage)
-		}
+		// The input mode's language; some input sources report none, so fall back to the device's.
+		let keyboard = Keyboard(language: textField.textInputMode?.primaryLanguage)
+			?? Keyboard(language: Locale.preferredLanguages.first)
 
 		if let key = sdlKey(for: string, keyboard: keyboard) {
 			Task { @MainActor [weak self] in
@@ -50,6 +52,11 @@ class HiddenInputFieldDelegate: NSObject, UITextFieldDelegate {
 	}
 
 	private func sdlKey(for str: String, keyboard: Keyboard?) -> HiddenInputFieldOutput? {
+		if keyboard == .de, str.count == 1, let char = str.first,
+		   let stroke = GermanMacLayout.keystroke(for: char) {
+			return .init(key: .space, withShift: stroke.shift, keyboard: .de, mac: stroke)
+		}
+
 		let key: SDLKey
 		switch str {
 		case "a": key = .a

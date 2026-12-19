@@ -242,6 +242,10 @@ class InputInteractionModel {
 	}
 
 	func handle(_ hiddenInputFieldOutput: HiddenInputFieldOutput) {
+		if let stroke = hiddenInputFieldOutput.mac {
+			press(stroke)
+			return
+		}
 		if hiddenInputFieldOutput.withShift {
 			handle(SDLKey.shift, isDown: true)
 			DispatchQueue.main.asyncAfter(deadline: .now() + 0.005) { [weak self] in
@@ -256,6 +260,21 @@ class InputInteractionModel {
 			DispatchQueue.main.asyncAfter(deadline: .now() + 0.005) { [weak self] in
 				self?.handle(hiddenInputFieldOutput.key, isDown: false)
 			}
+		}
+	}
+
+	/// One keystroke of the guest's own layout: modifiers down, key down, key up, modifiers up.
+	private func press(_ stroke: MacKeystroke) {
+		var modifiers = [Int]()
+		if stroke.shift { modifiers.append(SDLKey.shift.enValue) }
+		if stroke.option { modifiers.append(SDLKey.alt.enValue) }
+		modifiers.forEach { objc_ADBKeyDown($0) }
+		DispatchQueue.main.asyncAfter(deadline: .now() + 0.005) {
+			objc_ADBKeyDown(stroke.code)
+		}
+		DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
+			objc_ADBKeyUp(stroke.code)
+			modifiers.reversed().forEach { objc_ADBKeyUp($0) }
 		}
 	}
 
