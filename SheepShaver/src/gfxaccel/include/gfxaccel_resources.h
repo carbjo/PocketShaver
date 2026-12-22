@@ -176,8 +176,8 @@ void gfxaccel_resources_clear_buffer_owner(void *buffer);
 void gfxaccel_handle_background_enter(void);
 
 /*
- * Called by BackgroundLifecycleObserver on the main thread. Restores
- * drawableSize from the DMC snapshot, resumes the VBL source, then runs the
+ * Called by BackgroundLifecycleObserver on the main thread. Restores the
+ * compositor's drawable size, resumes the VBL source, then runs the
  * DSp foreground hook. Rendering resumes on the next VBL tick.
  */
 void gfxaccel_handle_foreground_enter(void);

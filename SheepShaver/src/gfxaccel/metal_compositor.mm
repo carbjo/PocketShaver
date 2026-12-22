@@ -1685,9 +1685,16 @@ int MetalCompositorIsInitialized(void)
     return (int)compositor_initialized;
 }
 
-void *MetalCompositorGetLayer(void)
+void MetalCompositorReleaseDrawables(void)
 {
-    return (__bridge void *)compositor_layer;
+    compositor_layer.drawableSize = CGSizeZero;
+}
+
+void MetalCompositorRestoreDrawables(void)
+{
+    if (!compositor_layer || compositor_pixel_width <= 0 || compositor_pixel_height <= 0) return;
+    MetalCompositorSetDrawableSize(
+        MetalCompositorCurrentDrawableSize(compositor_pixel_width, compositor_pixel_height));
 }
 
 // MetalCompositorGetFramebufferTexture is in metal_compositor_submitframe.mm;
