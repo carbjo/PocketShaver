@@ -26,6 +26,8 @@
 #include "cpu/jit/jit-wx.hpp"
 
 // ---- glue stubs the kpx core expects under SHEEPSHAVER --------------------
+uint32 RAMBase = 0;
+uint32 RAMSize = 0;
 uint32 ROMBase = 0x40800000;
 int64 TimebaseSpeed = 25000000;
 uint32 PVR = 0x000c0000;
