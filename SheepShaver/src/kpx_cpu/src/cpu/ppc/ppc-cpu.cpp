@@ -653,15 +653,18 @@ void * PF_CONVENTION powerpc_cpu::compile_chain_block(block_info *sbi)
 
 	const uint32 tpc = sbi->li[n].jmp_pc;
 	const uint32 generation = cache_generation;
+	// A pending EXEC_RETURN means an invalidation ran since sbi was entered and
+	// may have freed it. Linking a freed block corrupts the target's dep list.
+	const bool source_dead = spcflags().test(SPCFLAG_JIT_EXEC_RETURN);
 	block_info *tbi = my_block_cache.find(tpc);
 	if (tbi == NULL)
 		tbi = compile_block(tpc);
 	assert(tbi && tbi->pc == tpc);
 
-	// If compile_block flushed the whole cache on the way, sbi (and its
-	// chain slot) no longer exist -- entering tbi unpatched is fine, the
+	// If sbi is gone, or compile_block flushed the whole cache on the way,
+	// its chain slot no longer exists -- entering tbi unpatched is fine, the
 	// driver unwinds at its prologue via SPCFLAG_JIT_EXEC_RETURN
-	if (cache_generation != generation)
+	if (source_dead || cache_generation != generation)
 		return tbi->entry_point;
 
 	dg_set_jmp_target(sbi->li[n].jmp_addr, tbi->entry_point);

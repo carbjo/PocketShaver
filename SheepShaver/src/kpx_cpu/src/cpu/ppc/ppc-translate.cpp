@@ -285,6 +285,7 @@ powerpc_cpu::compile_block(uint32 entry_point)
 	bool done_compile = false;
 	while (!done_compile) {
 		uint32 opcode = vm_read_memory_4(dpc += 4);
+		const uint32 jump_pc = dpc;
 		const instr_info_t *ii = decode(opcode);
 		if (ii->cflow & CFLOW_END_BLOCK)
 			done_compile = true;
@@ -683,6 +684,10 @@ powerpc_cpu::compile_block(uint32 entry_point)
 		{
 #if FOLLOW_CONST_JUMPS
 		  do_const_jump:
+			// The segment being left must stay inside [min_pc, max_pc], or
+			// invalidating its page misses this block.
+			if (jump_pc > max_pc)
+				max_pc = jump_pc;
 			sync_pc = dpc = op.jmp.target - 4;
 			sync_pc_offset = 0;
 			if (dpc < min_pc)

@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 #include <mach/mach_time.h>
 #include "vm_alloc.h"
 #include "cpu/ppc/ppc-cpu.hpp"
@@ -524,6 +525,92 @@ static uint32 trap_smc_scenario(test_cpu &c)
 	c.set_gpr(9, addi(3, 0, 42));		// replacement: li r3,42
 	c.set_lr(guest_trampoline + 4);		// final BLR -> return-op
 	c.execute(A);
+	return c.get_gpr(3);
+}
+
+// A followed jump up to a higher page and back down: rewriting only the high
+// page must kill the block. Expected composite: 12 (first run 1, second 2).
+static uint32 followed_jump_smc_scenario(test_cpu &c)
+{
+	const uint32 E = guest_code;						// entry
+	const uint32 H = (guest_code & ~0xfffu) + 0x2000;	// higher page
+	const uint32 L = guest_code + 0x800;				// back down
+
+	vm_write_memory_4(E + 0, b_((int)H - (int)E, 0));
+	vm_write_memory_4(H + 0, addi(3, 0, 1));			// li r3,1
+	vm_write_memory_4(H + 4, b_((int)L - (int)(H + 4), 0));
+	vm_write_memory_4(L + 0, POWERPC_EMUL_OP);			// return-op
+
+	c.invalidate_cache();
+	c.clear_jit_return();
+	c.set_gpr(3, 0);
+	c.execute(E);
+	uint32 r1 = c.get_gpr(3);
+
+	vm_write_memory_4(H + 0, addi(3, 0, 2));			// li r3,2
+	c.invalidate_cache_range(H, H + 4);
+	c.clear_jit_return();
+	c.set_gpr(3, 0);
+	c.execute(E);						// stale block -> 1 ; recompiled -> 2
+	return r1 * 10 + c.get_gpr(3);
+}
+
+// Same, but the higher page is entered by falling through a page boundary.
+static uint32 fallthrough_jump_smc_scenario(test_cpu &c)
+{
+	const uint32 P = (guest_code & ~0xfffu) + 0x2000;	// page boundary
+	const uint32 E = P - 8;
+	const uint32 L = guest_code;
+
+	vm_write_memory_4(E + 0, addi(4, 0, 0));
+	vm_write_memory_4(E + 4, addi(4, 0, 0));
+	vm_write_memory_4(P + 0, addi(3, 0, 1));			// li r3,1
+	vm_write_memory_4(P + 4, b_((int)L - (int)(P + 4), 0));
+	vm_write_memory_4(L + 0, POWERPC_EMUL_OP);			// return-op
+
+	c.invalidate_cache();
+	c.clear_jit_return();
+	c.set_gpr(3, 0);
+	c.execute(E);
+	uint32 r1 = c.get_gpr(3);
+
+	vm_write_memory_4(P + 0, addi(3, 0, 2));			// li r3,2
+	c.invalidate_cache_range(P, P + 4);
+	c.clear_jit_return();
+	c.set_gpr(3, 0);
+	c.execute(E);
+	return r1 * 10 + c.get_gpr(3);
+}
+
+// A block that invalidates its own page (icbi + isync) and leaves through a
+// chained branch to a compiled target must not be linked: it is already
+// freed, and the target's later invalidation would walk a corrupt dep list
+// (typically forever). Expected: r3 = 19.
+static uint32 self_flush_chain_scenario(test_cpu &c)
+{
+	const uint32 A = guest_code;						// self-flushing source
+	const uint32 T = (guest_code & ~0xfffu) + 0x2000;	// target
+	const uint32 U = T + 0x1000;						// return-op
+
+	vm_write_memory_4(A + 0, X(31, 0, 0, 8, 982, 0));	// icbi 0,r8
+	vm_write_memory_4(A + 4, (19u << 26) | (150 << 1));	// isync
+	vm_write_memory_4(A + 8, b_((int)T - (int)(A + 8), 1));
+	vm_write_memory_4(T + 0, addi(3, 3, 1));
+	vm_write_memory_4(T + 4, b_((int)U - (int)(T + 4), 1));
+	vm_write_memory_4(U + 0, POWERPC_EMUL_OP);
+
+	c.invalidate_cache();
+	c.clear_jit_return();
+	c.set_gpr(8, A);
+	c.set_gpr(3, 0);
+	c.execute(T);						// compile the target first
+	c.execute(A);
+	c.execute(A);
+
+	vm_write_memory_4(T + 0, addi(3, 3, 16));
+	c.invalidate_cache_range(T, T + 4);	// walks T's dep list
+	c.clear_jit_return();
+	c.execute(T);
 	return c.get_gpr(3);
 }
 
@@ -1272,6 +1359,30 @@ int main(int argc, char **argv)
 			printf("  [xpage-cond-chain] interp=%04x jit=%04x (both must be 97b7)\n",
 				   ri, rj);
 			failed++;
+		}
+	}
+
+	{
+		static const struct {
+			const char *name;
+			uint32 (*run)(test_cpu &);
+			uint32 want;
+		} scenarios[] = {
+			{ "followed-jump-smc", followed_jump_smc_scenario, 12 },
+			{ "fallthrough-jump-smc", fallthrough_jump_smc_scenario, 12 },
+			{ "self-flush-chain", self_flush_chain_scenario, 19 },
+		};
+		for (size_t i = 0; i < sizeof scenarios / sizeof scenarios[0]; i++) {
+			total++;
+			alarm(20);		// a corrupt dep list hangs instead of diverging
+			uint32 ri = scenarios[i].run(interp);
+			uint32 rj = scenarios[i].run(jit);
+			alarm(0);
+			if (ri != scenarios[i].want || rj != scenarios[i].want) {
+				printf("  [%s] interp=%u jit=%u (both must be %u)\n",
+					   scenarios[i].name, ri, rj, scenarios[i].want);
+				failed++;
+			}
 		}
 	}
 
