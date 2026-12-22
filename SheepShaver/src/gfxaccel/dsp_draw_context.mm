@@ -17,6 +17,7 @@
 
 #include "sysdeps.h"
 #include "cpu_emulation.h"
+#include "video.h"
 #include "dsp_engine.h"
 #include "dsp_event_record.h"
 #include "dsp_draw_context.h"
@@ -216,7 +217,9 @@ static bool DSpIsInactiveMetadataOnlyContext(const DSpContextPrivate *ctx)
 	return ctx != nullptr &&
 	       ctx->state == (uint32_t)kDSpContextState_Inactive &&
 	       ctx->back_buffer == nil &&
-	       ctx->back_texture == nil;
+	       ctx->back_texture == nil &&
+	       /* Set: reserved, with its back buffer dropped for background. */
+	       ctx->persisted.invalidated_full == 0u;
 }
 
 static uint32_t DSpAllocContextHandle(DSpContextPrivate *ctx)
@@ -1699,13 +1702,14 @@ extern "C" uint32_t DSpAllocMetadataContextHandle(
 
 /* --- DSpContext_ReleaseHandler --- */
 
-extern "C" int32_t DSpContext_ReleaseHandler(uint32_t ctxRef)
+static int32_t DSpReleaseContext(uint32_t ctxRef, bool free_unreserved)
 {
 	DSpContextPrivate *ctx = DSpGetContext(ctxRef);
 	if (ctx == nullptr) {
 		DSP_LOG("Release: invalid ctxRef=%u", ctxRef);
 		return kDSpInvalidContextErr;
 	}
+	const bool unreserved = DSpIsInactiveMetadataOnlyContext(ctx);
 	/* Deactivation owns the mode, PixMap and idle-timer handoff; do it while
 	 * the handle is still resolvable. On failure retain the context for retry. */
 	if (ctx->state != (uint32_t)kDSpContextState_Inactive) {
@@ -1715,12 +1719,24 @@ extern "C" int32_t DSpContext_ReleaseHandler(uint32_t ctxRef)
 	}
 	int32_t rc = DSpCancelContextFade(ctx);
 	if (rc != kDSpNoErr) return rc;
+	if (unreserved && !free_unreserved) {
+		DSP_LOG("Release: ctx=%u is not reserved; ref stays valid", ctxRef);
+		return kDSpNoErr;
+	}
 	DSpFreeContextHandle(ctxRef);
 	dsp_context_count--;
 	/* Deferred to the next VBL, never synchronous. */
 	DSpQueueReleaseAtVBL(ctx);
 	DSP_LOG("Release: handle=%u queued for VBL drain", ctxRef);
 	return kDSpNoErr;
+}
+
+/* An unreserved ref names a display mode and is shared by every FindBest and
+ * enumeration call that returned it, so releasing it does nothing, as in the
+ * shipped DrawSprocketLib. DSpAllocMetadataContextHandle reclaims the slots. */
+extern "C" int32_t DSpContext_ReleaseHandler(uint32_t ctxRef)
+{
+	return DSpReleaseContext(ctxRef, false);
 }
 
 /* Final Shutdown owns all remaining contexts, including metadata-only ones.
@@ -1730,7 +1746,7 @@ extern "C" int32_t DSpReleaseAllContexts(void)
 {
 	for (uint32_t i = 0; i < DSP_MAX_CONTEXTS; ++i) {
 		if (dsp_context_table[i] == nullptr) continue;
-		int32_t rc = DSpContext_ReleaseHandler(i + 1u);
+		int32_t rc = DSpReleaseContext(i + 1u, true);
 		if (rc != kDSpNoErr) return rc;
 	}
 	DSpResetAltBufferTable();
@@ -3410,6 +3426,10 @@ extern "C" int32_t DSpContext_SetStateHandler(uint32_t ctxRef, uint32_t state)
 				        "ctx=%u retained for retry", rc, ctxRef);
 				return kDSpInternalErr;
 			}
+			/* The switch gave the compositor empty palette buffers, and
+			 * the guest sees no mode change that would make it reload
+			 * the desktop CLUT. */
+			if (restored_qd_mode.depth <= 8u) video_set_palette();
 		}
 	}
 	/* PDF p.29 resets page flipping to page 0 on Paused. Page flipping
@@ -3425,8 +3445,8 @@ extern "C" int32_t DSpContext_SetStateHandler(uint32_t ctxRef, uint32_t state)
 	/*
 	 *  On activation, replay the stored CLUT to the compositor so the first
 	 *  active frame shows the default CLUT, a Reserve colorTable, or a
-	 *  SetCLUTEntries made while Paused. Leaving Active needs no push: the
-	 *  compositor keeps the last CLUT. Same calls as the Set handler.
+	 *  SetCLUTEntries made while Paused. The desktop CLUT is pushed with the
+	 *  QuickDraw mode restore above. Same calls as the Set handler.
 	 */
 	if (state == (uint32_t)kDSpContextState_Active) {
 		ctx->front_staging_present_state.encoded = false;
