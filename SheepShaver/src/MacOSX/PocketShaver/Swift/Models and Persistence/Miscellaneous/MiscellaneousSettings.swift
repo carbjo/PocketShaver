@@ -22,11 +22,14 @@ enum FrameRateSetting: String, Codable, CaseIterable {
 	}
 }
 
-enum TwoFingerSteeringSetting: String, Codable, CaseIterable, Hashable {
+private enum StoredTwoFingerSteeringSetting: String, Codable {
 	case off
-	case click
-	case clickPlusSwipe
-	case clickPlusSwipePlusBootInHoverMode
+	case on = "clickPlusSwipePlusBootInHoverMode"
+
+	init(from decoder: Decoder) throws {
+		let rawValue = try decoder.singleValueContainer().decode(String.self)
+		self = rawValue == Self.off.rawValue ? .off : .on
+	}
 }
 
 enum RelativeMouseModeSetting: String, Codable, CaseIterable {
@@ -102,7 +105,7 @@ class MiscellaneousSettings: Codable {
 	}
 	private(set) var frameRateSetting: FrameRateSetting
 	private(set) var alwaysLandscapeMode: Bool
-	private(set) var twoFingerSteeringSetting: TwoFingerSteeringSetting
+	private var twoFingerSteeringSetting: StoredTwoFingerSteeringSetting
 	private(set) var relativeMouseModeSetting: RelativeMouseModeSetting
 	private(set) var relativeMouseModeClickGestureSetting: RelativeMouseModeClickGestureSetting
 	private(set) var rightClickSetting: RightClickSetting
@@ -129,17 +132,8 @@ class MiscellaneousSettings: Codable {
 	private(set) var gamepadScrollSpeed: CGFloat
 	private(set) var gamepadScrollInverted: Bool
 
-	var secondFingerClick: Bool {
-		twoFingerSteeringSetting != .off
-	}
-
-	var secondFingerSwipe: Bool {
-		twoFingerSteeringSetting == .clickPlusSwipe ||
-		twoFingerSteeringSetting == .clickPlusSwipePlusBootInHoverMode
-	}
-
-	var shouldBootInHoverMode: Bool {
-		twoFingerSteeringSetting == .clickPlusSwipePlusBootInHoverMode
+	var twoFingerSteeringEnabled: Bool {
+		twoFingerSteeringSetting == .on
 	}
 
 	var relativeMouseModeSecondFingerClick: Bool {
@@ -374,8 +368,10 @@ class MiscellaneousSettings: Codable {
 	}
 
 	@MainActor
-	func set(twoFingerSteeringSetting: TwoFingerSteeringSetting) {
-		self.twoFingerSteeringSetting = twoFingerSteeringSetting
+	func set(twoFingerSteeringEnabled: Bool) {
+		self.twoFingerSteeringSetting = twoFingerSteeringEnabled ? .on : .off
+
+		LocalNotification.send(.twoFingerSteeringEnabledChanged)
 
 		saveAsCurrent()
 	}

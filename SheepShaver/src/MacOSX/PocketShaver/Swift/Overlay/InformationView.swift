@@ -7,7 +7,21 @@
 
 import UIKit
 
-class InformationView: UIVisualEffectView {
+/// The rounded, blurred rectangle behind information shown on top of the screen.
+/// Add subviews to `contentView`.
+class InformationBackgroundView: UIVisualEffectView {
+	init() {
+		super.init(effect: UIBlurEffect(style: .systemUltraThinMaterial))
+
+		backgroundColor = .clear
+		clipsToBounds = true
+		layer.cornerRadius = 8
+	}
+
+	required init?(coder: NSCoder) { fatalError() }
+}
+
+class InformationView: InformationBackgroundView {
 	private lazy var stackView: UIStackView = {
 		let stackView = UIStackView.withoutConstraints()
 		stackView.axis = .vertical
@@ -52,14 +66,10 @@ class InformationView: UIVisualEffectView {
 		return label
 	}()
 
-	init() {
-		let blurEffect = UIBlurEffect(style: .systemUltraThinMaterial)
-		super.init(effect: blurEffect)
+	override init() {
+		super.init()
 
 		isUserInteractionEnabled = false
-		backgroundColor = .clear
-		clipsToBounds = true
-		layer.cornerRadius = 8
 
 		contentView.addSubview(stackView)
 		stackView.addArrangedSubview(titleLabel)

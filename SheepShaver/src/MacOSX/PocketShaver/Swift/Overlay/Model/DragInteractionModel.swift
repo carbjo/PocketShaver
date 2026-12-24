@@ -195,7 +195,7 @@ class DragInteractionModel {
 	}
 
 	func handleSecondFingerDragProgress(_ delta: CGVector) {
-		guard MiscellaneousSettings.current.secondFingerSwipe,
+		guard MiscellaneousSettings.current.twoFingerSteeringEnabled,
 			  !MiscellaneousSettings.current.iPadMousePassthrough,
 			  !hasReportedDraggedSecondFingerOverThreshold else {
 			return
@@ -203,9 +203,7 @@ class DragInteractionModel {
 
 		secondFingerGestureDragDelta += delta
 
-		let threshold: CGFloat = 50
-		
-		if secondFingerGestureDragDelta.abs > threshold {
+		if secondFingerGestureDragDelta.abs > HoverSteeringRules.swipeThreshold {
 			hasReportedDraggedSecondFingerOverThreshold = true
 			let result = getSecondFingerReleaseResult()
 			secondFingerGestureDragDelta = .zero
@@ -218,9 +216,6 @@ class DragInteractionModel {
 	}
 
 	private func getSecondFingerReleaseResult() -> SecondFingerReleaseResult {
-		let twoPi = CGFloat.pi * 2
-		let angle = atan2(secondFingerGestureDragDelta.dy, secondFingerGestureDragDelta.dx)
-
 		let firstFingerSide: SecondFingerReleaseResult.FirstFingerSide
 		if objc_ADBHoverGestureStartWasLeftSide() {
 			firstFingerSide = .left
@@ -228,34 +223,10 @@ class DragInteractionModel {
 			firstFingerSide = .right
 		}
 
-		var swipeResult: HoverOffsetModeTransition = .none
-		if angle > twoPi * (-1/16),
-		   angle < twoPi * (1/16) {
-			swipeResult = .right
-		} else if angle >= twoPi * (1/16),
-				  angle < twoPi * (3/16) {
-			swipeResult = .downRight
-		} else if angle >= twoPi * (3/16),
-				  angle < twoPi * (5/16) {
-			swipeResult = .down
-		} else if angle >= twoPi * (5/16),
-				  angle < twoPi * (7/16) {
-			swipeResult = .downLeft
-		} else if angle > twoPi * (7/16) ||
-					angle < twoPi * (-7/16) {
-			swipeResult = .left
-		} else if angle > twoPi * (-7/16) &&
-					angle < twoPi * (-5/16) {
-			swipeResult = .upLeft
-		} else if angle > twoPi * (-5/16) &&
-					angle < twoPi * (-3/16) {
-			swipeResult = .up
-		} else if angle > twoPi * (-3/16) &&
-					angle < twoPi * (-1/16) {
-			swipeResult = .upRight
-		}
-
-		return .init(swipeResult: swipeResult, firstFingerSide: firstFingerSide)
+		return .init(
+			swipeResult: .init(swipeDelta: secondFingerGestureDragDelta),
+			firstFingerSide: firstFingerSide
+		)
 	}
 
 	func resetSdlViewVerticalOffset() {
