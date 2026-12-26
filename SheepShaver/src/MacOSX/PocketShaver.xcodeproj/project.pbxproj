@@ -94,7 +94,14 @@
 		C707D03F2F24DBCD007BFE66 /* InformationConsumption.swift in Sources */ = {isa = PBXBuildFile; fileRef = C707D03E2F24DBC9007BFE66 /* InformationConsumption.swift */; };
 		C707D0422F26176F007BFE66 /* AttributedString.swift in Sources */ = {isa = PBXBuildFile; fileRef = C707D0412F26176A007BFE66 /* AttributedString.swift */; };
 		C707D04A2F26583C007BFE66 /* PreferencesRelativeMouseModeOnboarding.swift in Sources */ = {isa = PBXBuildFile; fileRef = C707D0492F265838007BFE66 /* PreferencesRelativeMouseModeOnboarding.swift */; };
-		C707D04D2F266B80007BFE66 /* PreferencesTwoFingerSteeringOnboarding.swift in Sources */ = {isa = PBXBuildFile; fileRef = C707D04C2F266B6D007BFE66 /* PreferencesTwoFingerSteeringOnboarding.swift */; };
+		C7D5F1012FA0000000A1B2C3 /* TwoFingerSteeringTutorialViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F1002FA0000000A1B2C3 /* TwoFingerSteeringTutorialViewController.swift */; };
+		C7D5F1032FA0000000A1B2C3 /* TwoFingerSteeringTutorialPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F1022FA0000000A1B2C3 /* TwoFingerSteeringTutorialPages.swift */; };
+		C7D5F1052FA0000000A1B2C3 /* TwoFingerSteeringAnimationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F1042FA0000000A1B2C3 /* TwoFingerSteeringAnimationView.swift */; };
+		C7D5F1072FA0000000A1B2C3 /* TwoFingerSteeringThumbView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F1062FA0000000A1B2C3 /* TwoFingerSteeringThumbView.swift */; };
+		C7D5F1092FA0000000A1B2C3 /* TwoFingerSteeringExerciseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F1082FA0000000A1B2C3 /* TwoFingerSteeringExerciseView.swift */; };
+		C7D5F10B2FA0000000A1B2C3 /* TwoFingerSteeringDesktopView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F10A2FA0000000A1B2C3 /* TwoFingerSteeringDesktopView.swift */; };
+		C7D5F10D2FA0000000A1B2C3 /* TwoFingerSteeringSimulator.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F10C2FA0000000A1B2C3 /* TwoFingerSteeringSimulator.swift */; };
+		C7D5F10F2FA0000000A1B2C3 /* HoverSteeringRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F10E2FA0000000A1B2C3 /* HoverSteeringRules.swift */; };
 		C70B65E52E7A7BEA0039680A /* MiscellaneousSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C70B65E42E7A7BE40039680A /* MiscellaneousSettings.swift */; };
 		C70F32732ECB76920079A3D4 /* LinkLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C70F32722ECB76900079A3D4 /* LinkLabel.swift */; };
 		C71F9B162E3A1D010088601A /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C71F9B152E3A1CFE0088601A /* Storage.swift */; };
@@ -187,7 +194,6 @@
 		C7B04B8D2F77B66100A36842 /* MemoryDump.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C7B04B8C2F77B65A00A36842 /* MemoryDump.cpp */; };
 		C7B04B902F77B6F900A36842 /* MemoryDumpObjC.mm in Sources */ = {isa = PBXBuildFile; fileRef = C7B04B8F2F77B6EF00A36842 /* MemoryDumpObjC.mm */; };
 		C7B23CC32F58122100B784E7 /* TableViewDiffableDataSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B23CC22F58121C00B784E7 /* TableViewDiffableDataSource.swift */; };
-		C7B23CC62F5C772B00B784E7 /* PreferencesTwoFingerSteeringDetailsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B23CC52F5C771C00B784E7 /* PreferencesTwoFingerSteeringDetailsViewController.swift */; };
 		C7BC1A622E25779B006F95CB /* HiddenInputFieldDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7BC1A612E257794006F95CB /* HiddenInputFieldDelegate.swift */; };
 		C7BC1A642E2A84B2006F95CB /* MonitorResolutionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7BC1A632E2A84AA006F95CB /* MonitorResolutionManager.swift */; };
 		C7BC1A672E2A878E006F95CB /* MonitorResolutionsObjC.mm in Sources */ = {isa = PBXBuildFile; fileRef = C7BC1A662E2A878B006F95CB /* MonitorResolutionsObjC.mm */; };
@@ -705,7 +711,14 @@
 		C707D03E2F24DBC9007BFE66 /* InformationConsumption.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InformationConsumption.swift; sourceTree = "<group>"; };
 		C707D0412F26176A007BFE66 /* AttributedString.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttributedString.swift; sourceTree = "<group>"; };
 		C707D0492F265838007BFE66 /* PreferencesRelativeMouseModeOnboarding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesRelativeMouseModeOnboarding.swift; sourceTree = "<group>"; };
-		C707D04C2F266B6D007BFE66 /* PreferencesTwoFingerSteeringOnboarding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesTwoFingerSteeringOnboarding.swift; sourceTree = "<group>"; };
+		C7D5F1002FA0000000A1B2C3 /* TwoFingerSteeringTutorialViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwoFingerSteeringTutorialViewController.swift; sourceTree = "<group>"; };
+		C7D5F1022FA0000000A1B2C3 /* TwoFingerSteeringTutorialPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwoFingerSteeringTutorialPages.swift; sourceTree = "<group>"; };
+		C7D5F1042FA0000000A1B2C3 /* TwoFingerSteeringAnimationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwoFingerSteeringAnimationView.swift; sourceTree = "<group>"; };
+		C7D5F1062FA0000000A1B2C3 /* TwoFingerSteeringThumbView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwoFingerSteeringThumbView.swift; sourceTree = "<group>"; };
+		C7D5F1082FA0000000A1B2C3 /* TwoFingerSteeringExerciseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwoFingerSteeringExerciseView.swift; sourceTree = "<group>"; };
+		C7D5F10A2FA0000000A1B2C3 /* TwoFingerSteeringDesktopView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwoFingerSteeringDesktopView.swift; sourceTree = "<group>"; };
+		C7D5F10C2FA0000000A1B2C3 /* TwoFingerSteeringSimulator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwoFingerSteeringSimulator.swift; sourceTree = "<group>"; };
+		C7D5F10E2FA0000000A1B2C3 /* HoverSteeringRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoverSteeringRules.swift; sourceTree = "<group>"; };
 		C70B65E42E7A7BE40039680A /* MiscellaneousSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiscellaneousSettings.swift; sourceTree = "<group>"; };
 		C70F32702ECAF8CE0079A3D4 /* audio_sdl.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = audio_sdl.h; sourceTree = "<group>"; };
 		C70F32722ECB76900079A3D4 /* LinkLabel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkLabel.swift; sourceTree = "<group>"; };
@@ -838,7 +851,6 @@
 		C7B04B912F77B75200A36842 /* MemoryDumpObjC.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MemoryDumpObjC.h; sourceTree = "<group>"; };
 		C7B04B922F77B8FA00A36842 /* MemoryDumpObjCCpp.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MemoryDumpObjCCpp.h; sourceTree = "<group>"; };
 		C7B23CC22F58121C00B784E7 /* TableViewDiffableDataSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TableViewDiffableDataSource.swift; sourceTree = "<group>"; };
-		C7B23CC52F5C771C00B784E7 /* PreferencesTwoFingerSteeringDetailsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesTwoFingerSteeringDetailsViewController.swift; sourceTree = "<group>"; };
 		C7B616CF2E9D374800483010 /* hfs-ios.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "hfs-ios.h"; sourceTree = "<group>"; };
 		C7BC1A612E257794006F95CB /* HiddenInputFieldDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HiddenInputFieldDelegate.swift; sourceTree = "<group>"; };
 		C7BC1A632E2A84AA006F95CB /* MonitorResolutionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorResolutionManager.swift; sourceTree = "<group>"; };
@@ -1684,7 +1696,13 @@
 		C707D04B2F266B5D007BFE66 /* Two finger steering */ = {
 			isa = PBXGroup;
 			children = (
-				C707D04C2F266B6D007BFE66 /* PreferencesTwoFingerSteeringOnboarding.swift */,
+				C7D5F1002FA0000000A1B2C3 /* TwoFingerSteeringTutorialViewController.swift */,
+				C7D5F1022FA0000000A1B2C3 /* TwoFingerSteeringTutorialPages.swift */,
+				C7D5F1042FA0000000A1B2C3 /* TwoFingerSteeringAnimationView.swift */,
+				C7D5F1062FA0000000A1B2C3 /* TwoFingerSteeringThumbView.swift */,
+				C7D5F1082FA0000000A1B2C3 /* TwoFingerSteeringExerciseView.swift */,
+				C7D5F10A2FA0000000A1B2C3 /* TwoFingerSteeringDesktopView.swift */,
+				C7D5F10C2FA0000000A1B2C3 /* TwoFingerSteeringSimulator.swift */,
 			);
 			path = "Two finger steering";
 			sourceTree = "<group>";
@@ -1717,6 +1735,7 @@
 			children = (
 				C790E8762F055EC700B784A6 /* InputInteractionModel.swift */,
 				C72FA6BE2F06B6AA0071889C /* DragInteractionModel.swift */,
+				C7D5F10E2FA0000000A1B2C3 /* HoverSteeringRules.swift */,
 				C7E2AFBF2E19629A00CF50D4 /* SDLKey.swift */,
 			);
 			path = Model;
@@ -1992,14 +2011,6 @@
 			path = "Memory dump";
 			sourceTree = "<group>";
 		};
-		C7B23CC42F5C770400B784E7 /* Two Finger Steering Details */ = {
-			isa = PBXGroup;
-			children = (
-				C7B23CC52F5C771C00B784E7 /* PreferencesTwoFingerSteeringDetailsViewController.swift */,
-			);
-			path = "Two Finger Steering Details";
-			sourceTree = "<group>";
-		};
 		C7BD07BF308DE2F300906875 /* StikDebug setup nstructions */ = {
 			isa = PBXGroup;
 			children = (
@@ -2247,7 +2258,6 @@
 				C75073752E65E0F100D1E374 /* Disk Handling */,
 				C7CF60632F9C94C500D39886 /* Gamepad Thumbnails */,
 				C7F42CDA2E5B3C3400FA7169 /* Gamepad Manage */,
-				C7B23CC42F5C770400B784E7 /* Two Finger Steering Details */,
 			);
 			path = General;
 			sourceTree = "<group>";
@@ -2904,7 +2914,14 @@
 				E204B96328BC3EBE0081FDCA /* serial_unix.cpp in Sources */,
 				E204B96428BC3EBE0081FDCA /* sshpty.c in Sources */,
 				C79D23002F3F7C9900D54A4C /* NetworkModels.swift in Sources */,
-				C707D04D2F266B80007BFE66 /* PreferencesTwoFingerSteeringOnboarding.swift in Sources */,
+				C7D5F1012FA0000000A1B2C3 /* TwoFingerSteeringTutorialViewController.swift in Sources */,
+				C7D5F1032FA0000000A1B2C3 /* TwoFingerSteeringTutorialPages.swift in Sources */,
+				C7D5F1052FA0000000A1B2C3 /* TwoFingerSteeringAnimationView.swift in Sources */,
+				C7D5F1072FA0000000A1B2C3 /* TwoFingerSteeringThumbView.swift in Sources */,
+				C7D5F1092FA0000000A1B2C3 /* TwoFingerSteeringExerciseView.swift in Sources */,
+				C7D5F10B2FA0000000A1B2C3 /* TwoFingerSteeringDesktopView.swift in Sources */,
+				C7D5F10D2FA0000000A1B2C3 /* TwoFingerSteeringSimulator.swift in Sources */,
+				C7D5F10F2FA0000000A1B2C3 /* HoverSteeringRules.swift in Sources */,
 				E204B96528BC3EBE0081FDCA /* strlcpy.c in Sources */,
 				C74035B82EE096600045B9C6 /* MiscellaneousSettingsObjCCppHeader.h in Sources */,
 				E204B96628BC3EBE0081FDCA /* sys_unix.cpp in Sources */,
@@ -2951,7 +2968,6 @@
 				C74E10872EA9228F00150945 /* ImpByteOrder.m in Sources */,
 				C7699F122EC45D920083B3B3 /* PreferencesCompatibilityListViewController.swift in Sources */,
 				C74E10882EA9228F00150945 /* ImpBTreeNode.m in Sources */,
-				C7B23CC62F5C772B00B784E7 /* PreferencesTwoFingerSteeringDetailsViewController.swift in Sources */,
 				C74E10892EA9228F00150945 /* ImpHFSPlusSourceVolume.m in Sources */,
 				C74E108A2EA9228F00150945 /* ImpTextEncodingConverter.m in Sources */,
 				C7B23CC32F58122100B784E7 /* TableViewDiffableDataSource.swift in Sources */,

@@ -96,21 +96,21 @@ class PreferencesGeneralModel {
 	}
 
 	@MainActor
-	var twoFingerSteeringSetting: TwoFingerSteeringSetting {
+	var twoFingerSteeringEnabled: Bool {
 		get {
-			miscSettings.twoFingerSteeringSetting
+			miscSettings.twoFingerSteeringEnabled
 		}
 		set {
-			if twoFingerSteeringSetting == .off,
-			   newValue != .off {
+			if !twoFingerSteeringEnabled,
+			   newValue {
 				miscSettings.set(relativeMouseModeClickGestureSetting: .secondFingerClick)
-			} else if twoFingerSteeringSetting != .off,
-					  newValue == .off,
+			} else if twoFingerSteeringEnabled,
+					  !newValue,
 					  miscSettings.relativeMouseModeClickGestureSetting == .secondFingerClick {
 				miscSettings.set(relativeMouseModeClickGestureSetting: .tap)
 			}
 
-			miscSettings.set(twoFingerSteeringSetting: newValue)
+			miscSettings.set(twoFingerSteeringEnabled: newValue)
 		}
 	}
 

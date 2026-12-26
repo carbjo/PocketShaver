@@ -52,7 +52,7 @@ class InputInteractionModel {
 
 	private var hostAudioVolumeChangeObservation: NSKeyValueObservation!
 
-	private(set) var hoverOffsetMode: HoverOffsetMode = MiscellaneousSettings.current.shouldBootInHoverMode ? .justAbove : .off {
+	private(set) var hoverOffsetMode: HoverOffsetMode = MiscellaneousSettings.current.twoFingerSteeringEnabled ? .justAbove : .off {
 		didSet {
 			updateADBHoverOffset()
 		}
@@ -65,6 +65,7 @@ class InputInteractionModel {
 	private var hoverModeClickIfHaveNotMovedEnoughTimer: Timer?
 	private var hoverOffsetModeTransitionAnimator: HoverOffsetModeTransitionAnimator?
 	private var isSecondFingerDragging = false
+	private var isKeyboardShown = false
 
 	private var hoverOffsetModeBeforeSecondFingerDrag: HoverOffsetMode?
 	private var hoverOffsetModeBeforeShowKeyboardState: HoverOffsetMode?
@@ -109,6 +110,7 @@ class InputInteractionModel {
 		LocalNotification.observe(.relativeMouseModeDisabled, self, #selector(handleRelativeMouseModeDisabled))
 		LocalNotification.observe(.relativeMouseModeSettingChanged, self, #selector(handleRelativeMouseModeSettingChanged))
 		LocalNotification.observe(.iPadMousePassthroughChanged, self, #selector(handleIPadMousePassthroughChanged))
+		LocalNotification.observe(.twoFingerSteeringEnabledChanged, self, #selector(handleTwoFingerSteeringEnabledChanged))
 		LocalNotification.observe(.audioEnabledChanged, self, #selector(handleAudioConfigurationChanged))
 		hostAudioVolumeChangeObservation = AVAudioSession.sharedInstance().observe(\.outputVolume) { [weak self] _, _ in
 			Task { @MainActor in
@@ -120,7 +122,7 @@ class InputInteractionModel {
 			cpp_setRelativeMouseMode(true)
 			handleRelativeMouseModeEnabled()
 		}
-		if (miscSettings.shouldBootInHoverMode &&
+		if (miscSettings.twoFingerSteeringEnabled &&
 			!miscSettings.iPadMousePassthrough &&
 			miscSettings.relativeMouseModeSetting != .alwaysOn) {
 			hoverOffsetMode = .diagonallyAbove
@@ -265,7 +267,7 @@ class InputInteractionModel {
 				return
 			}
 		} else {
-			guard miscSettings.secondFingerClick else {
+			guard miscSettings.twoFingerSteeringEnabled else {
 				return
 			}
 		}
@@ -281,7 +283,7 @@ class InputInteractionModel {
 			objc_mousedownHapticFeedback()
 		}
 
-		let delay = miscSettings.secondFingerSwipe ? 0.03 : 0
+		let delay = miscSettings.twoFingerSteeringEnabled ? HoverSteeringRules.clickDelayIfStill : 0
 		hoverModeClickIfStilTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
 			Task { @MainActor [weak self] in
 				await self?.beginSecondFingerClick()
@@ -314,7 +316,7 @@ class InputInteractionModel {
 			hoverModeClickIfStilTimer?.invalidate()
 			hoverModeClickIfStilTimer = nil
 
-			hoverModeClickIfHaveNotMovedEnoughTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: false) { [weak self] _ in
+			hoverModeClickIfHaveNotMovedEnoughTimer = Timer.scheduledTimer(withTimeInterval: HoverSteeringRules.clickDelayIfMoving, repeats: false) { [weak self] _ in
 				Task { @MainActor [weak self] in
 					await self?.beginSecondFingerClick()
 				}
@@ -325,7 +327,7 @@ class InputInteractionModel {
 	func handleSecondFingerReleaseResultIfEligible(_ result: SecondFingerReleaseResult) {
 		guard !isRelativeMouseModeEnabled,
 			  let secondFingerGestureStartTime,
-			  Date().timeIntervalSince(secondFingerGestureStartTime) < 0.4 else {
+			  Date().timeIntervalSince(secondFingerGestureStartTime) < HoverSteeringRules.swipeTimeLimit else {
 			return
 		}
 
@@ -335,127 +337,11 @@ class InputInteractionModel {
 			return
 		}
 
-		switch result.swipeResult {
-		case .up:
-			if hoverOffsetMode == .justAbove {
-				setHoverOffsetMode(.farAbove)
-			} else if hoverOffsetMode == .sideways {
-				setHoverOffsetMode(.diagonallyAbove)
-			}
-		case .upRight:
-			switch result.firstFingerSide {
-			case .left:
-				if hoverOffsetMode == .justAbove {
-					setHoverOffsetMode(.diagonallyAbove)
-				} else if hoverOffsetMode == .farAbove {
-					setHoverOffsetMode(.diagonallyAbove)
-				} else if hoverOffsetMode == .sideways {
-					setHoverOffsetMode(.diagonallyAbove)
-				}
-			case .right:
-				if hoverOffsetMode == .sideways {
-					setHoverOffsetMode(.farAbove)
-				} else if hoverOffsetMode == .diagonallyAbove {
-					setHoverOffsetMode(.farAbove)
-				} else if hoverOffsetMode == .justAbove {
-					setHoverOffsetMode(.farAbove)
-				}
-			}
-		case .right:
-			switch result.firstFingerSide {
-			case .left:
-				if hoverOffsetMode == .justAbove {
-					setHoverOffsetMode(.sideways)
-				} else if hoverOffsetMode == .farAbove {
-					setHoverOffsetMode(.diagonallyAbove)
-				}
-			case .right:
-				if hoverOffsetMode == .sideways {
-					setHoverOffsetMode(.justAbove)
-				} else if hoverOffsetMode == .diagonallyAbove {
-					setHoverOffsetMode(.farAbove)
-				}
-			}
-		case .downRight:
-			switch result.firstFingerSide {
-			case .left:
-				if hoverOffsetMode == .farAbove {
-					setHoverOffsetMode(.sideways)
-				} else if hoverOffsetMode == .justAbove {
-					setHoverOffsetMode(.sideways)
-				} else if hoverOffsetMode == .diagonallyAbove {
-					setHoverOffsetMode(.sideways)
-				}
-
-			case .right:
-				if hoverOffsetMode == .diagonallyAbove {
-					setHoverOffsetMode(.justAbove)
-				} else if hoverOffsetMode == .farAbove {
-					setHoverOffsetMode(.justAbove)
-				} else if hoverOffsetMode == .sideways {
-					setHoverOffsetMode(.justAbove)
-				}
-			}
-		case .down:
-			if hoverOffsetMode == .farAbove {
-				setHoverOffsetMode(.justAbove)
-			} else if hoverOffsetMode == .diagonallyAbove {
-				setHoverOffsetMode(.sideways)
-			}
-		case .downLeft:
-			switch result.firstFingerSide {
-			case .left:
-				if hoverOffsetMode == .diagonallyAbove {
-					setHoverOffsetMode(.justAbove)
-				} else if hoverOffsetMode == .farAbove {
-					setHoverOffsetMode(.justAbove)
-				} else if hoverOffsetMode == .sideways {
-					setHoverOffsetMode(.justAbove)
-				}
-			case .right:
-				if hoverOffsetMode == .farAbove {
-					setHoverOffsetMode(.sideways)
-				} else if hoverOffsetMode == .diagonallyAbove {
-					setHoverOffsetMode(.justAbove)
-				} else if hoverOffsetMode == .justAbove {
-					setHoverOffsetMode(.justAbove)
-				}
-			}
-		case .left:
-			switch result.firstFingerSide {
-			case .left:
-				if hoverOffsetMode == .sideways {
-					setHoverOffsetMode(.justAbove)
-				} else if hoverOffsetMode == .diagonallyAbove {
-					setHoverOffsetMode(.farAbove)
-				}
-			case .right:
-				if hoverOffsetMode == .justAbove {
-					setHoverOffsetMode(.sideways)
-				} else if hoverOffsetMode == .farAbove {
-					setHoverOffsetMode(.diagonallyAbove)
-				}
-			}
-		case .upLeft:
-			switch result.firstFingerSide {
-			case .left:
-				if hoverOffsetMode == .sideways {
-					setHoverOffsetMode(.farAbove)
-				} else if hoverOffsetMode == .justAbove {
-					setHoverOffsetMode(.farAbove)
-				} else if hoverOffsetMode == .diagonallyAbove {
-					setHoverOffsetMode(.farAbove)
-				}
-			case .right:
-				if hoverOffsetMode == .justAbove {
-					setHoverOffsetMode(.diagonallyAbove)
-				} else if hoverOffsetMode == .sideways {
-					setHoverOffsetMode(.diagonallyAbove)
-				} else if hoverOffsetMode == .farAbove {
-					setHoverOffsetMode(.diagonallyAbove)
-				}
-			}
-		case .none: break
+		if let newMode = hoverOffsetMode.mode(
+			afterSwipe: result.swipeResult,
+			firstFingerSide: result.firstFingerSide
+		) {
+			setHoverOffsetMode(newMode)
 		}
 	}
 
@@ -481,6 +367,8 @@ class InputInteractionModel {
 	}
 
 	func handleKeyboardShown(_ isShown: Bool) {
+		isKeyboardShown = isShown
+
 		if isShown {
 			if hoverOffsetMode != .off {
 				hoverOffsetModeBeforeShowKeyboardState = hoverOffsetMode
@@ -598,6 +486,30 @@ class InputInteractionModel {
 		hoverModeClickIfHaveNotMovedEnoughTimer = nil
 	}
 
+	/// Same as when booting with two finger steering enabled. If hover modes are
+	/// suspended, it starts when they are resumed.
+	private func startTwoFingerSteering() {
+		if isRelativeMouseModeEnabled {
+			hoverOffsetModeBeforeRelativeMouseMode = hoverOffsetModeBeforeRelativeMouseMode ?? .diagonallyAbove
+		} else if isKeyboardShown {
+			hoverOffsetModeBeforeShowKeyboardState = hoverOffsetModeBeforeShowKeyboardState ?? .diagonallyAbove
+		} else if hoverOffsetMode == .off {
+			hoverOffsetMode = .diagonallyAbove
+			changeSubject.send(.hoverOffsetModeChanged(hoverOffsetMode))
+		}
+	}
+
+	private func stopTwoFingerSteering() {
+		hoverOffsetModeBeforeRelativeMouseMode = nil
+		hoverOffsetModeBeforeShowKeyboardState = nil
+		hoverOffsetModeBeforeSecondFingerDrag = nil
+
+		if hoverOffsetMode != .off {
+			hoverOffsetMode = .off
+			changeSubject.send(.hoverOffsetModeChanged(hoverOffsetMode))
+		}
+	}
+
 	private func updateADBHoverOffset() {
 		if self.hoverOffsetMode == .off {
 			objc_ADBDisableHoverMode()
@@ -655,9 +567,20 @@ class InputInteractionModel {
 		let isEnabled = miscSettings.iPadMousePassthrough
 		if isEnabled {
 			hoverOffsetMode = .off
+		} else if miscSettings.twoFingerSteeringEnabled {
+			startTwoFingerSteering()
 		}
 		
 		changeSubject.send(.iPadMousePassthroughChanged(isEnabled: isEnabled))
+	}
+
+	@objc
+	private func handleTwoFingerSteeringEnabledChanged() {
+		if !miscSettings.twoFingerSteeringEnabled {
+			stopTwoFingerSteering()
+		} else if !miscSettings.iPadMousePassthrough {
+			startTwoFingerSteering()
+		}
 	}
 
 	@objc
@@ -688,7 +611,7 @@ private class HoverOffsetModeTransitionAnimator {
 	private let transition: CGVector
 	private var timers = [Timer]()
 	private let totalSteps: Int
-	private let totalTime: TimeInterval = 0.107 // Get 8 steps with 75hz
+	private let totalTime: TimeInterval = HoverSteeringRules.transitionDuration // Get 8 steps with 75hz
 	private let stepTime: TimeInterval
 
 	private let beginAnimationState: ADBBeginAnimationState
@@ -733,26 +656,11 @@ private class HoverOffsetModeTransitionAnimator {
 private extension InputInteractionModel.OffsetConfig {
 	@MainActor
 	func offsetFor(mode: HoverOffsetMode) -> (CGFloat, CGFloat) {
-		var x: CGFloat = 0
-		var y: CGFloat = 0
-
-		let hoverJustAboveOffsetModifier = CGFloat(MiscellaneousSettings.current.hoverJustAboveOffsetModifier)
-
-		switch mode {
-		case .diagonallyAbove:
-			x = self.x
-			y = -self.y
-		case .farAbove:
-			y = -self.y * 1.25
-		case .justAbove:
-			y = -self.y * 0.43 * hoverJustAboveOffsetModifier
-		case .sideways:
-			x = self.x
-			y = self.y * 0.4
-		default: break
-		}
-
-		return (x,y)
+		let offset = mode.offset(
+			base: .init(width: x, height: y),
+			justAboveModifier: MiscellaneousSettings.current.hoverJustAboveOffsetModifier
+		)
+		return (offset.dx, offset.dy)
 	}
 }
 
