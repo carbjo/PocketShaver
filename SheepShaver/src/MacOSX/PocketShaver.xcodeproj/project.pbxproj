@@ -196,7 +196,6 @@
 		C7BC1A622E25779B006F95CB /* HiddenInputFieldDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7BC1A612E257794006F95CB /* HiddenInputFieldDelegate.swift */; };
 		C7BC1A642E2A84B2006F95CB /* MonitorResolutionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7BC1A632E2A84AA006F95CB /* MonitorResolutionManager.swift */; };
 		C7BC1A672E2A878E006F95CB /* MonitorResolutionsObjC.mm in Sources */ = {isa = PBXBuildFile; fileRef = C7BC1A662E2A878B006F95CB /* MonitorResolutionsObjC.mm */; };
-		C7C3837B2E7862080051C5A4 /* PreferencesSetupInstructions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C3837A2E7861FC0051C5A4 /* PreferencesSetupInstructions.swift */; };
 		C7C3D2682E7557940018DB8B /* PreferencesGamepadManageCells.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C3D2672E7557930018DB8B /* PreferencesGamepadManageCells.swift */; };
 		C7C3D26A2E75B9F80018DB8B /* PreferencesGamepadEditConfigViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C3D2692E75B9EC0018DB8B /* PreferencesGamepadEditConfigViewController.swift */; };
 		C7C3D26C2E75C4690018DB8B /* PreferencesGamepadEditConfigCells.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C3D26B2E75C4670018DB8B /* PreferencesGamepadEditConfigCells.swift */; };
@@ -870,7 +869,6 @@
 		C7BC1A632E2A84AA006F95CB /* MonitorResolutionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorResolutionManager.swift; sourceTree = "<group>"; };
 		C7BC1A662E2A878B006F95CB /* MonitorResolutionsObjC.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = MonitorResolutionsObjC.mm; sourceTree = "<group>"; };
 		C7BC1A682E2A879C006F95CB /* MonitorResolutionsObjC.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MonitorResolutionsObjC.h; sourceTree = "<group>"; };
-		C7C3837A2E7861FC0051C5A4 /* PreferencesSetupInstructions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesSetupInstructions.swift; sourceTree = "<group>"; };
 		C7C3D2672E7557930018DB8B /* PreferencesGamepadManageCells.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesGamepadManageCells.swift; sourceTree = "<group>"; };
 		C7C3D2692E75B9EC0018DB8B /* PreferencesGamepadEditConfigViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesGamepadEditConfigViewController.swift; sourceTree = "<group>"; };
 		C7C3D26B2E75C4670018DB8B /* PreferencesGamepadEditConfigCells.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesGamepadEditConfigCells.swift; sourceTree = "<group>"; };
@@ -1709,7 +1707,6 @@
 		C707D0452F265798007BFE66 /* Onboardings */ = {
 			isa = PBXGroup;
 			children = (
-				C7C383792E7861EF0051C5A4 /* Setup Instructions */,
 				C7699F102EC45D540083B3B3 /* Bootstrap compatibility list */,
 				C707D0482F2657F9007BFE66 /* Relative mouse mode */,
 				C707D04B2F266B5D007BFE66 /* Two finger steering */,
@@ -2041,14 +2038,6 @@
 				C7B04B8E2F77B68200A36842 /* MemoryDump.h */,
 			);
 			path = "Memory dump";
-			sourceTree = "<group>";
-		};
-		C7C383792E7861EF0051C5A4 /* Setup Instructions */ = {
-			isa = PBXGroup;
-			children = (
-				C7C3837A2E7861FC0051C5A4 /* PreferencesSetupInstructions.swift */,
-			);
-			path = "Setup Instructions";
 			sourceTree = "<group>";
 		};
 		C7C3D26F2E76F8560018DB8B /* Assign Button */ = {
@@ -2856,7 +2845,6 @@
 				C791A9B52F4232B3001F7E2E /* PreferencesNetworkModel.swift in Sources */,
 				C707D04A2F26583C007BFE66 /* PreferencesRelativeMouseModeOnboarding.swift in Sources */,
 				E204B94628BC3EBE0081FDCA /* main.cpp in Sources */,
-				C7C3837B2E7862080051C5A4 /* PreferencesSetupInstructions.swift in Sources */,
 				C7F42CDD2E5B3C5F00FA7169 /* PreferencesResolutionsViewController.swift in Sources */,
 				E204B94728BC3EBE0081FDCA /* misc.c in Sources */,
 				C7CF605E2F8AA54400D39886 /* PreferencesGraphicsCells.swift in Sources */,

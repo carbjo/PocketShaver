@@ -49,11 +49,6 @@ class PreferencesGeneralModel {
 	var isDisplayingNoDiskFilesError = false
 
 	@MainActor
-	var hasDismissedSetupInstructions: Bool {
-		InformationConsumption.current.hasDismissedSetupInstructions
-	}
-
-	@MainActor
 	var shouldDisplayBootstrapSection = !RomManager.shared.hasRomFile
 
 
@@ -204,11 +199,6 @@ class PreferencesGeneralModel {
 				changeSubject.send(.gamepadLayoutsDidUpdate)
 			}
 		}.store(in: &anyCancellables)
-	}
-
-	@MainActor
-	func reportHasDismissedSetupInstructions() {
-		InformationConsumption.current.reportHasDismissedSetupInstructions()
 	}
 
 	@MainActor

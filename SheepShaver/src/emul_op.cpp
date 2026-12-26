@@ -85,6 +85,38 @@ static void synch_idle_wait(void)
 
 
 /*
+ *  Let a SCSI request from an application take some time, like on a real bus
+ *
+ *  There is no SCSI hardware, so SCSIAtomic() fails right away. That makes Drive
+ *  Setup too fast for the Mac OS 8.6 and 9 installers, which run it to update the
+ *  hard disk drivers: the installer only notes the process ID of an application it
+ *  launched once GetProcessInformation() reports a nonzero processActiveTime
+ *  (counted in ticks). If Drive Setup has quit by then, the installer waits
+ *  forever for it to quit ("Updating Apple hard disk drivers").
+ */
+
+static void SCSIScanDelay(void)
+{
+	const uint32 DELAY_TICKS = 5;
+
+	// Not during startup, when no application has been launched yet and CurApName
+	// is still uninitialized (length 0xff)
+	const uint8 app_name_length = ReadMacInt8(0x910);
+	if (app_name_length == 0 || app_name_length > 31)
+		return;
+
+	// Not with interrupts disabled, Ticks doesn't advance then and Delay() would
+	// never return
+	if ((ReadMacInt32(XLM_68K_R25) & 7) != 0)
+		return;
+
+	M68kRegisters r;
+	r.a[0] = DELAY_TICKS;
+	Execute68kTrap(0xa03b, &r);		// Delay()
+}
+
+
+/*
  *  Execute EMUL_OP opcode (called by 68k emulator)
  */
 
@@ -465,6 +497,7 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 
 		case OP_SCSI_ATOMIC:		// SCSIAtomic() replacement
 			D(bug("SCSIAtomic\n"));
+			SCSIScanDelay();
 			r->d[0] = (uint32)-7887;
 			break;
 

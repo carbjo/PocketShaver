@@ -8,8 +8,11 @@
 import Foundation
 
 class InformationConsumption {
-	private(set) var hasReadSetupInstructions: Bool
-	private(set) var hasDismissedSetupInstructions: Bool
+	// The setup instructions are gone. These are only kept so that saving doesn't
+	// drop them from the file.
+	let hasReadSetupInstructions: Bool
+	let hasDismissedSetupInstructions: Bool
+
 	private(set) var hasDisplayedFirstRelativeMouseDetectionDialogue: Bool
 	private(set) var hasDisplayedJaggyCursorWarningDialogue: Bool
 
@@ -40,20 +43,6 @@ class InformationConsumption {
 	@MainActor
 	private func saveAsCurrent() {
 		Storage.shared.save(persisted, at: .informationConsumption)
-	}
-
-	@MainActor
-	func reportHasReadSetupInstructions() {
-		hasReadSetupInstructions = true
-
-		saveAsCurrent()
-	}
-
-	@MainActor
-	func reportHasDismissedSetupInstructions() {
-		hasDismissedSetupInstructions = true
-
-		saveAsCurrent()
 	}
 
 	@MainActor
