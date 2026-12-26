@@ -63,4 +63,8 @@ extern uint32 GestaltRtsStub(void);
 // reports gestaltVMAttr only for it. Spoofing it globally crashes boot.
 extern bool GestaltFakeVMForCurrentApp(void);
 
+// True if this _Gestalt call is the Sound Manager looking for the default sound
+// output, so OP_GESTALT_VM can point it at our component.
+extern bool GestaltIsDefaultSoundOutputLookup(uint32 selector, uint32 a0, uint32 a6);
+
 #endif

@@ -31,8 +31,6 @@ class PreferencesSetupInstructionsCell: UITableViewCell {
 6. After installation, restart PocketShaver, un-toggle mount for Mac OS installation CD and boot.
 
 7. Quit <mark>Mac OS Setup Assistant</mark> app. The assistant cannot be completed without getting stuck.
-
-8. <b><img/> Important <img/></b> To get audio working, you have to explicitly select <b>Built-in</b> as Sound out option in the <mark>Sound</mark> control panel (not <mark>Sound and monitors</mark>), which, depending on Mac OS version, is either located in <mark>(Mac HD)</mark> <b>→</b> <mark>System Folder</mark> <b>→</b> <mark>Control Panels</mark> or <mark>(Mac HD)</mark> <b>→</b> <mark>Apple Extras</mark> <b>→</b> <mark>Sound Control Panel</mark>. This only has to be done once.
 """.withTagsReplaced(
 	by: .init(
 		highlightedAppearance: .init(
@@ -43,8 +41,6 @@ class PreferencesSetupInstructionsCell: UITableViewCell {
 			Assets.plus.withTintColor(Colors.primaryText),
 			Assets.plus.withTintColor(Colors.primaryText),
 			UIDevice.deviceType == .mac ? Assets.folder.withTintColor(Colors.primaryText) : nil,
-			warningTriangle,
-			warningTriangle,
 			warningTriangle,
 			warningTriangle
 		].compactMap({$0})

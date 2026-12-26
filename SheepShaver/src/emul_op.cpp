@@ -546,6 +546,10 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 				r->a[0] = 0x00000001;			// gestaltVMPresent
 				r->d[0] = 0;					// noErr
 				r->a[1] = GestaltRtsStub();		// jmp (a1) -> the thunk's rts
+			} else if (GestaltIsDefaultSoundOutputLookup(r->d[0], r->a[0], r->a[6])) {	// 'snhw'
+				r->a[0] = FOURCC('a','w','g','c');	// subtype our output component is registered with
+				r->d[0] = 0;					// noErr
+				r->a[1] = GestaltRtsStub();
 			} else {
 				r->a[1] = GestaltHookOrig();	// chain to stock _Gestalt (only A1 touched)
 			}
