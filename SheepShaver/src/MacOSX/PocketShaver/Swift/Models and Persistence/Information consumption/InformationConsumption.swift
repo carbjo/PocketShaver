@@ -7,7 +7,7 @@
 
 import Foundation
 
-class InformationConsumption: Codable {
+class InformationConsumption {
 	private(set) var hasReadSetupInstructions: Bool
 	private(set) var hasDismissedSetupInstructions: Bool
 	private(set) var hasDisplayedFirstRelativeMouseDetectionDialogue: Bool
@@ -15,28 +15,31 @@ class InformationConsumption: Codable {
 
 	@MainActor
 	static var current: InformationConsumption = {
-		if let data = Storage.shared.load(from: .informationConsumption),
-		   let settings = try? JSONDecoder().decode(InformationConsumption.self, from: data) {
-			return settings
-		}
-
-		return InformationConsumption()
+		InformationConsumption(
+			persisted: Storage.shared.load(PersistedInformationConsumptionV1.self, from: .informationConsumption)
+		)
 	}()
 
 	@MainActor
-	init() {
-		hasReadSetupInstructions = false
-		hasDismissedSetupInstructions = false
-		hasDisplayedFirstRelativeMouseDetectionDialogue = false
-		hasDisplayedJaggyCursorWarningDialogue = false
+	init(persisted: PersistedInformationConsumptionV1? = nil) {
+		hasReadSetupInstructions = persisted?.hasReadSetupInstructions ?? false
+		hasDismissedSetupInstructions = persisted?.hasDismissedSetupInstructions ?? false
+		hasDisplayedFirstRelativeMouseDetectionDialogue = persisted?.hasDisplayedFirstRelativeMouseDetectionDialogue ?? false
+		hasDisplayedJaggyCursorWarningDialogue = persisted?.hasDisplayedJaggyCursorWarningDialogue ?? false
+	}
+
+	var persisted: PersistedInformationConsumptionV1 {
+		.init(
+			hasReadSetupInstructions: hasReadSetupInstructions,
+			hasDismissedSetupInstructions: hasDismissedSetupInstructions,
+			hasDisplayedFirstRelativeMouseDetectionDialogue: hasDisplayedFirstRelativeMouseDetectionDialogue,
+			hasDisplayedJaggyCursorWarningDialogue: hasDisplayedJaggyCursorWarningDialogue
+		)
 	}
 
 	@MainActor
 	private func saveAsCurrent() {
-		do {
-			let data = try JSONEncoder().encode(self)
-			Storage.shared.save(data, at: .informationConsumption)
-		} catch {}
+		Storage.shared.save(persisted, at: .informationConsumption)
 	}
 
 	@MainActor
