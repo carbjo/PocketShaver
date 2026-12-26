@@ -169,7 +169,6 @@ public class OverlayViewController: UIViewController {
 
 	private var performanceCounter: PerformanceCounter?
 
-	private var queuedAlertController: UIAlertController?
 	private weak var transformedSDLView: UIView?
 	private var sdlBaseTransform: CGAffineTransform = .identity
 	private var lastAppliedSDLTransform: CGAffineTransform = .identity
@@ -404,7 +403,6 @@ public class OverlayViewController: UIViewController {
 		}.store(in: &anyCancellables)
 		LocalNotification.observe(.performanceCounterSettingChanged, self, #selector(updatePerformanceCounter))
 		LocalNotification.observe(.relativeMouseModeCapabilityFound, self, #selector(displayRelativeMouseCapabilityDialogueIfEligible))
-		LocalNotification.observe(.jaggyCursorResolutionSelected, self, #selector(displayJaggyCursorWarningDialogueIfEligible))
 		LocalNotification.observe(.gotIpAddress, self, #selector(displayGotIpAddress))
 		LocalNotification.observe(.displayPreferencesRequested, self, #selector(presentPreferences))
 		LocalNotification.observe(.enteredKeyboardModeWhileUsingHardwareKeyboard, self, #selector(handleEnteredKeyboardModeWhileUsingHardwareKeyboard))
@@ -951,50 +949,9 @@ public class OverlayViewController: UIViewController {
 			preferredStyle: .alert
 		)
 
-		alertVC.addAction(.init(title: "Ok", style: .default, handler: { [weak self] _ in
-			guard let self else { return }
-			if let queuedAlertController {
-				self.queuedAlertController = nil
-				present(queuedAlertController, animated: true)
-			}
-		}))
+		alertVC.addAction(.init(title: "Ok", style: .default))
 
-		if presentedViewController == nil {
-			present(alertVC, animated: true)
-		} else {
-			queuedAlertController = alertVC
-		}
-	}
-
-	@objc
-	private func displayJaggyCursorWarningDialogueIfEligible() {
-		let userCanSeeCursor = inputInteractionModel.isRelativeMouseModeEnabled || inputInteractionModel.hoverOffsetMode != .off
-
-		guard !InformationConsumption.current.hasDisplayedJaggyCursorWarningDialogue,
-		userCanSeeCursor else {
-			return
-		}
-		InformationConsumption.current.reportHasDisplayedJaggyCursorWarningDialogue()
-
-		let alertVC = UIAlertController(
-			title: "Jaggy cursor warning",
-			message: "The combination of screen resolution and color depth might result in a mouse cursor that is not moving in a smooth way. If you are experiencing issues with this and want to use 256 colors (8-bit) or thousands of colors (16-bit) mode, try using one of the classic screen resolutions 640x480, 800x600, 1024x768 or 1152x870.\nThis message will not be displayed again.",
-			preferredStyle: .alert
-		)
-
-		alertVC.addAction(.init(title: "Ok", style: .default, handler: { [weak self] _ in
-			guard let self else { return }
-			if let queuedAlertController {
-				self.queuedAlertController = nil
-				present(queuedAlertController, animated: true)
-			}
-		}))
-
-		if presentedViewController == nil {
-			present(alertVC, animated: true)
-		} else {
-			queuedAlertController = alertVC
-		}
+		present(alertVC, animated: true)
 	}
 
 	private func handleWillEndHiddenInputEditing() {

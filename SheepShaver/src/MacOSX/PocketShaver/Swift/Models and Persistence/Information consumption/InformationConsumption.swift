@@ -11,7 +11,8 @@ class InformationConsumption {
 	private(set) var hasReadSetupInstructions: Bool
 	private(set) var hasDismissedSetupInstructions: Bool
 	private(set) var hasDisplayedFirstRelativeMouseDetectionDialogue: Bool
-	private(set) var hasDisplayedJaggyCursorWarningDialogue: Bool
+	/// The warning is gone. Kept so that saving doesn't drop it from the file.
+	private let hasDisplayedJaggyCursorWarningDialogue: Bool?
 
 	@MainActor
 	static var current: InformationConsumption = {
@@ -25,7 +26,7 @@ class InformationConsumption {
 		hasReadSetupInstructions = persisted?.hasReadSetupInstructions ?? false
 		hasDismissedSetupInstructions = persisted?.hasDismissedSetupInstructions ?? false
 		hasDisplayedFirstRelativeMouseDetectionDialogue = persisted?.hasDisplayedFirstRelativeMouseDetectionDialogue ?? false
-		hasDisplayedJaggyCursorWarningDialogue = persisted?.hasDisplayedJaggyCursorWarningDialogue ?? false
+		hasDisplayedJaggyCursorWarningDialogue = persisted?.hasDisplayedJaggyCursorWarningDialogue
 	}
 
 	var persisted: PersistedInformationConsumptionV1 {
@@ -59,13 +60,6 @@ class InformationConsumption {
 	@MainActor
 	func reportHasDisplayedFirstRelativeMouseDetectionDialogue() {
 		hasDisplayedFirstRelativeMouseDetectionDialogue = true
-
-		saveAsCurrent()
-	}
-
-	@MainActor
-	func reportHasDisplayedJaggyCursorWarningDialogue() {
-		hasDisplayedJaggyCursorWarningDialogue = true
 
 		saveAsCurrent()
 	}

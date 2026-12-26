@@ -533,6 +533,10 @@ static void add_mode(int type, int width, int height, int resolution_id, int byt
 	// Filter out unsupported modes
 	if (!has_mode(type, width, height, depth))
 		return;
+#else
+	// Mac OS draws the cursor a few pixels off at some positions, so that it
+	// jitters when moved, unless rowBytes is a multiple of 4.
+	bytes_per_row = (bytes_per_row + 3) & ~3;
 #endif
 
 	// Fill in VideoMode entry
@@ -1134,10 +1138,8 @@ void driver_base::set_video_mode(int flags, int pitch)
 void driver_base::init()
 {
 	int pitch = VIDEO_MODE_X;
-	switch (VIDEO_MODE_DEPTH) {
-		case VIDEO_DEPTH_16BIT: pitch <<= 1; break;
-		case VIDEO_DEPTH_32BIT: pitch <<= 2; break;
-	}
+	if ((int)VIDEO_MODE_DEPTH >= VIDEO_DEPTH_8BIT)
+		pitch = VIDEO_MODE_ROW_BYTES;
 		
 	int aligned_height = (VIDEO_MODE_Y + 15) & ~15;
 
@@ -1803,7 +1805,7 @@ bool VideoInit(bool classic)
 	}
 #endif
 
-	objc_reportVideoSize(VideoModes[cur_mode].viXsize, VideoModes[cur_mode].viYsize, VideoModes[cur_mode].viAppleMode);
+	objc_reportVideoSize(VideoModes[cur_mode].viXsize, VideoModes[cur_mode].viYsize);
 
 	int color_depth = get_customized_color_depth(default_depth);
 
@@ -2308,7 +2310,7 @@ void SDL_monitor_desc::switch_to_current_mode(void)
 
 #if TARGET_OS_IPHONE
 	const VIDEO_MODE &mode = get_current_mode();
-	objc_reportVideoSize(VIDEO_MODE_X, VIDEO_MODE_Y, VIDEO_MODE_DEPTH);
+	objc_reportVideoSize(VIDEO_MODE_X, VIDEO_MODE_Y);
 	objc_initOverlayViewController();
 	
 	if (VIDEO_MODE_DEPTH == APPLE_32_BIT) {
