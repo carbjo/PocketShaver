@@ -14,6 +14,7 @@ enum LocalNotification: String {
 	case relativeMouseModeSettingChanged
 	case relativeMouseModeCapabilityFound
 	case iPadMousePassthroughChanged
+	case twoFingerSteeringEnabledChanged
 	case audioEnabledChanged
 	case jaggyCursorResolutionSelected
 	case gotIpAddress

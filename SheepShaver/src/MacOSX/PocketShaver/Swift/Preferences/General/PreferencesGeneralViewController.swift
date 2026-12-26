@@ -48,9 +48,8 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		case iPadMouse
 
 		// twoFingerSteering
+		case twoFingerSteeringEnabledToggle
 		case twoFingerSteeringInformation
-		case twoFingerSteeringEnabledToggle(Bool)
-		case twoFingerSteeringSettings(TwoFingerSteeringSetting)
 
 		// rightClick
 		case rightClick
@@ -72,7 +71,7 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		// resources
 		case resourcesSetupInstuctions
 		case resourcesBootstrapCompatiblityList
-		case resourcesTwoFingerSteeringOnboarding
+		case resourcesTwoFingerSteeringTutorial
 		case resourcesRelativeMouseModeOnboarding
 		case resourcesLicenses
 	}
@@ -315,42 +314,18 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 					reloadData()
 					feedbackGenerator.impactOccurred()
 				}
-			case .twoFingerSteeringInformation:
-				return PreferencesInformationCell(
-					text: "Two finger steering is an alternative way to control the mouse without obscuring the cursor with your finger. Read the <link>onboarding</link> to get started.",
-					upperMargin: .medium,
-					separatorHidden: false
-				) { [weak self] in
-					guard let self else { return }
-					let vc = PreferencesTwoFingerSteeringOnboardingViewController()
-					let navVC = UINavigationController()
-					navVC.viewControllers = [vc]
-
-					present(navVC, animated: true)
-				}
-			case .twoFingerSteeringEnabledToggle(let secondFingerClickIsEnabled):
+			case .twoFingerSteeringEnabledToggle:
 				return PreferencesEnabledSettingCell(
 					title: "Two finger steering enabled",
-					isOn: secondFingerClickIsEnabled
+					isOn: model.twoFingerSteeringEnabled
 				) { [weak self] isOn in
-					guard let self else { return }
-
-					model.twoFingerSteeringSetting = isOn ? .clickPlusSwipePlusBootInHoverMode : .off
-					reloadData()
+					self?.model.twoFingerSteeringEnabled = isOn
 				}
-			case .twoFingerSteeringSettings(let twoFingerSteeringSetting):
-				return PreferencesGeneralTwoFingerSteeringDetailsCell(
-					twoFingerSteeringSetting: twoFingerSteeringSetting
+			case .twoFingerSteeringInformation:
+				return PreferencesInformationCell(
+					text: "Two finger steering is an alternative way to control the mouse without obscuring the cursor with your finger. Try the <link>tutorial</link> to get started."
 				) { [weak self] in
-					guard let self else { return }
-
-					let vc = PreferencesTwoFingerSteeringDetailsViewController { [weak self] in
-						self?.reloadData()
-					}
-					let navVC = UINavigationController()
-					navVC.viewControllers = [vc]
-
-					present(navVC, animated: true)
+					self?.present(TwoFingerSteeringTutorialViewController(), animated: true)
 				}
 			case .rightClick:
 				return PreferencesGeneralRightClickCell(
@@ -428,9 +403,9 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 				return PreferencesAdvancedMiscellaneousCell(
 					title: "Bootstrap compatibility list"
 				)
-			case .resourcesTwoFingerSteeringOnboarding:
+			case .resourcesTwoFingerSteeringTutorial:
 				return PreferencesAdvancedMiscellaneousCell(
-					title: "Two finger steering onboarding"
+					title: "Two finger steering tutorial"
 				)
 			case .resourcesRelativeMouseModeOnboarding:
 				return PreferencesAdvancedMiscellaneousCell(
@@ -556,17 +531,11 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 			}
 
 			if !model.isIPadMouseEnabled {
-				let isTwoFingerSteeringEnabled = model.twoFingerSteeringSetting != .off
 				snapshot.appendSections([.twoFingerSteering])
 				snapshot.appendItems([
-					.twoFingerSteeringInformation,
-					.twoFingerSteeringEnabledToggle(isTwoFingerSteeringEnabled)
+					.twoFingerSteeringEnabledToggle,
+					.twoFingerSteeringInformation
 				])
-				if isTwoFingerSteeringEnabled {
-					snapshot.appendItems([
-						.twoFingerSteeringSettings(model.twoFingerSteeringSetting)
-					])
-				}
 			}
 		}
 
@@ -608,7 +577,7 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 			.resourcesBootstrapCompatiblityList
 		])
 		if UIDevice.deviceType != .mac {
-			snapshot.appendItems([.resourcesTwoFingerSteeringOnboarding])
+			snapshot.appendItems([.resourcesTwoFingerSteeringTutorial])
 		}
 		snapshot.appendItems([
 			.resourcesRelativeMouseModeOnboarding,
@@ -850,12 +819,8 @@ extension PreferencesGeneralViewController {
 			navVC.viewControllers = [vc]
 
 			present(navVC, animated: true)
-		case (.resources, .resourcesTwoFingerSteeringOnboarding):
-			let vc = PreferencesTwoFingerSteeringOnboardingViewController()
-			let navVC = UINavigationController()
-			navVC.viewControllers = [vc]
-
-			present(navVC, animated: true)
+		case (.resources, .resourcesTwoFingerSteeringTutorial):
+			present(TwoFingerSteeringTutorialViewController(), animated: true)
 		case (.resources, .resourcesRelativeMouseModeOnboarding):
 			let vc = PreferencesRelativeMouseModeOnboardingViewController()
 			let navVC = UINavigationController()
