@@ -8,23 +8,23 @@
 import UIKit
 import Combine
 
-enum JoystickConfig: Codable, Equatable, Hashable {
+enum JoystickConfig: Equatable, Hashable {
 	case mouse
 	case keys(KeysJoystickConfig)
 }
 
-struct KeysJoystickConfig: Codable, Equatable, Hashable {
-	enum Keys: Codable, Equatable, Hashable {
+struct KeysJoystickConfig: Equatable, Hashable {
+	enum Keys: Equatable, Hashable {
 		case wasd
 		case arrows
 	}
 
-	enum Directions: Codable, Equatable, Hashable {
+	enum Directions: Equatable, Hashable {
 		case fourWay
 		case eightWay
 	}
 
-	enum Size: Codable, Equatable, Hashable {
+	enum Size: Equatable, Hashable {
 		case regular // 2x2 slots
 		case small // 1x1 slot
 	}

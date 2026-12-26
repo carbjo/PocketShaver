@@ -7,12 +7,12 @@
 
 import Foundation
 
-struct SelectionWheelButtonConfig: Codable, Equatable, Hashable {
+struct SelectionWheelButtonConfig: Equatable, Hashable {
 	let buttonName: String
 	let assignments: [SelectionWheelButtonAssignment]
 }
 
-enum SelectionWheelButtonAssignment: Codable, Equatable, Hashable {
+enum SelectionWheelButtonAssignment: Equatable, Hashable {
 	case sdlKey(SDLKey)
 	case specialButton(SpecialButton)
 

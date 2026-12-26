@@ -8,7 +8,7 @@
 import NotificationCenter
 import UIKit
 
-enum FrameRateSetting: String, Codable, CaseIterable {
+enum FrameRateSetting: String, CaseIterable {
 	case f60hz
 	case f75hz
 	case f120hz
@@ -22,50 +22,40 @@ enum FrameRateSetting: String, Codable, CaseIterable {
 	}
 }
 
-private enum StoredTwoFingerSteeringSetting: String, Codable {
-	case off
-	case on = "clickPlusSwipePlusBootInHoverMode"
-
-	init(from decoder: Decoder) throws {
-		let rawValue = try decoder.singleValueContainer().decode(String.self)
-		self = rawValue == Self.off.rawValue ? .off : .on
-	}
-}
-
-enum RelativeMouseModeSetting: String, Codable, CaseIterable {
+enum RelativeMouseModeSetting: String, CaseIterable {
 	case manual
 	case automatic
 	case alwaysOn
 }
 
-enum RelativeMouseModeClickGestureSetting: String, Codable, CaseIterable {
+enum RelativeMouseModeClickGestureSetting: String, CaseIterable {
 	case off
 	case tap
 	case secondFingerClick
 }
 
-enum RightClickSetting: String, Codable, CaseIterable {
+enum RightClickSetting: String, CaseIterable {
 	case control
 	case command
 }
 
-enum KeyboardAutoOffsetSetting: String, Codable, CaseIterable {
+enum KeyboardAutoOffsetSetting: String, CaseIterable {
 	case top // none
 	case middle
 	case bottom
 }
 
-enum GammaRampSetting: String, Codable, CaseIterable {
+enum GammaRampSetting: String, CaseIterable {
 	case linear
 	case osDefined
 }
 
-enum ClipboardSharingSetting: String, Codable, CaseIterable {
+enum ClipboardSharingSetting: String, CaseIterable {
 	case manual
 	case automatic
 }
 
-enum CDROMSpeedSetting: String, Codable, CaseIterable {
+enum CDROMSpeedSetting: String, CaseIterable {
 	case uncapped
 	case x2
 	case x4
@@ -82,7 +72,7 @@ enum CDROMSpeedSetting: String, Codable, CaseIterable {
 	}
 }
 
-class MiscellaneousSettings: Codable {
+class MiscellaneousSettings {
 	private(set) var showHints: Bool
 	private(set) var iPadMousePassthrough: Bool
 	private(set) var gestureHapticFeedback: Bool
@@ -105,7 +95,7 @@ class MiscellaneousSettings: Codable {
 	}
 	private(set) var frameRateSetting: FrameRateSetting
 	private(set) var alwaysLandscapeMode: Bool
-	private var twoFingerSteeringSetting: StoredTwoFingerSteeringSetting
+	private(set) var twoFingerSteeringEnabled: Bool
 	private(set) var relativeMouseModeSetting: RelativeMouseModeSetting
 	private(set) var relativeMouseModeClickGestureSetting: RelativeMouseModeClickGestureSetting
 	private(set) var rightClickSetting: RightClickSetting
@@ -131,10 +121,6 @@ class MiscellaneousSettings: Codable {
 
 	private(set) var gamepadScrollSpeed: CGFloat
 	private(set) var gamepadScrollInverted: Bool
-
-	var twoFingerSteeringEnabled: Bool {
-		twoFingerSteeringSetting == .on
-	}
 
 	var relativeMouseModeSecondFingerClick: Bool {
 		relativeMouseModeClickGestureSetting == .secondFingerClick
@@ -166,56 +152,91 @@ class MiscellaneousSettings: Codable {
 		Self.shouldDisplayAlwaysLandscapeModeOption
 	}
 
+	/// Settings missing from `persisted` get their default value.
 	@MainActor
-	init() {
-		showHints = true
-		iPadMousePassthrough = UIDevice.deviceType == .mac
-		gestureHapticFeedback = true
-		mouseHapticFeedback = true
-		keyHapticFeedback = true
-		audioEnabled = true
-		fpsReporting = false
-		networkTransferRateReportingEnabled = false
-		frameRateSetting = .f120hz
-		alwaysLandscapeMode = Self.shouldDisplayAlwaysLandscapeModeOption
-		twoFingerSteeringSetting = .off
-		relativeMouseModeSetting = .manual
-		relativeMouseModeClickGestureSetting = .tap
-		rightClickSetting = .control
-		keyboardAutoOffsetSetting = .middle
-		hoverJustAboveOffsetModifier = 1
-		gammaRampSetting = .linear
-		bootInRelativeMouseMode = false
-		ignoreIllegalInstructions = false
-		altivecEnabled = true
-		ramInMb = 512
+	init(persisted: PersistedMiscellaneousSettingsV1? = nil) {
 		#if targetEnvironment(macCatalyst)
-		jitCompilerEnabled = true
-		clipboardSharing = .automatic
-		reportClipboardSharingActivity = false
+		let isMac = true
 		#else
-		jitCompilerEnabled = false
-		clipboardSharing = .manual
-		reportClipboardSharingActivity = true
+		let isMac = false
 		#endif
-		keysJoystickHapticFeedback = true
-		keysJoystickDeadZone = 0.25
-		skipPreferencesScreenAtLaunch = false
-		cdromSpeedSetting = .uncapped
-		muteInSilentMode = false
-		gamepadScrollSpeed = 1
-		gamepadScrollInverted = false
+
+		showHints = persisted?.showHints ?? true
+		iPadMousePassthrough = persisted?.iPadMousePassthrough ?? (UIDevice.deviceType == .mac)
+		gestureHapticFeedback = persisted?.gestureHapticFeedback ?? true
+		mouseHapticFeedback = persisted?.mouseHapticFeedback ?? true
+		keyHapticFeedback = persisted?.keyHapticFeedback ?? true
+		audioEnabled = persisted?.audioEnabled ?? true
+		fpsReporting = persisted?.fpsReporting ?? false
+		networkTransferRateReportingEnabled = persisted?.networkTransferRateReportingEnabled ?? false
+		frameRateSetting = FrameRateSetting(persisted: persisted?.frameRateSetting) ?? .f120hz
+		alwaysLandscapeMode = persisted?.alwaysLandscapeMode ?? Self.shouldDisplayAlwaysLandscapeModeOption
+		twoFingerSteeringEnabled = persisted?.twoFingerSteeringSetting
+			.map(PersistedMiscellaneousSettingsV1.TwoFingerSteering.isEnabled) ?? false
+		relativeMouseModeSetting = RelativeMouseModeSetting(persisted: persisted?.relativeMouseModeSetting) ?? .manual
+		relativeMouseModeClickGestureSetting = RelativeMouseModeClickGestureSetting(persisted: persisted?.relativeMouseModeClickGestureSetting) ?? .tap
+		rightClickSetting = RightClickSetting(persisted: persisted?.rightClickSetting) ?? .control
+		keyboardAutoOffsetSetting = KeyboardAutoOffsetSetting(persisted: persisted?.keyboardAutoOffsetSetting) ?? .middle
+		hoverJustAboveOffsetModifier = persisted?.hoverJustAboveOffsetModifier.map { CGFloat($0) } ?? 1
+		gammaRampSetting = GammaRampSetting(persisted: persisted?.gammaRampSetting) ?? .linear
+		bootInRelativeMouseMode = persisted?.bootInRelativeMouseMode ?? false
+		ignoreIllegalInstructions = persisted?.ignoreIllegalInstructions ?? false
+		altivecEnabled = persisted?.altivecEnabled ?? true
+		ramInMb = persisted?.ramInMb ?? 512
+		jitCompilerEnabled = persisted?.jitCompilerEnabled ?? isMac
+		clipboardSharing = ClipboardSharingSetting(persisted: persisted?.clipboardSharing) ?? (isMac ? .automatic : .manual)
+		reportClipboardSharingActivity = persisted?.reportClipboardSharingActivity ?? !isMac
+		keysJoystickHapticFeedback = persisted?.keysJoystickHapticFeedback ?? true
+		keysJoystickDeadZone = persisted?.keysJoystickDeadZone.map { CGFloat($0) } ?? 0.25
+		skipPreferencesScreenAtLaunch = persisted?.skipPreferencesScreenAtLaunch ?? false
+		cdromSpeedSetting = CDROMSpeedSetting(persisted: persisted?.cdromSpeedSetting) ?? .uncapped
+		muteInSilentMode = persisted?.muteInSilentMode ?? false
+		gamepadScrollSpeed = persisted?.gamepadScrollSpeed.map { CGFloat($0) } ?? 1
+		gamepadScrollInverted = persisted?.gamepadScrollInverted ?? false
+	}
+
+	var persisted: PersistedMiscellaneousSettingsV1 {
+		.init(
+			showHints: showHints,
+			iPadMousePassthrough: iPadMousePassthrough,
+			gestureHapticFeedback: gestureHapticFeedback,
+			mouseHapticFeedback: mouseHapticFeedback,
+			keyHapticFeedback: keyHapticFeedback,
+			audioEnabled: audioEnabled,
+			fpsReporting: fpsReporting,
+			networkTransferRateReportingEnabled: networkTransferRateReportingEnabled,
+			frameRateSetting: frameRateSetting.rawValue,
+			alwaysLandscapeMode: alwaysLandscapeMode,
+			twoFingerSteeringSetting: PersistedMiscellaneousSettingsV1.TwoFingerSteering
+				.storedValue(isEnabled: twoFingerSteeringEnabled),
+			relativeMouseModeSetting: relativeMouseModeSetting.rawValue,
+			relativeMouseModeClickGestureSetting: relativeMouseModeClickGestureSetting.rawValue,
+			rightClickSetting: rightClickSetting.rawValue,
+			keyboardAutoOffsetSetting: keyboardAutoOffsetSetting.rawValue,
+			hoverJustAboveOffsetModifier: Double(hoverJustAboveOffsetModifier),
+			gammaRampSetting: gammaRampSetting.rawValue,
+			bootInRelativeMouseMode: bootInRelativeMouseMode,
+			ignoreIllegalInstructions: ignoreIllegalInstructions,
+			altivecEnabled: altivecEnabled,
+			ramInMb: ramInMb,
+			jitCompilerEnabled: jitCompilerEnabled,
+			clipboardSharing: clipboardSharing.rawValue,
+			reportClipboardSharingActivity: reportClipboardSharingActivity,
+			keysJoystickHapticFeedback: keysJoystickHapticFeedback,
+			keysJoystickDeadZone: Double(keysJoystickDeadZone),
+			skipPreferencesScreenAtLaunch: skipPreferencesScreenAtLaunch,
+			cdromSpeedSetting: cdromSpeedSetting.rawValue,
+			muteInSilentMode: muteInSilentMode,
+			gamepadScrollSpeed: Double(gamepadScrollSpeed),
+			gamepadScrollInverted: gamepadScrollInverted
+		)
 	}
 
 	@MainActor
 	static var current: MiscellaneousSettings = {
-		let settings: MiscellaneousSettings
-		if let data = Storage.shared.load(from: .miscellaneous),
-		   let decoded = try? JSONDecoder().decode(MiscellaneousSettings.self, from: data) {
-			settings = decoded
-		} else {
-			settings = MiscellaneousSettings()
-		}
+		let settings = MiscellaneousSettings(
+			persisted: Storage.shared.load(PersistedMiscellaneousSettingsV1.self, from: .miscellaneous)
+		)
 
 		// Macs have no touch input, so mouse passthrough is always on there.
 		// The toggle is iPad-only UI, so a stale persisted `false` would leave
@@ -248,10 +269,7 @@ class MiscellaneousSettings: Codable {
 
 	@MainActor
 	func saveAsCurrent() {
-		do {
-			let data = try JSONEncoder().encode(self)
-			Storage.shared.save(data, at: .miscellaneous)
-		} catch {}
+		Storage.shared.save(persisted, at: .miscellaneous)
 	}
 
 	@MainActor
@@ -369,7 +387,7 @@ class MiscellaneousSettings: Codable {
 
 	@MainActor
 	func set(twoFingerSteeringEnabled: Bool) {
-		self.twoFingerSteeringSetting = twoFingerSteeringEnabled ? .on : .off
+		self.twoFingerSteeringEnabled = twoFingerSteeringEnabled
 
 		LocalNotification.send(.twoFingerSteeringEnabledChanged)
 

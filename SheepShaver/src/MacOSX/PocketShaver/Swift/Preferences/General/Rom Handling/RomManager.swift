@@ -113,7 +113,7 @@ extension RomType{
 	}
 }
 
-enum NewWorldRomVersion: String, Codable {
+enum NewWorldRomVersion: String {
 	case v110
 	case v112
 	case v115

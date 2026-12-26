@@ -8,7 +8,7 @@
 import UIKit
 
 @MainActor
-enum GamepadSideButtonLayout: String, Codable, CaseIterable {
+enum GamepadSideButtonLayout: String, CaseIterable {
 	case topLeft
 	case bottomLeft
 	case topRight
