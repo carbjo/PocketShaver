@@ -798,8 +798,17 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
 		int old_window_width, old_window_height, old_window_flags;
 		SDL_GetWindowSize(sdl_window, &old_window_width, &old_window_height);
 		old_window_flags = SDL_GetWindowFlags(sdl_window);
-		if (old_window_width != window_width ||
-			old_window_height != window_height ||
+#if TARGET_OS_IPHONE && !TARGET_OS_MACCATALYST
+		// The window always fills the screen that the app is on, whatever the guest
+		// resolution. On an unfolded iPhone Duo SDL reports the size of the outer screen
+		// though. Recreating the window would lose touches in progress, leaving mouse
+		// buttons and keys held down in the guest.
+		const bool size_differs = false;
+#else
+		const bool size_differs = old_window_width != window_width ||
+			old_window_height != window_height;
+#endif
+		if (size_differs ||
 			(old_window_flags & window_flags_to_monitor) != (window_flags & window_flags_to_monitor))
 		{
 			delete_sdl_video_window();
@@ -2601,21 +2610,23 @@ static void force_complete_window_refresh()
 // real pointer, straight from the event watch as the event is generated.
 #if TARGET_OS_IPHONE && !TARGET_OS_MACCATALYST
 // iOS letterbox map from SDL window space (equal to UIWindow-base points on
-// iOS) to guest pixels, aspect-fit and optionally clamped. Shared by SDL
+// iOS) to guest pixels, aspect-fit and optionally clamped. On a half closed
+// iPhone Duo, one half of the window maps to the whole guest. Shared by SDL
 // motion and VideoMapWindowPointToGuestAndMove so both land on the same pixel.
 // Hover steering passes clamp=false because ADBMouseMoved clamps after adding
 // the hover offset.
 static void ios_map_window_point_to_guest(float px, float py, int &fx, int &fy, bool clamp = true)
 {
-	int rw = 0, rh = 0;
-	SDL_GetWindowSize(sdl_window, &rw, &rh);
+	int rw = 0, wh = 0, ry = 0, rh = 0;
+	SDL_GetWindowSize(sdl_window, &rw, &wh);
+	MetalCompositorGetTouchRange(wh, &ry, &rh);
 	float mag = (rw > 0 && rh > 0)
 	              ? std::min((float)rw / drv->VIDEO_MODE_X,
 	                         (float)rh / drv->VIDEO_MODE_Y)
 	              : 0.f;
 	if (mag <= 0.f) { fx = (int)px; fy = (int)py; return; }
 	float ox = (rw - drv->VIDEO_MODE_X * mag) * 0.5f;
-	float oy = (rh - drv->VIDEO_MODE_Y * mag) * 0.5f;
+	float oy = ry + (rh - drv->VIDEO_MODE_Y * mag) * 0.5f;
 	fx = (int)((px - ox) / mag);
 	fy = (int)((py - oy) / mag);
 	if (clamp) {

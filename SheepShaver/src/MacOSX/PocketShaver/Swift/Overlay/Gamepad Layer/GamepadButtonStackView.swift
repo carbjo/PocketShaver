@@ -50,7 +50,7 @@ class GamepadButtonStackView: UIStackView {
 		let screenWidth: CGFloat
 		switch mode {
 		case .default:
-			screenWidth = UIScreen.main.bounds.width - UIApplication.safeAreaInsets.left - UIApplication.safeAreaInsets.right
+			screenWidth = GamepadArea.size.width - GamepadArea.safeAreaInsets.left - GamepadArea.safeAreaInsets.right
 		case .thumbnail:
 			// Still render full size for correct number of button columns etc
 			// Force to landscape since device might be held in portrait

@@ -15,13 +15,20 @@
 #import <objc/message.h>
 #endif
 
+static BOOL emulation_is_landscape = NO;
+
 void objc_set_emulation_orientation(BOOL portrait) {
+	emulation_is_landscape = !portrait;
 #if TARGET_OS_IPHONE && !TARGET_OS_MACCATALYST
 	// SDL otherwise infers allowed orientations from its cached desktop mode,
 	// which can still have the aspect ratio from before the startup UI rotated.
 	SDL_SetHint(SDL_HINT_ORIENTATIONS, portrait ? "Portrait PortraitUpsideDown" :
 		"LandscapeLeft LandscapeRight");
 #endif
+}
+
+BOOL objc_is_emulation_landscape(void) {
+	return emulation_is_landscape;
 }
 
 #ifndef SDL_HINT_IOS_IPAD_MOUSE_PASSTHROUGH

@@ -21,34 +21,52 @@ void objc_initOverlayViewController(void) {
 	}
 }
 
-void objc_reportVideoSize(unsigned short width, unsigned short height, unsigned int depth) {
-	CGSize deviceScreenSize = UIScreen.hostScreen.bounds.size;
-	double deviceApsectRatio = deviceScreenSize.width / deviceScreenSize.height;
-	double emulatedAspectRatio = ((double) width) / ((double) height);
+static CGSize inputAreaSize = CGSizeZero;
+static unsigned short videoWidth = 0;
+static unsigned short videoHeight = 0;
+
+static void configureInput(void) {
+	if (videoWidth == 0 || videoHeight == 0) {
+		return;
+	}
+	CGSize touchSize = CGSizeEqualToSize(inputAreaSize, CGSizeZero) ? UIScreen.hostScreen.bounds.size : inputAreaSize;
+	double touchAspectRatio = touchSize.width / touchSize.height;
+	double emulatedAspectRatio = ((double) videoWidth) / ((double) videoHeight);
 
 	double multiplier;
 	CGFloat offsetModeX, offsetModeY;
 
 	double offsetMultiplier = 0.33;
 
-	if (emulatedAspectRatio >= deviceApsectRatio) {
+	if (emulatedAspectRatio >= touchAspectRatio) {
 		// Screen is bounded by width
-		multiplier = width / deviceScreenSize.width;
+		multiplier = videoWidth / touchSize.width;
 
-		offsetModeX = width * offsetMultiplier;
-		offsetModeY = offsetModeX / deviceApsectRatio;
+		offsetModeX = videoWidth * offsetMultiplier;
+		offsetModeY = offsetModeX / touchAspectRatio;
 	} else {
 		// Screen is bounded by height
-		multiplier = height / deviceScreenSize.height;
+		multiplier = videoHeight / touchSize.height;
 
-		offsetModeY = height * offsetMultiplier;
-		offsetModeX = offsetModeY * deviceApsectRatio;
+		offsetModeY = videoHeight * offsetMultiplier;
+		offsetModeX = offsetModeY * touchAspectRatio;
 	}
 
 	int tolerance = round(10 * multiplier);
 
-	ADBConfigure(width, height, tolerance);
+	ADBConfigure(videoWidth, videoHeight, tolerance);
 	[InputInteractionModelObjC configureWithOffsetX:offsetModeX offsetY:offsetModeY];
+}
+
+void objc_reportInputAreaSize(double width, double height) {
+	inputAreaSize = CGSizeMake(width, height);
+	configureInput();
+}
+
+void objc_reportVideoSize(unsigned short width, unsigned short height, unsigned int depth) {
+	videoWidth = width;
+	videoHeight = height;
+	configureInput();
 
 	BOOL isClassicResolution = (width == 640 && height == 480) ||
 								(width == 800 && height == 600) ||
