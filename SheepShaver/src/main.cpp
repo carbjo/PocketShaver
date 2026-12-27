@@ -329,16 +329,23 @@ void ExitAll(void)
  *  Patch things after system startup (gets called by disk driver accRun routine)
  */
 
+static bool extfs_installed = false;
+
 void PatchAfterStartup(void)
 {
-	// One-time patches (idempotent, but wasteful to repeat)
-	static bool one_time_done = false;
-	if (!one_time_done) {
-		one_time_done = true;
+	// Only once per Mac OS session, but this gets called repeatedly
+	if (!extfs_installed) {
+		extfs_installed = true;
 		InstallExtFS();
 	}
 
 	// Retried every call: QD3D may not be loaded yet (e.g. Disk First Aid
 	// delays extension loading). RaveRegisterEngine returns early once registered.
 	ExecuteNative(NATIVE_VIDEO_INSTALL_ACCEL);
+}
+
+// A Mac OS restart forgets our file system, so it must be installed again
+void PatchAfterStartupReset(void)
+{
+	extfs_installed = false;
 }

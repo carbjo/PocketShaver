@@ -219,11 +219,13 @@ bool RsrcLockIsLiveNift(uint32 h)
 // because runtime writes into the ROM patch region don't stick. The thunk's
 // EMUL_OP returns it in A1 for the chain path.
 static uint32 dispose_orig_addr = 0;
+static bool dispose_patch_installed = false;
 uint32 RsrcLockDisposeOrig(void) { return dispose_orig_addr; }
 
 // Stock _Gestalt ($A1AD) entry for the VM spoof, held host-side for the same
 // reason; returned in A1 for the chain path.
 static uint32 gestalt_hook_orig = 0;
+static bool gestalt_hook_installed = false;
 uint32 GestaltHookOrig(void) { return gestalt_hook_orig; }
 
 // The bare rts at GESTALT_VM_PATCH_SPACE + 4. A1 points here on the spoof
@@ -231,14 +233,16 @@ uint32 GestaltHookOrig(void) { return gestalt_hook_orig; }
 uint32 GestaltRtsStub(void) { return ROMBase + GESTALT_VM_PATCH_SPACE + 4; }
 
 // Without a saved choice in "Sound Preferences", the Sound Manager looks for an
-// output component whose subtype is Gestalt 'snhw'. NewWorld ROMs report 'awac'
-// but our component is registered as 'awgc', so nothing was found and there was
-// no sound until the user picked "Built-in" in the Sound control panel.
+// output component whose subtype is Gestalt 'snhw'. NewWorld 1.x ROMs report
+// 'awac' but our component is registered as 'awgc', so nothing was found and
+// there was no sound until the user picked "Built-in" in the Sound control panel.
 //
-// Answer 'awgc' to that one lookup only. Other callers must keep the real value:
-// told 'awgc' during startup, the Sound Manager extension replaces our component
-// with Apple's. The lookup presets its result, a local at -4(a6), to '****'
-// (same code in 7.5.3 through 9.0.4).
+// Answer 'awgc' to that one lookup only. Other callers must get 'awac': told
+// 'awgc' during startup, the Sound Manager extension replaces our component with
+// Apple's, which finds no hardware and leaves the Sound control panel without any
+// output. Newer ROMs do report 'awgc', so OP_GESTALT_VM changes that to 'awac'.
+// The lookup presets its result, a local at -4(a6), to '****' (same code in 7.5.3
+// through 9.0.4).
 bool GestaltIsDefaultSoundOutputLookup(uint32 selector, uint32 a0, uint32 a6)
 {
 	return selector == FOURCC('s','n','h','w') && a0 == a6 - 4 && ReadMacInt32(a0) == FOURCC('*','*','*','*');
@@ -470,7 +474,6 @@ void DrainPendingResourceLocks(void)
 
 	// Install the _DisposHandle (0xA023) keep-alive head-patch once, on the
 	// first 'nift' lock, so apps that load no 'nift' are unaffected.
-	static bool dispose_patch_installed = false;
 	if (!dispose_patch_installed && locked_nift_count > 0) {
 		M68kRegisters r;
 		r.d[0] = 0xa023;								// _DisposHandle (OS trap, number 0x23)
@@ -487,7 +490,6 @@ void DrainPendingResourceLocks(void)
 	// Install the _Gestalt ($A1AD) VM-spoof head-patch once, ungated, so it is
 	// in place before any app launches. _Gestalt is an OS trap (bit 11 clear),
 	// hence Get/SetOSTrapAddress.
-	static bool gestalt_hook_installed = false;
 	if (!gestalt_hook_installed) {
 		M68kRegisters r;
 		r.d[0] = 0xa1ad;								// _Gestalt (OS trap, number 0xAD)
@@ -500,6 +502,21 @@ void DrainPendingResourceLocks(void)
 	}
 
 	draining = false;
+}
+
+// A Mac OS restart rebuilds the trap table and wipes the heaps, so the trap
+// patches must be installed again and the recorded handles are meaningless.
+void RsrcPatchesReset(void)
+{
+	dispose_patch_installed = false;
+	gestalt_hook_installed = false;
+
+	pending_resource_lock_count = 0;
+	for (int i = 0; i < locked_nift_count; i++) {
+		free(locked_nifts[i].snapshot);
+		locked_nifts[i].snapshot = NULL;
+	}
+	locked_nift_count = 0;
 }
 
 void CheckLoad(uint32 type, int16 id, uint16 *p, uint32 size)
@@ -568,6 +585,52 @@ void CheckLoad(uint32 type, int16 id, uint16 *p, uint32 size)
 				D(bug(" patch 9 applied\n"));
 			}
 			p++;
+		}
+
+	} else if (ROMNeedsEnabler && ((type == FOURCC('g','b','l','y') && id == -16385) || (type == FOURCC('g','u','s','d') && id == 1))) {
+		D(bug("gbly -16385/gusd 1 found\n"));
+
+		// ROM 2.x and later lack parts of the Toolbox that Mac OS 8.x expects there
+		// (e.g. the Communications Toolbox). The "Mac OS ROM" file that comes with
+		// such a system supplies them, acting as System Enabler. The two resources
+		// list the machines an enabler (or the System file) is made for, so replace
+		// the New World Macs there (Gestalt machine type 406) by ours (67).
+		const bool is_list = type == FOURCC('g','b','l','y');
+		const int stride = is_list ? 1 : 2;
+		const int num = is_list ? ntohs(p[3]) : ntohs(p[3]) + 1;
+		if (size >= 8 && (!is_list || ntohs(p[0]) == 4) && (4 + num * stride) * 2 <= size) {	// Version 4 is for Mac OS 8.5/8.6
+			uint16 *entry = NULL;
+			for (int i=0; i<num; i++) {
+				const uint16 machine = ntohs(p[4 + i * stride]);
+				if (machine == 67) {
+					entry = NULL;
+					break;
+				} else if (machine == 406)
+					entry = p + 4 + i * stride;
+			}
+			if (entry) {
+				*entry = htons(67);
+				D(bug(" patch 1 applied\n"));
+
+				// These patches call _PMgrOp without checking for it, as every New
+				// World Mac has a Power Manager. Let it fail instead of crashing.
+				if (is_list)
+					WriteMacInt32(0x400 + 4 * 0x85, ROMBase + PMGR_OP_PATCH_SPACE);
+			}
+		}
+
+	} else if (type == FOURCC('e','f','p','r') && id == 3000 && size >= 16 && ntohs(p[0]) == 3) {
+		D(bug("efpr 3000 found\n"));
+
+		// The Mac OS installer compares the Gestalt machine type with this list.
+		// Discs made for one New World Mac (e.g. the Power Mac G4 Cube) list no
+		// machine type at all and only accept 406 with a matching model name, so
+		// they refuse ours (67). Turn such an empty list of supported machines into
+		// an empty list of unsupported ones. Reporting another machine instead
+		// would make the retail discs, which do list 67, refuse in turn.
+		if (p[7] == 0 && (p[1] & htons(0x8000))) {
+			p[1] &= htons(0x7fff);
+			D(bug(" patch 1 applied\n"));
 		}
 
 	} else if (type == FOURCC('g','n','l','d') && id == 0) {
@@ -891,6 +954,13 @@ void CheckLoad(uint32 type, int16 id, uint16 *p, uint32 size)
 			AddSifter(ReadMacInt32(thing + componentResType), ReadMacInt16(thing + componentResID));
 			if (ReadMacInt32(thing + componentPFCount))
 				AddSifter(ReadMacInt32(thing + componentPFResType), ReadMacInt16(thing + componentPFResID));
+		} else if (c_type == FOURCC('s','d','e','v') && sub_type == FOURCC('a','w','g','c')
+				&& !FindSifter(ReadMacInt32(thing + componentResType), ReadMacInt16(thing + componentResID))) {
+			// Apple's component for the real hardware, which never registers here.
+			// But if the System file lists it after ours (Mac OS 9.0.4 for the Power
+			// Mac G4 Cube), it first removes ours as they have the same subtype, so
+			// that no sound output is left.
+			WriteMacInt32(thing + 4, FOURCC('a','w','g','x'));
 		}
 
 	} else if (type == FOURCC('s','i','f','t') || type == FOURCC('n','i','f','t')) {
@@ -914,6 +984,33 @@ void CheckLoad(uint32 type, int16 id, uint16 *p, uint32 size)
 		// Install sound input driver
 		memcpy(p, sound_input_driver, sizeof(sound_input_driver));
 		D(bug(" patch 1 applied\n"));
+	} else if (type == FOURCC('I','N','I','T') && size > 0x28 && ntohl(*(uint32 *)(p + 16)) == FOURCC('J','o','y','!')) {
+		D(bug("native INIT found\n"));		// Loaded by index, so there's no resource ID to go by
+
+		// "Apple Audio Extension" (Mac OS 9.0.4) replaces the sound libraries,
+		// components and drivers of the system, but only if Gestalt 'snhw' is 'awgc'.
+		// The Sound control panel that comes with the Power Mac G4 Cube needs its
+		// libraries to open. The components and drivers are for hardware we don't
+		// have. So accept 'awac' (see GestaltIsDefaultSoundOutputLookup()) and let it
+		// install the libraries, but keep our component and driver.
+		uint32 *lp = (uint32 *)p, *check = NULL, *remove = NULL, *install = NULL;
+		const uint32 bl_mask = htonl(0xfc000003), bl = htonl(0x48000001);
+		for (uint32 i=0; i+6<=size/4; i++) {
+			if (lp[i] == htonl(0x3c606177) && lp[i+2] == htonl(0x38636763) && (lp[i+3] & htonl(0xffff0000)) == htonl(0x7c000000))
+				check = lp + i + 2;				// lis/addi r3,'awgc'; cmplw r0,r3
+			else if ((lp[i] & bl_mask) == bl && (lp[i+1] & bl_mask) == bl && lp[i+4] == htonl(0x3860fc15))
+				remove = lp + i;				// bl <remove old>; bl <replace libraries>; ... li r3,-1003
+			else if (lp[i] == htonl(0x3860fc14) && (lp[i+4] & bl_mask) == bl && (lp[i+5] & bl_mask) == bl)
+				install = lp + i + 4;			// li r3,-1004; ... bl <install drivers>; bl <register components>
+		}
+		if (check && remove && install) {
+			*check = htonl(0x38636163);			// 'awac'
+			*remove = htonl(POWERPC_NOP);
+			install[0] = htonl(POWERPC_NOP);
+			install[1] = htonl(POWERPC_NOP);
+			D(bug(" patch 1 applied\n"));
+		}
+
 	} else if (type == FOURCC('I','N','I','T') && id == 1 && size == (2416 >> 1)) {
 		D(bug("INIT 1 (size 2416) found\n"));
 		size >>= 1;

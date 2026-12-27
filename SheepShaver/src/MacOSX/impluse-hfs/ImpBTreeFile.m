@@ -669,42 +669,42 @@
 
 	__block NSUInteger numRecords = 0;
 
-	struct HFSExtentKey quarryExtentKey = {
-		.keyLength = sizeof(struct HFSExtentKey),
-		.forkType = forkType,
-		.fileID = cnid,
-		.startBlock = (u_int16_t)totalBlockCount,
-	};
-	quarryExtentKey.keyLength -= sizeof(quarryExtentKey.keyLength);
+	bool const isHFSPlus = (self.version == ImpBTreeVersionHFSPlusExtentsOverflow);
 //	ImpPrintf(@"Searching extents overflow file for fork type 0x%02x, file ID #%u, preceding block count %u", forkType, cnid, totalBlockCount);
 
 	ImpBTreeRecordKeyComparator _Nonnull const compareKey = ^ImpBTreeComparisonResult(void const *_Nonnull const foundKeyPtr) {
-		struct HFSExtentKey const *_Nonnull const foundExtentKeyPtr = foundKeyPtr;
-		if (quarryExtentKey.keyLength != L(foundExtentKeyPtr->keyLength)) {
-		  //These keys are incomparable.
-		  return ImpBTreeComparisonQuarryIsIncomparable;
+		//HFS and HFS+ use different key structures, but order them by the same fields.
+		HFSCatalogNodeID foundFileID;
+		u_int8_t foundForkType;
+		u_int32_t foundStartBlock;
+		if (isHFSPlus) {
+			struct HFSPlusExtentKey const *_Nonnull const foundExtentKeyPtr = foundKeyPtr;
+			if (L(foundExtentKeyPtr->keyLength) != kHFSPlusExtentKeyMaximumLength) {
+				//These keys are incomparable.
+				return ImpBTreeComparisonQuarryIsIncomparable;
+			}
+			foundFileID = L(foundExtentKeyPtr->fileID);
+			foundForkType = L(foundExtentKeyPtr->forkType);
+			foundStartBlock = L(foundExtentKeyPtr->startBlock);
+		} else {
+			struct HFSExtentKey const *_Nonnull const foundExtentKeyPtr = foundKeyPtr;
+			if (L(foundExtentKeyPtr->keyLength) != kHFSExtentKeyMaximumLength) {
+				//These keys are incomparable.
+				return ImpBTreeComparisonQuarryIsIncomparable;
+			}
+			foundFileID = L(foundExtentKeyPtr->fileID);
+			foundForkType = L(foundExtentKeyPtr->forkType);
+			foundStartBlock = L(foundExtentKeyPtr->startBlock);
 		}
 
-		if (quarryExtentKey.fileID < L(foundExtentKeyPtr->fileID)) {
-		  return ImpBTreeComparisonQuarryIsLesser;
+		if (cnid != foundFileID) {
+			return cnid < foundFileID ? ImpBTreeComparisonQuarryIsLesser : ImpBTreeComparisonQuarryIsGreater;
 		}
-		if (quarryExtentKey.fileID > L(foundExtentKeyPtr->fileID)) {
-		  return ImpBTreeComparisonQuarryIsGreater;
+		if ((u_int8_t)forkType != foundForkType) {
+			return (u_int8_t)forkType < foundForkType ? ImpBTreeComparisonQuarryIsLesser : ImpBTreeComparisonQuarryIsGreater;
 		}
-
-		u_int8_t const foundForkType = L(foundExtentKeyPtr->forkType);
-		if (quarryExtentKey.forkType < foundForkType) {
-		  return ImpBTreeComparisonQuarryIsLesser;
-		}
-		if (quarryExtentKey.forkType > foundForkType) {
-		  return ImpBTreeComparisonQuarryIsGreater;
-		}
-
-		if (quarryExtentKey.startBlock < L(foundExtentKeyPtr->startBlock)) {
-		  return ImpBTreeComparisonQuarryIsLesser;
-		}
-		if (quarryExtentKey.startBlock > L(foundExtentKeyPtr->startBlock)) {
-		  return ImpBTreeComparisonQuarryIsGreater;
+		if (totalBlockCount != foundStartBlock) {
+			return totalBlockCount < foundStartBlock ? ImpBTreeComparisonQuarryIsLesser : ImpBTreeComparisonQuarryIsGreater;
 		}
 
 		return ImpBTreeComparisonQuarryIsEqual;

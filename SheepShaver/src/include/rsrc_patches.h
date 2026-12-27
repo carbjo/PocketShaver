@@ -33,6 +33,9 @@ extern void PatchNativeResourceManager(void);
 extern void maybe_queue_nift_lock(uint32 type, uint32 h);
 extern void DrainPendingResourceLocks(void);
 
+// Forget handles and trap patches of the previous Mac OS session (called on every Mac OS reset)
+extern void RsrcPatchesReset(void);
+
 // Dump monitored 'nift' handle state from the illegal-instruction handler.
 // Host-side reads only, safe from any context.
 extern void RsrcLocksDumpOnCrash(void);

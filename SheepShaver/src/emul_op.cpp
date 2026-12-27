@@ -340,6 +340,20 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 			};
 			BUILD_SHEEPSHAVER_PROCEDURE(proc);
 			WriteMacInt32(0x1dfc, proc);
+
+			// NewWorld ROM 2.x and later leave it to a native library to set up the
+			// Time Manager variables. Our own Time Manager doesn't need them, but
+			// the Process Manager goes through the task queue when an application
+			// quits, so there must be an (empty) one.
+			if (ROMType == ROMTYPE_NEWWORLD && ReadMacInt32(0xb30) == 0xffffffff) {
+				M68kRegisters r;
+				r.d[0] = 0x1c;
+				Execute68kTrap(0xa71e, &r);		// NewPtrSysClear()
+				if (r.a[0]) {
+					WriteMacInt16(r.a[0] + 6, 0x18);
+					WriteMacInt32(0xb30, r.a[0]);
+				}
+			}
 			break;
 		}
 
@@ -359,6 +373,8 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 			EtherResetCachedAllocation();
 			ether_reset();
 			AudioReset();
+			RsrcPatchesReset();
+			PatchAfterStartupReset();
 #ifdef USE_SDL_AUDIO
 			PlayStartupSound();
 #endif
@@ -582,6 +598,15 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 			} else if (GestaltIsDefaultSoundOutputLookup(r->d[0], r->a[0], r->a[6])) {	// 'snhw'
 				r->a[0] = FOURCC('a','w','g','c');	// subtype our output component is registered with
 				r->d[0] = 0;					// noErr
+				r->a[1] = GestaltRtsStub();
+			} else if (r->d[0] == FOURCC('s','n','h','w')) {
+				// Everyone else must see 'awac', see GestaltIsDefaultSoundOutputLookup()
+				M68kRegisters r2 = *r;
+				Execute68k(GestaltHookOrig(), &r2);
+				r->d[0] = r2.d[0];
+				r->a[0] = r2.a[0];
+				if (r->d[0] == 0 && r->a[0] == FOURCC('a','w','g','c'))
+					r->a[0] = FOURCC('a','w','a','c');
 				r->a[1] = GestaltRtsStub();
 			} else {
 				r->a[1] = GestaltHookOrig();	// chain to stock _Gestalt (only A1 touched)

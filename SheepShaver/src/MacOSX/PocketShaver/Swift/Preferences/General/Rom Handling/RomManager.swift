@@ -24,7 +24,6 @@ class RomManager {
 	static let shared = RomManager()
 
 	private let extractedRomUrl = Storage.urlForDocumentFile(filename: ".extracted_rom")
-	private let tmpRomUrl = Storage.urlForDocumentFile(filename: ".tmp_rom")
 	let romUrl = Storage.urlForDocumentFile(filename: ".rom")
 
 	var hasRomFile: Bool {
@@ -43,49 +42,56 @@ class RomManager {
 	}
 
 	func didSelectMacOsInstallDiskCandidate(url: URL) async -> RomValidationResult {
-		let success = DiskFileExtractor.extractRom(fromDiskUrl: url, to: extractedRomUrl)
+		return extractAndStoreRom(fromDiskUrl: url)
+	}
 
-		guard success else {
+	/// Bootstraps with the ROM of the first of the given disks that has a compatible one.
+	func bootstrap(fromDiskUrls diskUrls: [URL]) async -> RomValidationResult {
+		var failure = RomValidationResult.invalidFile
+
+		for diskUrl in diskUrls {
+			let result = extractAndStoreRom(fromDiskUrl: diskUrl)
+			switch (result, failure) {
+			case (.success, _):
+				return result
+			case (.invalidFile, _):
+				break
+			case (_, .invalidFile):
+				// Report what's wrong with the first disk that does have a ROM
+				failure = result
+			default:
+				break
+			}
+		}
+
+		return failure
+	}
+
+	private func extractAndStoreRom(fromDiskUrl diskUrl: URL) -> RomValidationResult {
+		Storage.deleteIfExists(extractedRomUrl)
+		defer {
+			Storage.deleteIfExists(extractedRomUrl)
+		}
+
+		guard DiskFileExtractor.extractRom(fromDiskUrl: diskUrl, to: extractedRomUrl),
+			  let md5Hash = try? Storage.getFileMd5Hash(extractedRomUrl),
+			  let newWorldRomVersion = NewWorldRomVersion(md5hash: md5Hash) else {
 			return .invalidFile
 		}
 
-		return await didSelectRomCandidate(url: extractedRomUrl)
-	}
+		guard newWorldRomVersion.isBootstrapCompatible else {
+			return .incompatibleRom(newWorldRomVersion)
+		}
 
-	private func didSelectRomCandidate(url: URL) async -> RomValidationResult {
-		var error: NSError?
-		return await withCheckedContinuation { continuation in
-			NSFileCoordinator().coordinate(readingItemAt: url, error: &error) { srcURL in
-				do {
-					if FileManager.default.fileExists(atPath: tmpRomUrl.path) {
-						try FileManager.default.removeItem(at: tmpRomUrl)
-					}
-					try FileManager.default.moveItem(at: srcURL, to: tmpRomUrl)
-				} catch {
-					continuation.resume(returning: RomValidationResult.error(error))
-				}
-
-				guard let md5Hash = try? Storage.getFileMd5Hash(tmpRomUrl),
-					  let newWorldRomVersion = NewWorldRomVersion(md5hash: md5Hash) else {
-					continuation.resume(returning: RomValidationResult.invalidFile)
-					return
-				}
-
-				guard newWorldRomVersion.isBootstrapCompatible else {
-					continuation.resume(returning: RomValidationResult.incompatibleRom(newWorldRomVersion))
-					return
-				}
-
-				do {
-					if FileManager.default.fileExists(atPath: romUrl.path) {
-						try FileManager.default.removeItem(at: romUrl)
-					}
-					try FileManager.default.moveItem(at: tmpRomUrl, to: romUrl)
-					continuation.resume(returning: RomValidationResult.success)
-				} catch {
-					continuation.resume(returning: RomValidationResult.error(error))
-				}
+		do {
+			if hasRomFile {
+				_ = try FileManager.default.replaceItemAt(romUrl, withItemAt: extractedRomUrl)
+			} else {
+				try FileManager.default.moveItem(at: extractedRomUrl, to: romUrl)
 			}
+			return .success
+		} catch {
+			return .error(error)
 		}
 	}
 }
@@ -220,7 +226,9 @@ enum NewWorldRomVersion: String {
 
 	var isBootstrapCompatible: Bool {
 		switch self {
-		case .v110, .v112, .v115, .v120, .v121, .v140, .v160:
+		case .v110, .v112, .v115, .v120, .v121, .v140, .v160,
+				.v171, .v181, .v231, .v251, .v300, .v311, .v321, .v350, .v360,
+				.v370, .v380, .v390, .v461, .v491, .v521, .v531, .v551:
 			return true
 		default:
 			return false
@@ -230,7 +238,7 @@ enum NewWorldRomVersion: String {
 	var isInstallCompatible: Bool {
 		switch self {
 		case .v110, .v112, .v115, .v120, .v121, .v140, .v160,
-				.v181, .v231, .v251, .v300, .v311, .v321, .v350, .v360,
+				.v171, .v181, .v231, .v251, .v300, .v311, .v321, .v350, .v360,
 				.v370, .v380, .v390, .v461, .v491, .v521, .v531, .v551:
 			return true
 		default:

@@ -334,7 +334,7 @@ class PreferencesAdvancedBootstrapCell: UITableViewCell {
 	required init?(coder: NSCoder) { fatalError() }
 
 	func configure(with romDescription: String) {
-		titleLabel.attributedText = "PocketShaver is bootstrapped by an install disc identified as belonging to category <b>\(romDescription)</b>. Tap 'Select Mac OS install disc' if you want to redo bootstrapping with another install disc."
+		titleLabel.attributedText = "PocketShaver is bootstrapped with a ROM file identified as belonging to category <b>\(romDescription)</b>. Tap 'Select Mac OS install disc' if you want to redo bootstrapping with another install disc."
 			.withTagsReplaced(by: .init(boldAppearance: .init(font: .boldSystemFont(ofSize: 14), color: Colors.primaryText)))
 	}
 

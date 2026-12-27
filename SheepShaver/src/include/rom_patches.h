@@ -31,6 +31,7 @@ enum {
 	ROMTYPE_NEWWORLD
 };
 extern int ROMType;
+extern bool ROMNeedsEnabler;	// Flag: ROM relies on patches in the "Mac OS ROM" file (acting as System Enabler) for Mac OS 8.x
 
 extern bool DecodeROM(uint8 *data, uint32 size);
 extern bool PatchROM(void);
@@ -57,5 +58,12 @@ const uint32 DISPOSE_NIFT_PATCH_SPACE = 0x2fcf10;	// 68k thunk (10 bytes), after
 // jmp (a1) + rts. The handler points A1 at the stock _Gestalt (chain) or at the
 // rts at +4 (spoof, GestaltRtsStub()). The chain path clobbers only A1.
 const uint32 GESTALT_VM_PATCH_SPACE = 0x2fcf20;		// 68k thunk (6 bytes; rts at +4)
+
+// Replacement for _PMgrOp ($A085), returning an error. Only for ROMs that need a
+// System Enabler (ROMNeedsEnabler), see CheckLoad().
+const uint32 PMGR_OP_PATCH_SPACE = 0x2fd300;		// 68k routine (4 bytes)
+const uint32 PMGR_TABLE_PATCH_SPACE = 0x2fd340;		// Power Manager tables (0x1e4 bytes)
+const uint32 INSTALL_DRIVERS_PATCH_SPACE = 0x2fd540;	// 68k routine (8 bytes)
+const uint32 LEVEL1_INT_PATCH_SPACE = 0x2fd550;	// 68k level 1 interrupt entry (ROM 4.x and later)
 
 #endif
