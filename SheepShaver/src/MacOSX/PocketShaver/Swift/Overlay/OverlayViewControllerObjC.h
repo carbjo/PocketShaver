@@ -13,7 +13,7 @@ void objc_initOverlayViewController(void);
 #ifdef __cplusplus
 extern "C"
 #endif
-void objc_reportVideoSize(unsigned short width, unsigned short height, unsigned int depth);
+void objc_reportVideoSize(unsigned short width, unsigned short height);
 
 /// Reports the size of the area that takes touch input, when it isn't the whole screen
 /// that `UIScreen` reports.

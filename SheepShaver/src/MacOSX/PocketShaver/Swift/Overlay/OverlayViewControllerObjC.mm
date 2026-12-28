@@ -10,7 +10,6 @@
 #include "sysdeps.h"
 #include "adb.h"
 #include "math.h"
-#include "video.h"
 #import "MiscellaneousSettingsObjC.h"
 #import "MouseHapticFeedbackObjC.h"
 #import "ADBObjC.h"
@@ -63,21 +62,10 @@ void objc_reportInputAreaSize(double width, double height) {
 	configureInput();
 }
 
-void objc_reportVideoSize(unsigned short width, unsigned short height, unsigned int depth) {
+void objc_reportVideoSize(unsigned short width, unsigned short height) {
 	videoWidth = width;
 	videoHeight = height;
 	configureInput();
-
-	BOOL isClassicResolution = (width == 640 && height == 480) ||
-								(width == 800 && height == 600) ||
-								(width == 1024 && height == 768) ||
-								(width == 1152 && height == 870);
-	BOOL isJaggyCursorResolution = !isClassicResolution &&
-							(depth == APPLE_8_BIT || depth == APPLE_16_BIT);
-
-	if (isJaggyCursorResolution) {
-		[LocalNotificationObjCProxy sendJaggyCursorResolutionSelected];
-	}
 }
 
 void objc_reportRelativeMouseModeEnabled() {
