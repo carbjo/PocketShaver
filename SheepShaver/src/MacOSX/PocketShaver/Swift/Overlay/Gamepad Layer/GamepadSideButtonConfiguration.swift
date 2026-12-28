@@ -48,8 +48,8 @@ enum GamepadSideButtonLayout: String, CaseIterable {
 
 	func centerXOffset(isLandscapeLeft: Bool) -> CGFloat {
 		let safeAreaInset: CGFloat
-		if UIApplication.safeAreaInsets.left > 0 {
-			safeAreaInset = UIApplication.safeAreaInsets.left
+		if GamepadArea.safeAreaInsets.left > 0 {
+			safeAreaInset = GamepadArea.safeAreaInsets.left
 		} else {
 			// Thumbnail mode
 			safeAreaInset = 62

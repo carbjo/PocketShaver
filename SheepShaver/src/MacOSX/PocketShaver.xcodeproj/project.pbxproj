@@ -101,6 +101,8 @@
 		C7D5F1092FA0000000A1B2C3 /* TwoFingerSteeringExerciseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F1082FA0000000A1B2C3 /* TwoFingerSteeringExerciseView.swift */; };
 		C7D5F10B2FA0000000A1B2C3 /* TwoFingerSteeringDesktopView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F10A2FA0000000A1B2C3 /* TwoFingerSteeringDesktopView.swift */; };
 		C7D5F10D2FA0000000A1B2C3 /* TwoFingerSteeringSimulator.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F10C2FA0000000A1B2C3 /* TwoFingerSteeringSimulator.swift */; };
+		C7D5F2012FA1000000A1B2C3 /* HalfClosedMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F2002FA1000000A1B2C3 /* HalfClosedMode.swift */; };
+		C7D5F2032FA1000000A1B2C3 /* HalfClosedObjC.mm in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F2022FA1000000A1B2C3 /* HalfClosedObjC.mm */; };
 		C7D5F10F2FA0000000A1B2C3 /* HoverSteeringRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F10E2FA0000000A1B2C3 /* HoverSteeringRules.swift */; };
 		C70B65E52E7A7BEA0039680A /* MiscellaneousSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C70B65E42E7A7BE40039680A /* MiscellaneousSettings.swift */; };
 		C70F32732ECB76920079A3D4 /* LinkLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C70F32722ECB76900079A3D4 /* LinkLabel.swift */; };
@@ -733,6 +735,9 @@
 		C7D5F1082FA0000000A1B2C3 /* TwoFingerSteeringExerciseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwoFingerSteeringExerciseView.swift; sourceTree = "<group>"; };
 		C7D5F10A2FA0000000A1B2C3 /* TwoFingerSteeringDesktopView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwoFingerSteeringDesktopView.swift; sourceTree = "<group>"; };
 		C7D5F10C2FA0000000A1B2C3 /* TwoFingerSteeringSimulator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwoFingerSteeringSimulator.swift; sourceTree = "<group>"; };
+		C7D5F2002FA1000000A1B2C3 /* HalfClosedMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HalfClosedMode.swift; sourceTree = "<group>"; };
+		C7D5F2022FA1000000A1B2C3 /* HalfClosedObjC.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = HalfClosedObjC.mm; sourceTree = "<group>"; };
+		C7D5F2042FA1000000A1B2C3 /* HalfClosedObjC.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = HalfClosedObjC.h; sourceTree = "<group>"; };
 		C7D5F10E2FA0000000A1B2C3 /* HoverSteeringRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoverSteeringRules.swift; sourceTree = "<group>"; };
 		C70B65E42E7A7BE40039680A /* MiscellaneousSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiscellaneousSettings.swift; sourceTree = "<group>"; };
 		C70F32702ECAF8CE0079A3D4 /* audio_sdl.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = audio_sdl.h; sourceTree = "<group>"; };
@@ -1962,6 +1967,16 @@
 			path = Bonjour;
 			sourceTree = "<group>";
 		};
+		C7D5F2052FA1000000A1B2C3 /* Half closed */ = {
+			isa = PBXGroup;
+			children = (
+				C7D5F2002FA1000000A1B2C3 /* HalfClosedMode.swift */,
+				C7D5F2042FA1000000A1B2C3 /* HalfClosedObjC.h */,
+				C7D5F2022FA1000000A1B2C3 /* HalfClosedObjC.mm */,
+			);
+			path = "Half closed";
+			sourceTree = "<group>";
+		};
 		C790E8712F055D3C00B784A6 /* ADB */ = {
 			isa = PBXGroup;
 			children = (
@@ -2185,6 +2200,7 @@
 				C73660EB2E3647600055AA91 /* Gamepad Layer */,
 				C73660EC2E36478B0055AA91 /* Hidden input field */,
 				C790E8712F055D3C00B784A6 /* ADB */,
+				C7D5F2052FA1000000A1B2C3 /* Half closed */,
 				C7E2AFBA2E16C57900CF50D4 /* OverlayViewControllerObjC.h */,
 				C7E2AFB82E16C55500CF50D4 /* OverlayViewControllerObjC.mm */,
 			);
@@ -3006,6 +3022,8 @@
 				C7D5F10B2FA0000000A1B2C3 /* TwoFingerSteeringDesktopView.swift in Sources */,
 				C7D5F10D2FA0000000A1B2C3 /* TwoFingerSteeringSimulator.swift in Sources */,
 				C7D5F10F2FA0000000A1B2C3 /* HoverSteeringRules.swift in Sources */,
+				C7D5F2012FA1000000A1B2C3 /* HalfClosedMode.swift in Sources */,
+				C7D5F2032FA1000000A1B2C3 /* HalfClosedObjC.mm in Sources */,
 				E204B96528BC3EBE0081FDCA /* strlcpy.c in Sources */,
 				C74035B82EE096600045B9C6 /* MiscellaneousSettingsObjCCppHeader.h in Sources */,
 				E204B96628BC3EBE0081FDCA /* sys_unix.cpp in Sources */,

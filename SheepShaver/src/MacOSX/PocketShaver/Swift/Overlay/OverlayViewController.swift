@@ -36,12 +36,32 @@ public class OverlayViewController: UIViewController {
 		return view
 	}()
 
+	/// Ignores touches on the half without touch input while half closed.
+	private lazy var inertTouchView: InertTouchView = {
+		let view = InertTouchView.withoutConstraints()
+		view.isHidden = true
+		return view
+	}()
+
+	private lazy var fullScreenConstraints = [
+		gestureInputView.topAnchor.constraint(equalTo: view.topAnchor),
+		gestureInputView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+	]
+	private lazy var upperHalfConstraints = [
+		gestureInputView.topAnchor.constraint(equalTo: view.topAnchor),
+		gestureInputView.bottomAnchor.constraint(equalTo: view.centerYAnchor)
+	]
+	private lazy var lowerHalfConstraints = [
+		gestureInputView.topAnchor.constraint(equalTo: view.centerYAnchor),
+		gestureInputView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+	]
+
 	private lazy var dragInteractionModel: DragInteractionModel = {
 		.init(
 			fetchState: { [weak self] in
 				Self.globalState
 			}, fetchFrameSize: { [weak self] in
-				self?.view.bounds.size ?? .zero
+				self?.inputAreaSize ?? .zero
 			}, transformMainGamepadLayoutView: { [weak self] transform in
 				self?.transformMainGamepadLayoutView(transform)
 			}, transformAllGamepadLayoutViews: { [weak self] transform in
@@ -155,6 +175,13 @@ public class OverlayViewController: UIViewController {
 	private var lastAppliedSDLTransform: CGAffineTransform = .identity
 	private var sdlOffsetTransform: CGAffineTransform = .identity
 	private var laidOutSize: CGSize = .zero
+	private var isLaidOutHalfClosed = false
+	private var needsKeyboardOffset = false
+
+	/// Size of the area that takes touch input and shows the gamepad.
+	private var inputAreaSize: CGSize {
+		HalfClosedMode.shared.isActive ? HalfClosedMode.shared.halfSize : view.bounds.size
+	}
 	private var informationPositionConstraint: NSLayoutConstraint?
 
 	public override func viewDidLoad() {
@@ -182,6 +209,17 @@ public class OverlayViewController: UIViewController {
 
 		listenToChanges()
 
+		if UIDevice.isIPhoneDuo {
+			objc_observeHingeState(view) { [weak self] hingeState in
+				HalfClosedMode.shared.set(hingeState: hingeState)
+				self?.updateHalfClosedMode()
+			}
+			UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+			NotificationCenter.default.addObserver(self, selector: #selector(deviceOrientationDidChange), name: UIDevice.orientationDidChangeNotification, object: nil)
+			NotificationCenter.default.addObserver(self, selector: #selector(textEditingDidBegin), name: UITextField.textDidBeginEditingNotification, object: nil)
+			NotificationCenter.default.addObserver(self, selector: #selector(textEditingDidEnd), name: UITextField.textDidEndEditingNotification, object: nil)
+		}
+
 		if UIDevice.deviceType == .mac {
 			// Needed to avoid macOS "alert sound" at every keystroke
 			// OverlayViewController will ignore the actual key input since
@@ -195,7 +233,7 @@ public class OverlayViewController: UIViewController {
 
 		if !Self.hideGamepad {
 			if state == .normal || state == .showingKeyboard {
-				gamepadLayerView.transform = .init(translationX: 0, y: -view.bounds.size.height)
+				gamepadLayerView.transform = .init(translationX: 0, y: -inputAreaSize.height)
 			}
 		}
 
@@ -215,6 +253,7 @@ public class OverlayViewController: UIViewController {
 	}
 
 	private func setupViews() {
+		view.addSubview(inertTouchView)
 		view.addSubview(gestureInputView)
 		gestureInputView.addSubview(hiddenInputField)
 		addGamepadLayerViews()
@@ -225,11 +264,15 @@ public class OverlayViewController: UIViewController {
 
 		let informationPosition = informationView.centerYAnchor.constraint(equalTo: view.centerYAnchor)
 		informationPositionConstraint = informationPosition
+		NSLayoutConstraint.activate(fullScreenConstraints)
 		NSLayoutConstraint.activate([
+			inertTouchView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+			inertTouchView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+			inertTouchView.topAnchor.constraint(equalTo: view.topAnchor),
+			inertTouchView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
 			gestureInputView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
 			gestureInputView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-			gestureInputView.topAnchor.constraint(equalTo: view.topAnchor),
-			gestureInputView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
 			hiddenInputField.centerXAnchor.constraint(equalTo: view.centerXAnchor),
 			hiddenInputField.bottomAnchor.constraint(equalTo: view.topAnchor, constant: -3000),
@@ -396,7 +439,7 @@ public class OverlayViewController: UIViewController {
 			if allowHiddenInputFieldResponserResignation {
 				hiddenInputField.resignFirstResponder()
 			}
-			transformAllGamepadLayoutViews(.init(translationX: 0, y: -view.bounds.size.height))
+			transformAllGamepadLayoutViews(.init(translationX: 0, y: -inputAreaSize.height))
 			gestureInputView.set(state: state)
 			gamepadLayerView.isUserInteractionEnabled = false
 		case .showingGamepad:
@@ -406,7 +449,7 @@ public class OverlayViewController: UIViewController {
 			gamepadLayerView.isUserInteractionEnabled = true
 		case .showingKeyboard:
 			_ = hiddenInputField.becomeFirstResponder()
-			transformAllGamepadLayoutViews(.init(translationX: 0, y: -view.bounds.size.height))
+			transformAllGamepadLayoutViews(.init(translationX: 0, y: -inputAreaSize.height))
 			gestureInputView.set(state: state)
 			gamepadLayerView.isUserInteractionEnabled = false
 		case .editingGamepad:
@@ -416,7 +459,147 @@ public class OverlayViewController: UIViewController {
 			gamepadLayerView.isUserInteractionEnabled = true
 		}
 
+		applyHalfClosedLayout()
+
 		inputInteractionModel.handleKeyboardShown(state == .showingKeyboard)
+	}
+
+	/// When the keyboard is shown or hidden during a rotation or fold, SDL sets the frame of
+	/// its view from the orientation before the rotation, leaving width and height swapped,
+	/// and without regard to our keyboard offset, leaving the view displaced.
+	private func correctSDLViewPlacementIfNeeded() {
+		guard UIDevice.isIPhoneDuo,
+			  let sdlView = view.superview,
+			  let windowSize = view.window?.bounds.size else {
+			return
+		}
+
+		// Unlike the frame, bounds and center don't depend on the keyboard offset
+		if sdlView.bounds.size != windowSize {
+			sdlView.bounds.size = windowSize
+		}
+		let center = CGPoint(x: windowSize.width / 2, y: windowSize.height / 2)
+		if sdlView.center != center {
+			sdlView.center = center
+		}
+	}
+
+	/// SDL brings up the keyboard for a text field of its own when it is notified about
+	/// keyboard changes, which iOS does when the device is folded or turned.
+	private func disableSDLTextFieldIfNeeded() {
+		guard UIDevice.isIPhoneDuo else { return }
+
+		for case let textField as UITextField in view.superview?.subviews ?? [] where textField.isEnabled {
+			textField.isEnabled = false
+		}
+	}
+
+	private func updateHalfClosedMode() {
+		// Behind the preferences, for instance. Updated again when the view returns.
+		guard let window = view.window, let windowScene = window.windowScene else { return }
+
+		let mode = HalfClosedMode.shared
+		let wasActive = mode.isActive
+		let allowedPortrait = mode.allowsPortrait
+
+		mode.update(
+			// When turned sideways, the window doesn't have the size that iOS gave it
+			for: window.transform.a == 0 ? windowScene.coordinateSpace.bounds.size : window.bounds.size,
+			orientation: windowScene.interfaceOrientation
+		)
+
+		if mode.allowsPortrait != allowedPortrait {
+			objc_setAllowsPortraitDuringEmulation(mode.allowsPortrait)
+			if #available(iOS 16.0, *) {
+				window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+				// The landscape request made at boot applies until it is replaced
+				windowScene.requestGeometryUpdate(.iOS(
+					interfaceOrientations: mode.allowsPortrait ? [.landscape, .portrait] : .landscape
+				))
+			}
+		}
+
+		turnWindowIfNeeded(window, in: windowScene)
+
+		if mode.isActive != wasActive {
+			// The keyboard doesn't cover the emulated screen when half closed
+			transformSDLContainerView(.identity)
+			dragInteractionModel.resetSdlViewVerticalOffset()
+			applyHalfClosedLayout()
+			// The offset depends on the height, so wait for the view to be back in landscape
+			needsKeyboardOffset = !mode.isActive && state == .showingKeyboard
+		} else if mode.isActive {
+			applyHalfClosedLayout()
+		}
+	}
+
+	/// Turns everything but the keyboard, including dialogs and touch locations.
+	private func turnWindowIfNeeded(_ window: UIWindow, in windowScene: UIWindowScene) {
+		let mode = HalfClosedMode.shared
+		guard window.transform != mode.windowTransform || mode.isWindowTurnedSideways else { return }
+
+		let sceneBounds = windowScene.coordinateSpace.bounds
+		let size = mode.isWindowTurnedSideways ?
+			CGSize(width: sceneBounds.height, height: sceneBounds.width) : sceneBounds.size
+		let center = CGPoint(x: sceneBounds.midX, y: sceneBounds.midY)
+
+		if window.transform != mode.windowTransform {
+			window.transform = mode.windowTransform
+		}
+		if window.bounds.size != size {
+			window.bounds.size = size
+		}
+		if window.center != center {
+			window.center = center
+		}
+	}
+
+	private func applyHalfClosedLayout() {
+		let isActive = HalfClosedMode.shared.isActive
+		// The keyboard covers most of the lower half, so point directly at the emulated
+		// screen while typing.
+		let usesUpperHalf = isActive && state == .showingKeyboard
+		let constraints = !isActive ? fullScreenConstraints :
+			usesUpperHalf ? upperHalfConstraints : lowerHalfConstraints
+
+		if !constraints[0].isActive || !constraints[1].isActive {
+			NSLayoutConstraint.deactivate(fullScreenConstraints + upperHalfConstraints + lowerHalfConstraints)
+			NSLayoutConstraint.activate(constraints)
+		}
+		// Keeps a hidden gamepad from showing on top of the emulated screen
+		gestureInputView.clipsToBounds = isActive
+		inertTouchView.isHidden = !isActive
+		placeKeyboardAccessoryView()
+
+		if isActive {
+			// iOS doesn't deliver touches where nothing is drawn, as on the lower half
+			view.window?.backgroundColor = .black
+			objc_enableHalfClosedLayout(usesUpperHalf ? .upperHalf : .lowerHalf)
+		} else {
+			objc_disableHalfClosedLayout()
+		}
+	}
+
+	private func placeKeyboardAccessoryView() {
+		hiddenInputField.placeAccessoryView(in: HalfClosedMode.shared.isActive ? view : nil)
+	}
+
+	private func offsetSDLViewForKeyboard() {
+		guard !HalfClosedMode.shared.isActive,
+			  MiscellaneousSettings.current.keyboardAutoOffsetSetting != .top else {
+			return
+		}
+
+		let screenHeight = view.bounds.height
+		let offset: CGFloat = MiscellaneousSettings.current.keyboardAutoOffsetSetting == .middle ?
+		-screenHeight * (2/5) :
+		-screenHeight * (2/3)
+
+		let transform = CGAffineTransform(translationX: 0, y: offset)
+		dragInteractionModel.set(sdlViewVerticalOffset: offset)
+		UIView.animate(withDuration: 0.11) {
+			self.transformSDLContainerView(transform)
+		}
 	}
 
 	private func transitionToUpcomingGamepadConfig() {
@@ -477,9 +660,9 @@ public class OverlayViewController: UIViewController {
 					case .none:
 						self.transition(to: result.state)
 					case .next:
-						self.transformAllGamepadLayoutViews(.init(translationX: -self.view.bounds.size.width, y: 0))
+						self.transformAllGamepadLayoutViews(.init(translationX: -self.inputAreaSize.width, y: 0))
 					case .previous:
-						self.transformAllGamepadLayoutViews(.init(translationX: self.view.bounds.size.width, y: 0))
+						self.transformAllGamepadLayoutViews(.init(translationX: self.inputAreaSize.width, y: 0))
 					}
 				},
 				completion: { [weak self] _ in
@@ -489,24 +672,15 @@ public class OverlayViewController: UIViewController {
 						gamepadLayerView.load(config: gamepadConfig)
 					}
 
-					if result.state == .showingKeyboard,
-					   MiscellaneousSettings.current.keyboardAutoOffsetSetting != .top {
-						let screenHeight = self.view.bounds.height
-						let offset: CGFloat = MiscellaneousSettings.current.keyboardAutoOffsetSetting == .middle ?
-						-screenHeight * (2/5) :
-						-screenHeight * (2/3)
-
-						let transform = CGAffineTransform(translationX: 0, y: offset)
-						dragInteractionModel.set(sdlViewVerticalOffset: offset)
-						UIView.animate(withDuration: 0.11) {
-							self.transformSDLContainerView(transform)
-						}
+					if result.state == .showingKeyboard {
+						offsetSDLViewForKeyboard()
 					}
 				}
 			)
 		}
 
 		gestureInputView.reportTwoFingerDragProgress = { [weak self] delta in
+			guard !HalfClosedMode.shared.isActive else { return }
 			self?.dragInteractionModel.handleTwoFingerDragProgress(delta)
 		}
 
@@ -530,6 +704,13 @@ public class OverlayViewController: UIViewController {
 			}
 		}
 
+		gestureInputView.didCancelTwoFingerGesture = { [weak self] in
+			guard let self else { return }
+			// Otherwise the mouse button stays down
+			inputInteractionModel.handleFinishTwoFingerGesture(isCancelled: true)
+			dragInteractionModel.handleFinishTwoFingerGesture()
+		}
+
 		dragInteractionModel.hasDraggedSecondFingerOverThreshold = { [weak self] result in
 			self?.inputInteractionModel.handleSecondFingerReleaseResultIfEligible(result)
 		}
@@ -550,6 +731,8 @@ public class OverlayViewController: UIViewController {
 			return
 		}
 
+		correctSDLViewPlacementIfNeeded()
+
 		// UIKit owns the root view's rotation. Apply only our keyboard translation
 		// on top of it; returning to normal must never reset that rotation.
 		// UIKit can replace the root transform during a rotation while the keyboard
@@ -566,6 +749,9 @@ public class OverlayViewController: UIViewController {
 
 	public override func viewDidLayoutSubviews() {
 		super.viewDidLayoutSubviews()
+		correctSDLViewPlacementIfNeeded()
+		disableSDLTextFieldIfNeeded()
+		updateHalfClosedMode()
 		informationPositionConstraint?.constant = -view.bounds.height / 4
 		if let sdlView = view.superview, transformedSDLView === sdlView {
 			let offset: CGAffineTransform
@@ -580,13 +766,24 @@ public class OverlayViewController: UIViewController {
 				transformSDLContainerView(offset)
 			}
 		}
-		guard laidOutSize != view.bounds.size else { return }
+		let isHalfClosed = HalfClosedMode.shared.isActive
+		guard laidOutSize != view.bounds.size || isLaidOutHalfClosed != isHalfClosed else { return }
 		if laidOutSize != .zero, !Self.hideGamepad {
 			rebuildGamepadLayerViews()
 		}
 		laidOutSize = view.bounds.size
+		isLaidOutHalfClosed = isHalfClosed
+		if UIDevice.isIPhoneDuo {
+			objc_reportInputAreaSize(inputAreaSize.width, inputAreaSize.height)
+		}
 		if state == .normal || state == .showingKeyboard {
-			transformAllGamepadLayoutViews(.init(translationX: 0, y: -view.bounds.height))
+			transformAllGamepadLayoutViews(.init(translationX: 0, y: -inputAreaSize.height))
+		}
+		if state != .showingKeyboard {
+			needsKeyboardOffset = false
+		} else if needsKeyboardOffset, view.bounds.width > view.bounds.height {
+			// Stays set, since closing the device passes the size of the inner screen
+			offsetSDLViewForKeyboard()
 		}
 	}
 
@@ -899,6 +1096,26 @@ public class OverlayViewController: UIViewController {
 	}
 
 	@objc
+	private func deviceOrientationDidChange() {
+		HalfClosedMode.shared.deviceOrientationDidChange()
+		updateHalfClosedMode()
+	}
+
+	// iOS also notifies about the keyboard when turning the device without it on screen,
+	// so go by the text fields.
+	@objc
+	private func textEditingDidBegin() {
+		HalfClosedMode.shared.isEditingText = true
+		updateHalfClosedMode()
+	}
+
+	@objc
+	private func textEditingDidEnd() {
+		HalfClosedMode.shared.isEditingText = false
+		updateHalfClosedMode()
+	}
+
+	@objc
 	private func keyboardWillChangePosition(notification: NSNotification) {
 		if let keyboardFrame: NSValue = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue {
 			hiddenInputField.reportKeyboardWillChangePosition(keyboardFrame.cgRectValue)
@@ -909,6 +1126,15 @@ public class OverlayViewController: UIViewController {
 	private func keyboardDidChangePosition(notification: NSNotification) {
 		if let keyboardFrame: NSValue = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue {
 			hiddenInputField.reportKeyboardDidChangePosition(keyboardFrame.cgRectValue)
+		}
+
+		// Turned while the keyboard was hidden behind for instance the settings
+		if let presentedViewController, presentedViewController.isBeingDismissed {
+			presentedViewController.transitionCoordinator?.animate(alongsideTransition: nil) { [weak self] _ in
+				self?.placeKeyboardAccessoryView()
+			}
+		} else {
+			placeKeyboardAccessoryView()
 		}
 	}
 }
@@ -988,6 +1214,14 @@ extension OverlayViewController {
 
 	// No-op implementation so that key strokes on macOS does not result in "alert sound"
 	public override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {}
+}
+
+private class InertTouchView: UIView {
+	// Not forwarding to super keeps the touches from reaching SDL's view
+	override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {}
+	override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {}
+	override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {}
+	override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {}
 }
 
 extension OverlayViewController: PerformanceCounterDelegate {

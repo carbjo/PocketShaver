@@ -16,6 +16,13 @@ class HiddenInputField: UITextField {
 
 	private(set) var isReacquiringKeyboard = false
 
+	private let accessoryView: HiddenInputFieldKeyboardAccessoryView
+
+	/// Set while the accessory view is placed in a view of ours, instead of by iOS.
+	private weak var accessoryContainer: UIView?
+	private var accessoryConstraints = [NSLayoutConstraint]()
+	private var hasMovedAccessoryView = false
+
 	init(
 		inputInteractionModel: InputInteractionModel,
 		didTapClipboardHostToGuestButton: @escaping (() -> Void),
@@ -24,6 +31,14 @@ class HiddenInputField: UITextField {
 		didTapDismissKeyboardButton: @escaping (() -> Void),
 		hiddenInputFieldDelegate: HiddenInputFieldDelegate
 	) {
+		accessoryView = HiddenInputFieldKeyboardAccessoryView(
+			inputInteractionModel: inputInteractionModel,
+			didTapClipboardHostToGuestButton: didTapClipboardHostToGuestButton,
+			didTapClipboardGuestToHostButton: didTapClipboardGuestToHostButton,
+			didTapPreferencesButton: didTapPreferencesButton,
+			didTapDismissKeyboardButton: didTapDismissKeyboardButton
+		)
+
 		super.init(frame: .zero)
 
 		translatesAutoresizingMaskIntoConstraints = false
@@ -33,13 +48,6 @@ class HiddenInputField: UITextField {
 		spellCheckingType = .no
 		isHidden = true
 		delegate = hiddenInputFieldDelegate
-		let accessoryView = HiddenInputFieldKeyboardAccessoryView(
-			inputInteractionModel: inputInteractionModel,
-			didTapClipboardHostToGuestButton: didTapClipboardHostToGuestButton,
-			didTapClipboardGuestToHostButton: didTapClipboardGuestToHostButton,
-			didTapPreferencesButton: didTapPreferencesButton,
-			didTapDismissKeyboardButton: didTapDismissKeyboardButton
-		)
 		if UIDevice.deviceType != .mac {
 			inputAccessoryView = accessoryView
 		}
@@ -47,18 +55,72 @@ class HiddenInputField: UITextField {
 	
 	required init?(coder: NSCoder) { fatalError() }
 
+	/// Places the accessory view just below the middle (the fold) of `container`, or lets
+	/// iOS place it if nil. On a half closed iPhone Duo iOS keeps it above the fold, where
+	/// it would cover the emulated screen. The keyboard frames iOS reports then don't match
+	/// the visible keyboard, so they can't be used for placing it.
+	func placeAccessoryView(in container: UIView?) {
+		guard UIDevice.deviceType != .mac,
+			  container !== accessoryContainer else {
+			return
+		}
+
+		// iOS hides the keyboard behind for instance the settings, and crashes when bringing
+		// it back if the accessory view has been moved meanwhile.
+		guard !isFirstResponder || !isCoveredByModal else {
+			return
+		}
+
+		accessoryContainer = container
+		hasMovedAccessoryView = isFirstResponder
+		NSLayoutConstraint.deactivate(accessoryConstraints)
+		accessoryConstraints = []
+		// There is nothing to avoid on the sides below the fold
+		accessoryView.followsSafeArea = container == nil
+
+		if let container {
+			inputAccessoryView = nil
+			reloadInputViews()
+
+			accessoryView.translatesAutoresizingMaskIntoConstraints = false
+			container.addSubview(accessoryView)
+			accessoryConstraints = [
+				accessoryView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+				accessoryView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+				// The margin iOS keeps to the fold
+				accessoryView.topAnchor.constraint(equalTo: container.centerYAnchor, constant: 20),
+				accessoryView.heightAnchor.constraint(equalToConstant: 44)
+			]
+			NSLayoutConstraint.activate(accessoryConstraints)
+			accessoryView.alpha = isFirstResponder ? 1 : 0
+		} else {
+			accessoryView.removeFromSuperview()
+			accessoryView.alpha = 1
+			inputAccessoryView = accessoryView
+			reloadInputViews()
+		}
+	}
+
+	private var isCoveredByModal: Bool {
+		window?.rootViewController?.presentedViewController != nil
+	}
+
+	func setAccessoryViewAlpha(_ alpha: CGFloat) {
+		accessoryView.alpha = alpha
+	}
+
 	func reportKeyboardWillChangePosition(_ keyboardRect: CGRect) {
-		guard let inputAccessoryView,
+		guard UIDevice.deviceType != .mac,
 			  keyboardRect != lastKeyboardRect else {
 			return
 		}
 
 		if !isDocked(keyboardRect) {
 			// To avoid the user seing a jumping special key bar. Will be faded in again.
-			inputAccessoryView.alpha = 0
+			accessoryView.alpha = 0
 		} else if keyboardRect.height < 80 {
 			// To prevent displaying software keyboard when using hardware keyboard. Will not be faded in again.
-			inputAccessoryView.alpha = 0
+			accessoryView.alpha = 0
 		}
 	}
 
@@ -73,6 +135,11 @@ class HiddenInputField: UITextField {
 		cancelHardwareKeyboardCheck()
 
 		guard let inputAccessoryView else {
+			if accessoryContainer != nil, isFirstResponder, isDocked(keyboardRect) {
+				UIView.animate(withDuration: 0.2) {
+					self.accessoryView.alpha = 1
+				}
+			}
 			return
 		}
 
@@ -104,13 +171,15 @@ class HiddenInputField: UITextField {
 			hardwareKeyboardCheck = nil
 
 			guard isFirstResponder,
+				  !isCoveredByModal,
 				  let lastKeyboardRect,
 				  lastKeyboardRect.height <= 80 else {
 				return
 			}
 
-			if hasMovedToAnotherScreen {
-				// Collapsed by the move to another screen, not by a hardware keyboard.
+			if hasMovedToAnotherScreen || hasMovedAccessoryView {
+				// Collapsed by the move to another screen, or by turning into or out of the
+				// half closed layout, not by a hardware keyboard.
 				reacquireKeyboard()
 				return
 			}
@@ -130,6 +199,7 @@ class HiddenInputField: UITextField {
 		let didBecomeFirstResponder = super.becomeFirstResponder()
 		if didBecomeFirstResponder {
 			keyboardScreen = currentScreen
+			hasMovedAccessoryView = false
 		}
 		return didBecomeFirstResponder
 	}

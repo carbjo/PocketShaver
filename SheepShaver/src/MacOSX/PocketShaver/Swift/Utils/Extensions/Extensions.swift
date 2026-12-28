@@ -32,7 +32,12 @@ extension NSObject {
 
 extension UIScreen {
 	static var isPortraitMode: Bool {
-		main.bounds.height > main.bounds.width
+		// On the unfolded iPhone Duo, `main` doesn't follow the interface orientation. Half
+		// closed, the interface is in portrait but each half is laid out as in landscape.
+		if objc_is_emulation_landscape(), hostScreen != main {
+			return false
+		}
+		return main.bounds.height > main.bounds.width
 	}
 
 	static var hasNotch: Bool {

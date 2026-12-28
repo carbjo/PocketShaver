@@ -237,6 +237,22 @@ void *MetalCompositorGetGammaIdentityBuffer(void);
 void MetalCompositorRefreshPresentRect(void);
 void MetalCompositorGetPresentRect(int *out_x, int *out_y, int *out_w, int *out_h);
 
+/*
+ * iPhone Duo standing half closed: the picture is on the upper half of the
+ * window, and touches on one of the halves map to all of it.
+ */
+typedef enum {
+	kHalfClosedLayoutOff            = 0,
+	kHalfClosedLayoutTouchLowerHalf = 1,
+	kHalfClosedLayoutTouchUpperHalf = 2
+} HalfClosedLayout;
+
+/* Main thread only. Call again when the window size changes. */
+void MetalCompositorSetHalfClosedLayout(HalfClosedLayout layout);
+
+/* Any thread. The vertical part of a window that touches are mapped from. */
+void MetalCompositorGetTouchRange(int window_height, int *out_y, int *out_h);
+
 
 #ifdef __cplusplus
 }
