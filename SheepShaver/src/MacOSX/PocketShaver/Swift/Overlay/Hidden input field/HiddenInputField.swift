@@ -60,8 +60,11 @@ class HiddenInputField: UITextField {
 	/// it would cover the emulated screen. The keyboard frames iOS reports then don't match
 	/// the visible keyboard, so they can't be used for placing it.
 	func placeAccessoryView(in container: UIView?) {
+		// When folding with the keyboard open, iOS can remove the view after it was moved here
+		let isRemoved = container != nil && accessoryView.superview !== container
+
 		guard UIDevice.deviceType != .mac,
-			  container !== accessoryContainer else {
+			  container !== accessoryContainer || isRemoved else {
 			return
 		}
 
@@ -232,6 +235,10 @@ class HiddenInputField: UITextField {
 	/// That is not necessarily `UIScreen.main`: on the unfolded iPhone Duo, `main` is
 	/// the cover screen while the app (and keyboard) is on the inner screen.
 	private func isDocked(_ keyboardRect: CGRect) -> Bool {
-		return keyboardRect.maxY == currentScreen.bounds.height
+		let screenSize = currentScreen.bounds.size
+		// The keyboard is turned along with our window
+		let height = HalfClosedMode.shared.isWindowTurnedSideways ? screenSize.width : screenSize.height
+		// Turning it leaves rounding errors
+		return abs(keyboardRect.maxY - height) < 0.5
 	}
 }

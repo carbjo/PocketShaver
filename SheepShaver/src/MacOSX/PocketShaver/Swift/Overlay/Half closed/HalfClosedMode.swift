@@ -29,8 +29,12 @@ final class HalfClosedMode {
 
 	private(set) var allowsPortrait = false
 
-	/// Text is edited with the iOS keyboard, which can't be turned along with the window.
+	/// Text is edited with the iOS keyboard.
 	var isEditingText = false
+
+	/// Whether the iOS keyboard can be turned along with our window. If not, neither is
+	/// turned while editing text.
+	var canTurnKeyboard = true
 
 	/// How the window should be turned from how iOS places it.
 	private(set) var windowTransform: CGAffineTransform = .identity
@@ -91,7 +95,7 @@ final class HalfClosedMode {
 		}
 
 		// Written out to avoid the rounding errors of a rotation
-		if !allowsPortrait || !isHeldUpsideDown || isEditingText {
+		if !allowsPortrait || !isHeldUpsideDown || (isEditingText && !canTurnKeyboard) {
 			windowTransform = .identity
 		} else if isPortrait {
 			windowTransform = .init(a: -1, b: 0, c: 0, d: -1, tx: 0, ty: 0)
