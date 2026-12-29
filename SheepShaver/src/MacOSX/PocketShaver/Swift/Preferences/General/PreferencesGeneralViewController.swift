@@ -10,7 +10,6 @@ import Combine
 
 class PreferencesGeneralViewController: PreferencesTableViewController {
 	enum Section {
-		case setupInstructions
 		case bootstrap
 		case welcome
 		case disks
@@ -25,9 +24,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 	}
 
 	enum Row: Hashable {
-		// setupInstructions
-		case setupInstructions
-
 		// bootstrap
 		case bootstrap
 		case bootstrapError
@@ -62,14 +58,13 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		// audio
 		case audioEnabledToggle
 		case audioMuteInSilentModeToggle
-		case audioInformation(showsSilentModeNote: Bool)
+		case audioInformation
 
 		// hints
 		case hintsToggle
 		case hintsInformation
 
 		// resources
-		case resourcesSetupInstuctions
 		case resourcesBootstrapCompatiblityList
 		case resourcesTwoFingerSteeringTutorial
 		case resourcesRelativeMouseModeOnboarding
@@ -136,15 +131,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		dataSource = .init(tableView: tableView) { [weak self] tableView, indexPath, itemIdentifier in
 			guard let self else { return UITableViewCell() }
 			switch itemIdentifier {
-			case .setupInstructions:
-				return PreferencesGeneralSetupInstructionsCell(
-					didTapReadButton: { [weak self] in
-						self?.displaySetupInstructions()
-					},
-					didTapCloseButton: { [weak self] in
-						self?.handleSetupInstructionsDimissButtonPressed()
-					}
-				)
 			case .bootstrap:
 				return PreferencesGeneralBootstrapCell(
 					didTapSelectInstallDiskButton: { [weak self] in
@@ -377,13 +363,10 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 					self?.model.muteInSilentMode = newValue
 					self?.reloadData()
 				}
-			case .audioInformation(let showsSilentModeNote):
-				let silentModePrefix = showsSilentModeNote ? "PocketShaver will be muted in silent mode if audio output is speaker. " : ""
+			case .audioInformation:
 				return PreferencesInformationCell(
-					text: "\(silentModePrefix)Having trouble getting audio to work? Read the <link>setup guide</link>."
-				) { [weak self] in
-					self?.displaySetupInstructions()
-				}
+					text: "PocketShaver will be muted in silent mode if audio output is speaker."
+				)
 			case .hintsToggle:
 				return PreferencesEnabledSettingCell(
 					title: "Show hints",
@@ -394,10 +377,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 			case .hintsInformation:
 				return PreferencesInformationCell(
 					text: "Gamepad overlay names are shown even when hints are turned off."
-				)
-			case .resourcesSetupInstuctions:
-				return PreferencesAdvancedMiscellaneousCell(
-					title: "Setup instructions"
 				)
 			case .resourcesBootstrapCompatiblityList:
 				return PreferencesAdvancedMiscellaneousCell(
@@ -420,8 +399,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 
 		dataSource.sectionTitleProvider = { section in
 			switch section {
-			case .setupInstructions:
-				return nil
 			case .bootstrap:
 				return nil
 			case .welcome:
@@ -483,11 +460,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		completion: (() -> Void)? = nil
 	) {
 		var snapshot = NSDiffableDataSourceSnapshot<Section, Row>()
-
-		if !model.hasDismissedSetupInstructions {
-			snapshot.appendSections([.setupInstructions])
-			snapshot.appendItems([.setupInstructions])
-		}
 
 		if model.shouldDisplayBootstrapSection {
 			snapshot.appendSections([.bootstrap])
@@ -558,10 +530,10 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		let showsMuteInSilentModeToggle = UIDevice.deviceType != .mac && model.audioEnabled
 		if showsMuteInSilentModeToggle {
 			snapshot.appendItems([.audioMuteInSilentModeToggle])
+			if model.muteInSilentMode {
+				snapshot.appendItems([.audioInformation])
+			}
 		}
-		snapshot.appendItems([
-			.audioInformation(showsSilentModeNote: showsMuteInSilentModeToggle && model.muteInSilentMode)
-		])
 
 		if UIDevice.deviceType != .mac {
 			snapshot.appendSections([.hints])
@@ -573,7 +545,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 
 		snapshot.appendSections([.resources])
 		snapshot.appendItems([
-			.resourcesSetupInstuctions,
 			.resourcesBootstrapCompatiblityList
 		])
 		if UIDevice.deviceType != .mac {
@@ -610,14 +581,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		tableView.scrollToRow(at: afterDiskIndexPath, at: .bottom, animated: true)
 
 		reloadData()
-	}
-
-	private func displaySetupInstructions() {
-		let vc = PreferencesSetupInstructionsViewController()
-		let navVC = UINavigationController()
-		navVC.viewControllers = [vc]
-
-		present(navVC, animated: true)
 	}
 
 	// MARK: - Bootstrapping
@@ -725,40 +688,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		present(pickerVC, animated: true)
 	}
 
-	private func handleSetupInstructionsDimissButtonPressed() {
-		if InformationConsumption.current.hasReadSetupInstructions {
-			let alertVC = UIAlertController(
-				title: "Information",
-				message: "Setup instructions will still be accessible from the Resources section at the bottom of this tab.",
-				preferredStyle: .alert
-			)
-
-			alertVC.addAction(.init(title: "Ok", style: .default, handler: { [weak self] _ in
-				guard let self else { return }
-				model.reportHasDismissedSetupInstructions()
-				reloadData()
-			}))
-
-			present(alertVC, animated: true)
-		} else {
-			let alertVC = UIAlertController(
-				title: "Warning",
-				message: "Step 5 & 8 of setup instructions are non-trivial and must be follwed for succesful setup.\nIf setup instructions is dismissed from here, it can still be accessed from the Resources section at the bottom of this tab.",
-				preferredStyle: .alert
-			)
-
-			alertVC.addAction(.init(title: "Dismiss", style: .default, handler: { [weak self] _ in
-				guard let self else { return }
-				model.reportHasDismissedSetupInstructions()
-				reloadData()
-			}))
-
-			alertVC.addAction(.init(title: "Cancel", style: .cancel))
-
-			present(alertVC, animated: true)
-		}
-	}
-
 	private func scrollToDiskIfNotVisible(_ disk: Disk) {
 		let diskEntry = model.diskEntry(for: disk)
 		guard let cellIndexPath = dataSource.indexPath(for: .disksDisk(diskEntry)) else { return }
@@ -807,12 +736,6 @@ extension PreferencesGeneralViewController {
 		let itemIdentifier = dataSource.itemIdentifier(for: indexPath)
 
 		switch (sectionType, itemIdentifier) {
-		case (.resources, .resourcesSetupInstuctions):
-			let vc = PreferencesSetupInstructionsViewController()
-			let navVC = UINavigationController()
-			navVC.viewControllers = [vc]
-
-			present(navVC, animated: true)
 		case (.resources, .resourcesBootstrapCompatiblityList):
 			let vc = PreferencesCompatibilityListViewController()
 			let navVC = UINavigationController()
