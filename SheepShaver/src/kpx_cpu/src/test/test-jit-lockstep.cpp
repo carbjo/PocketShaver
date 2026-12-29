@@ -132,6 +132,8 @@ struct test_cpu : public powerpc_cpu {
 	// Consume the redecode flag so a range-invalidated block is next reached
 	// through a normal cache hit, like a stale block run much later
 	void   clear_jit_return() { spcflags().clear(SPCFLAG_JIT_EXEC_RETURN); }
+	// Forget the blocks at pc without touching others on its page
+	void   drop_block(uint32 pc) { clear_block_range(pc, pc + 4); }
 };
 
 // ---- guest memory --------------------------------------------------------
@@ -612,6 +614,50 @@ static uint32 self_flush_chain_scenario(test_cpu &c)
 	c.clear_jit_return();
 	c.execute(T);
 	return c.get_gpr(3);
+}
+
+// The cache fills up while a block compiled at its very start resolves a chain
+// link. A flush there would overwrite the running resolver. Returns the number
+// of fill levels (cache KB = 64) that lose an instruction: expected 0.
+static uint32 flush_in_chain_scenario(test_cpu &c, bool use_jit)
+{
+	const uint32 A = guest_code, F = guest_code + 0x400, T = guest_code + 0x1000;
+	const int filler_len = 20, target_len = 400;
+	uint32 bad = 0;
+
+	vm_write_memory_4(A + 0, cmpwi(0, 3, 0));
+	vm_write_memory_4(A + 4, bc(4, 2, (int)T - (int)(A + 4), 0));	// bne T
+	vm_write_memory_4(A + 8, POWERPC_EMUL_OP);
+	for (int i = 0; i < filler_len; i++)
+		vm_write_memory_4(F + i * 4, addi(7, 7, 1));
+	vm_write_memory_4(F + filler_len * 4, POWERPC_EMUL_OP);
+	for (int i = 0; i < target_len; i++)
+		vm_write_memory_4(T + i * 4, addi(6, 6, 1));
+	vm_write_memory_4(T + target_len * 4, POWERPC_EMUL_OP);
+
+	c.invalidate_cache();
+	if (use_jit)
+		c.enable_jit(64);
+	for (int fill = 0; fill < 260; fill++) {
+		c.invalidate_cache();
+		c.clear_jit_return();
+		c.set_gpr(3, 0);
+		c.execute(A);								// falls through; link to T unresolved
+		for (int i = 0; i < fill; i++) {			// each pass uses up cache space
+			vm_write_memory_4(F, addi(7, 7, i & 1));
+			c.drop_block(F);
+			c.execute(F);
+		}
+		c.set_gpr(3, 1);
+		c.set_gpr(6, 0);
+		c.execute(A);
+		if (c.get_gpr(6) != (uint32)target_len)
+			bad++;
+	}
+	c.invalidate_cache();
+	if (use_jit)
+		c.enable_jit(8 * 1024);
+	return bad;
 }
 
 // ---- vm accessor contract (host-side unit test, no CPU involved) -----------
@@ -1383,6 +1429,18 @@ int main(int argc, char **argv)
 					   scenarios[i].name, ri, rj, scenarios[i].want);
 				failed++;
 			}
+		}
+	}
+
+	{
+		total++;
+		alarm(60);
+		const uint32 bi = flush_in_chain_scenario(interp, false);
+		const uint32 bj = flush_in_chain_scenario(jit, true);
+		alarm(0);
+		if (bi || bj) {
+			printf("  [flush-in-chain] interp=%u jit=%u bad fill levels (both must be 0)\n", bi, bj);
+			failed++;
 		}
 	}
 

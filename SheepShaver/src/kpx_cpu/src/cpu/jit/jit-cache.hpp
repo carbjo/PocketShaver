@@ -79,6 +79,8 @@ public:
 
 	// Invalidate translation cache
 	void invalidate_cache();
+	// Drop an unfinished block, which was never published
+	void discard_block(uint8 *start)	{ code_p = start; }
 	bool full_translation_cache() const
 		{ return code_p >= code_end; }
 

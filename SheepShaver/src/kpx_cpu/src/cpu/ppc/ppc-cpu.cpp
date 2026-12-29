@@ -283,10 +283,6 @@ void powerpc_cpu::initialize()
 	// Init cache range invalidate recorder
 	cache_range.start = cache_range.end = 0;
 
-#if PPC_ENABLE_JIT && DYNGEN_DIRECT_BLOCK_CHAINING
-	cache_generation = 0;
-#endif
-
 	// Init syscalls handler
 	execute_do_syscall = NULL;
 
@@ -652,19 +648,26 @@ void * PF_CONVENTION powerpc_cpu::compile_chain_block(block_info *sbi)
 	sbi = (block_info *)(((uintptr)sbi) & ~3L);
 
 	const uint32 tpc = sbi->li[n].jmp_pc;
-	const uint32 generation = cache_generation;
 	// A pending EXEC_RETURN means an invalidation ran since sbi was entered and
 	// may have freed it. Linking a freed block corrupts the target's dep list.
 	const bool source_dead = spcflags().test(SPCFLAG_JIT_EXEC_RETURN);
 	block_info *tbi = my_block_cache.find(tpc);
-	if (tbi == NULL)
-		tbi = compile_block(tpc);
-	assert(tbi && tbi->pc == tpc);
+	if (tbi == NULL) {
+		// We return into a resolver stub inside the code cache. A flush here
+		// could overwrite it, so when the cache is full leave through the
+		// driver loop, which compiles the target after flushing.
+		tbi = compile_block(tpc, false);
+		if (tbi == NULL) {
+			pc() = tpc;
+			return codegen.exec_return_addr();
+		}
+	}
+	assert(tbi->pc == tpc);
 
-	// If sbi is gone, or compile_block flushed the whole cache on the way,
-	// its chain slot no longer exists -- entering tbi unpatched is fine, the
-	// driver unwinds at its prologue via SPCFLAG_JIT_EXEC_RETURN
-	if (source_dead || cache_generation != generation)
+	// If sbi is gone, its chain slot no longer exists -- entering tbi
+	// unpatched is fine, the driver unwinds at its prologue via
+	// SPCFLAG_JIT_EXEC_RETURN
+	if (source_dead)
 		return tbi->entry_point;
 
 	dg_set_jmp_target(sbi->li[n].jmp_addr, tbi->entry_point);
@@ -725,8 +728,9 @@ void powerpc_cpu::execute(uint32 entry)
 						break;
 				}
 
-				// Compile new block
-				bi = compile_block(pc());
+				// Compile new block, unless EXEC_RETURN stopped at a live one
+				if ((bi = my_block_cache.find(pc())) == NULL)
+					bi = compile_block(pc());
 			}
 		}
 #endif
@@ -911,11 +915,6 @@ void powerpc_cpu::invalidate_cache()
 	my_block_cache.clear();
 	my_block_cache.initialize();
 	spcflags().set(SPCFLAG_JIT_EXEC_RETURN);
-#endif
-#if PPC_ENABLE_JIT && DYNGEN_DIRECT_BLOCK_CHAINING
-	// Every block (and every chain link between blocks) is gone;
-	// in-flight chain resolution must not patch recycled memory
-	cache_generation++;
 #endif
 #if PPC_ENABLE_JIT
 	codegen.invalidate_cache();

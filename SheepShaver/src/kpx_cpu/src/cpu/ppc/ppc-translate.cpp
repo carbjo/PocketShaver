@@ -242,7 +242,7 @@ static inline bool ppc_jit_native_mnemo(int mnemo)
 #endif
 
 powerpc_cpu::block_info *
-powerpc_cpu::compile_block(uint32 entry_point)
+powerpc_cpu::compile_block(uint32 entry_point, bool may_flush)
 {
 #if DEBUG
 	bool disasm = false;
@@ -267,6 +267,7 @@ powerpc_cpu::compile_block(uint32 entry_point)
   again:
 	block_info *bi = my_block_cache.new_blockinfo();
 	bi->init(entry_point);
+	uint8 * const block_start = dg.code_ptr();
 	bi->entry_point = dg.gen_start(entry_point);
 
 	// Direct block chaining support variables
@@ -1700,6 +1701,11 @@ powerpc_cpu::compile_block(uint32 entry_point)
 		}
 		}
 		if (dg.full_translation_cache()) {
+			if (!may_flush) {
+				my_block_cache.delete_blockinfo(bi);
+				dg.discard_block(block_start);
+				return NULL;
+			}
 			// Invalidate cache and start again
 			invalidate_cache();
 			goto again;
