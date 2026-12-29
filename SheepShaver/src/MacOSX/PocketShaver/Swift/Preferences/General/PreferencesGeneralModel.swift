@@ -49,11 +49,6 @@ class PreferencesGeneralModel {
 	var isDisplayingNoDiskFilesError = false
 
 	@MainActor
-	var hasDismissedSetupInstructions: Bool {
-		InformationConsumption.current.hasDismissedSetupInstructions
-	}
-
-	@MainActor
 	var shouldDisplayBootstrapSection = !RomManager.shared.hasRomFile
 
 
@@ -97,21 +92,21 @@ class PreferencesGeneralModel {
 	}
 
 	@MainActor
-	var twoFingerSteeringSetting: TwoFingerSteeringSetting {
+	var twoFingerSteeringEnabled: Bool {
 		get {
-			miscSettings.twoFingerSteeringSetting
+			miscSettings.twoFingerSteeringEnabled
 		}
 		set {
-			if twoFingerSteeringSetting == .off,
-			   newValue != .off {
+			if !twoFingerSteeringEnabled,
+			   newValue {
 				miscSettings.set(relativeMouseModeClickGestureSetting: .secondFingerClick)
-			} else if twoFingerSteeringSetting != .off,
-					  newValue == .off,
+			} else if twoFingerSteeringEnabled,
+					  !newValue,
 					  miscSettings.relativeMouseModeClickGestureSetting == .secondFingerClick {
 				miscSettings.set(relativeMouseModeClickGestureSetting: .tap)
 			}
 
-			miscSettings.set(twoFingerSteeringSetting: newValue)
+			miscSettings.set(twoFingerSteeringEnabled: newValue)
 		}
 	}
 
@@ -204,11 +199,6 @@ class PreferencesGeneralModel {
 				changeSubject.send(.gamepadLayoutsDidUpdate)
 			}
 		}.store(in: &anyCancellables)
-	}
-
-	@MainActor
-	func reportHasDismissedSetupInstructions() {
-		InformationConsumption.current.reportHasDismissedSetupInstructions()
 	}
 
 	@MainActor

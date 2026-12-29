@@ -21,29 +21,58 @@ class Storage {
 		case network
 	}
 
-	init() {
-		let appSupportUrl = FileManager.appSupportUrl
+	private let directory: URL
 
-		if !Self.fileOrDictionaryExists(at: appSupportUrl) {
+	init(directory: URL = FileManager.appSupportUrl) {
+		self.directory = directory
+
+		if !Self.fileOrDictionaryExists(at: directory) {
 			do {
-				try FileManager.default.createDirectory(at: appSupportUrl, withIntermediateDirectories: true, attributes: nil)
+				try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: nil)
 			} catch {
-				print("Warning: failed to create file at \(appSupportUrl) error: \(error)")
+				print("Warning: failed to create file at \(directory) error: \(error)")
 			}
 		}
 	}
 
-	func save(_ data: Data, at file: File) {
-		let url = Self.urlForAppSupportFile(filename: file.rawValue)
+	func save<Settings: PersistedSettings>(_ settings: Settings, at file: File) {
 		do {
-			try data.write(to: url, options: .atomic)
+			save(try PersistedSettingsCoder.encode(settings), at: file)
 		} catch {
-			print("-- failed to persist data at file \(file.rawValue) error: \(error)")
+			print("-- failed to encode file \(file.rawValue) error: \(error)")
 		}
 	}
 
-	func load(from file: File) -> Data? {
-		let url = Self.urlForAppSupportFile(filename: file.rawValue)
+	/// Nil if there is no file, or if it can't be read. An unreadable file is
+	/// copied to "<name>.unreadable" first, since the next save replaces it.
+	func load<Settings: PersistedSettings>(_ type: Settings.Type, from file: File) -> Settings? {
+		guard let data = load(from: file) else {
+			return nil
+		}
+
+		do {
+			return try PersistedSettingsCoder.decode(type, from: data)
+		} catch {
+			print("-- failed to decode file \(file.rawValue) error: \(error)")
+			write(data, to: url(for: file).appendingPathExtension("unreadable"))
+			return nil
+		}
+	}
+
+	private func save(_ data: Data, at file: File) {
+		write(data, to: url(for: file))
+	}
+
+	private func write(_ data: Data, to url: URL) {
+		do {
+			try data.write(to: url, options: .atomic)
+		} catch {
+			print("-- failed to persist data at file \(url.lastPathComponent) error: \(error)")
+		}
+	}
+
+	private func load(from file: File) -> Data? {
+		let url = url(for: file)
 		do {
 			let data = try Data(contentsOf: url)
 			return data
@@ -54,12 +83,11 @@ class Storage {
 	}
 
 	func delete(file: File) {
-		let url = Self.urlForAppSupportFile(filename: file.rawValue)
-		Self.deleteIfExists(url)
+		Self.deleteIfExists(url(for: file))
 	}
 
-	static func urlForAppSupportFile(filename: String) -> URL {
-		FileManager.appSupportUrl.appendingPathComponent(filename)
+	private func url(for file: File) -> URL {
+		directory.appendingPathComponent(file.rawValue)
 	}
 
 	static func urlForDocumentFile(filename: String) -> URL {

@@ -1,0 +1,1 @@
+{"disks":[{"shouldReevaluateBootability":false,"filename":"fixture.dsk","type":"disk","isEnabled":false,"isBootable":false},{"shouldReevaluateBootability":false,"filename":"fixture.iso","type":"cd","isEnabled":false,"isBootable":false}]}

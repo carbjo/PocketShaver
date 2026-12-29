@@ -14,8 +14,8 @@ enum LocalNotification: String {
 	case relativeMouseModeSettingChanged
 	case relativeMouseModeCapabilityFound
 	case iPadMousePassthroughChanged
+	case twoFingerSteeringEnabledChanged
 	case audioEnabledChanged
-	case jaggyCursorResolutionSelected
 	case gotIpAddress
 	case displayPreferencesRequested
 	case enteredKeyboardModeWhileUsingHardwareKeyboard
@@ -56,10 +56,6 @@ class LocalNotificationObjCProxy: NSObject {
 
 	static func sendRelativeMouseModeCapabilityFound() {
 		LocalNotification.send(.relativeMouseModeCapabilityFound)
-	}
-
-	static func sendJaggyCursorResolutionSelected() {
-		LocalNotification.send(.jaggyCursorResolutionSelected)
 	}
 
 	static func sendDisplayPreferencesRequested() {

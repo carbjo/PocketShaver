@@ -79,13 +79,13 @@ class GamepadLayerView: UIView, ImageDerivable {
 		case .default:
 			if GamepadSideButtonLayout.isSupported {
 				safeAreaInsets = .init(
-					top: UIApplication.safeAreaInsets.top,
-					left: max(62, UIApplication.safeAreaInsets.left),
-					bottom: UIApplication.safeAreaInsets.bottom,
-					right: max(62, UIApplication.safeAreaInsets.right)
+					top: GamepadArea.safeAreaInsets.top,
+					left: max(62, GamepadArea.safeAreaInsets.left),
+					bottom: GamepadArea.safeAreaInsets.bottom,
+					right: max(62, GamepadArea.safeAreaInsets.right)
 				)
 			} else {
-				safeAreaInsets = UIApplication.safeAreaInsets
+				safeAreaInsets = GamepadArea.safeAreaInsets
 			}
 		case .thumbnail:
 			if GamepadSideButtonLayout.isSupported {
@@ -104,7 +104,7 @@ class GamepadLayerView: UIView, ImageDerivable {
 			rightCollectionStackView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -safeAreaInsets.bottom),
 
 			settingsButton.centerXAnchor.constraint(equalTo: centerXAnchor),
-			settingsButton.centerYAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -UIScreen.main.bounds.size.height * GamepadSettingsButton.verticalScreenPositionRatio),
+			settingsButton.centerYAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -GamepadArea.size.height * GamepadSettingsButton.verticalScreenPositionRatio),
 			settingsButton.widthAnchor.constraint(equalToConstant: settingsButtonLength),
 			settingsButton.heightAnchor.constraint(equalToConstant: settingsButtonLength)
 		])

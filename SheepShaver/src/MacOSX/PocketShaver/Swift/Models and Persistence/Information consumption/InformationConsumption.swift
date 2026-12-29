@@ -7,62 +7,48 @@
 
 import Foundation
 
-class InformationConsumption: Codable {
-	private(set) var hasReadSetupInstructions: Bool
-	private(set) var hasDismissedSetupInstructions: Bool
+class InformationConsumption {
+	// The setup instructions are gone. These are only kept so that saving doesn't
+	// drop them from the file.
+	let hasReadSetupInstructions: Bool
+	let hasDismissedSetupInstructions: Bool
+
 	private(set) var hasDisplayedFirstRelativeMouseDetectionDialogue: Bool
-	private(set) var hasDisplayedJaggyCursorWarningDialogue: Bool
+	/// The warning is gone. Kept so that saving doesn't drop it from the file.
+	private let hasDisplayedJaggyCursorWarningDialogue: Bool?
 
 	@MainActor
 	static var current: InformationConsumption = {
-		if let data = Storage.shared.load(from: .informationConsumption),
-		   let settings = try? JSONDecoder().decode(InformationConsumption.self, from: data) {
-			return settings
-		}
-
-		return InformationConsumption()
+		InformationConsumption(
+			persisted: Storage.shared.load(PersistedInformationConsumptionV1.self, from: .informationConsumption)
+		)
 	}()
 
 	@MainActor
-	init() {
-		hasReadSetupInstructions = false
-		hasDismissedSetupInstructions = false
-		hasDisplayedFirstRelativeMouseDetectionDialogue = false
-		hasDisplayedJaggyCursorWarningDialogue = false
+	init(persisted: PersistedInformationConsumptionV1? = nil) {
+		hasReadSetupInstructions = persisted?.hasReadSetupInstructions ?? false
+		hasDismissedSetupInstructions = persisted?.hasDismissedSetupInstructions ?? false
+		hasDisplayedFirstRelativeMouseDetectionDialogue = persisted?.hasDisplayedFirstRelativeMouseDetectionDialogue ?? false
+		hasDisplayedJaggyCursorWarningDialogue = persisted?.hasDisplayedJaggyCursorWarningDialogue
+	}
+
+	var persisted: PersistedInformationConsumptionV1 {
+		.init(
+			hasReadSetupInstructions: hasReadSetupInstructions,
+			hasDismissedSetupInstructions: hasDismissedSetupInstructions,
+			hasDisplayedFirstRelativeMouseDetectionDialogue: hasDisplayedFirstRelativeMouseDetectionDialogue,
+			hasDisplayedJaggyCursorWarningDialogue: hasDisplayedJaggyCursorWarningDialogue
+		)
 	}
 
 	@MainActor
 	private func saveAsCurrent() {
-		do {
-			let data = try JSONEncoder().encode(self)
-			Storage.shared.save(data, at: .informationConsumption)
-		} catch {}
-	}
-
-	@MainActor
-	func reportHasReadSetupInstructions() {
-		hasReadSetupInstructions = true
-
-		saveAsCurrent()
-	}
-
-	@MainActor
-	func reportHasDismissedSetupInstructions() {
-		hasDismissedSetupInstructions = true
-
-		saveAsCurrent()
+		Storage.shared.save(persisted, at: .informationConsumption)
 	}
 
 	@MainActor
 	func reportHasDisplayedFirstRelativeMouseDetectionDialogue() {
 		hasDisplayedFirstRelativeMouseDetectionDialogue = true
-
-		saveAsCurrent()
-	}
-
-	@MainActor
-	func reportHasDisplayedJaggyCursorWarningDialogue() {
-		hasDisplayedJaggyCursorWarningDialogue = true
 
 		saveAsCurrent()
 	}

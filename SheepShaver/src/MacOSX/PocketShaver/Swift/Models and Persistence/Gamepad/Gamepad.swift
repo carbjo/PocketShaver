@@ -7,18 +7,18 @@
 
 import UIKit
 
-enum GamepadSide: Codable, Equatable, Hashable {
+enum GamepadSide: Equatable, Hashable {
 	case left
 	case right
 }
 
-struct GamepadButtonPosition: Codable, Equatable, Hashable {
+struct GamepadButtonPosition: Equatable, Hashable {
 	let side: GamepadSide
 	let row: Int
 	let index: Int
 }
 
-enum GamepadButtonAssignment: Codable, Equatable, Hashable {
+enum GamepadButtonAssignment: Equatable, Hashable {
 	case key(SDLKey)
 	case specialButton(SpecialButton)
 	case joystick(JoystickConfig)
@@ -26,23 +26,23 @@ enum GamepadButtonAssignment: Codable, Equatable, Hashable {
 	case gamepadScrollTrackpad
 }
 
-struct GamepadButtonMapping: Codable, Equatable, Hashable {
+struct GamepadButtonMapping: Equatable, Hashable {
 	let position: GamepadButtonPosition
 	let assignment: GamepadButtonAssignment
 }
 
-enum GamepadVisibilitySetting: Codable, Equatable, Hashable {
+enum GamepadVisibilitySetting: Equatable, Hashable {
 	case both
 	case portraitOnly
 	case landscapeOnly
 }
 
-struct GamepadSideButtonPosition: Codable, Equatable, Hashable {
+struct GamepadSideButtonPosition: Equatable, Hashable {
 	let layout: GamepadSideButtonLayout
 	let index: Int
 }
 
-struct GamepadSideButtonMapping: Codable, Equatable, Hashable {
+struct GamepadSideButtonMapping: Equatable, Hashable {
 	let position: GamepadSideButtonPosition
 	let assignment: GamepadButtonAssignment
 }

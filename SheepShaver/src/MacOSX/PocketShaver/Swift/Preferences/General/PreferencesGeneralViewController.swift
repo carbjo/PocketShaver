@@ -10,7 +10,6 @@ import Combine
 
 class PreferencesGeneralViewController: PreferencesTableViewController {
 	enum Section {
-		case setupInstructions
 		case bootstrap
 		case welcome
 		case disks
@@ -25,9 +24,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 	}
 
 	enum Row: Hashable {
-		// setupInstructions
-		case setupInstructions
-
 		// bootstrap
 		case bootstrap
 		case bootstrapError
@@ -48,9 +44,8 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		case iPadMouse
 
 		// twoFingerSteering
+		case twoFingerSteeringEnabledToggle
 		case twoFingerSteeringInformation
-		case twoFingerSteeringEnabledToggle(Bool)
-		case twoFingerSteeringSettings(TwoFingerSteeringSetting)
 
 		// rightClick
 		case rightClick
@@ -63,16 +58,15 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		// audio
 		case audioEnabledToggle
 		case audioMuteInSilentModeToggle
-		case audioInformation(showsSilentModeNote: Bool)
+		case audioInformation
 
 		// hints
 		case hintsToggle
 		case hintsInformation
 
 		// resources
-		case resourcesSetupInstuctions
 		case resourcesBootstrapCompatiblityList
-		case resourcesTwoFingerSteeringOnboarding
+		case resourcesTwoFingerSteeringTutorial
 		case resourcesRelativeMouseModeOnboarding
 		case resourcesLicenses
 	}
@@ -137,15 +131,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		dataSource = .init(tableView: tableView) { [weak self] tableView, indexPath, itemIdentifier in
 			guard let self else { return UITableViewCell() }
 			switch itemIdentifier {
-			case .setupInstructions:
-				return PreferencesGeneralSetupInstructionsCell(
-					didTapReadButton: { [weak self] in
-						self?.displaySetupInstructions()
-					},
-					didTapCloseButton: { [weak self] in
-						self?.handleSetupInstructionsDimissButtonPressed()
-					}
-				)
 			case .bootstrap:
 				return PreferencesGeneralBootstrapCell(
 					didTapSelectInstallDiskButton: { [weak self] in
@@ -315,42 +300,18 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 					reloadData()
 					feedbackGenerator.impactOccurred()
 				}
-			case .twoFingerSteeringInformation:
-				return PreferencesInformationCell(
-					text: "Two finger steering is an alternative way to control the mouse without obscuring the cursor with your finger. Read the <link>onboarding</link> to get started.",
-					upperMargin: .medium,
-					separatorHidden: false
-				) { [weak self] in
-					guard let self else { return }
-					let vc = PreferencesTwoFingerSteeringOnboardingViewController()
-					let navVC = UINavigationController()
-					navVC.viewControllers = [vc]
-
-					present(navVC, animated: true)
-				}
-			case .twoFingerSteeringEnabledToggle(let secondFingerClickIsEnabled):
+			case .twoFingerSteeringEnabledToggle:
 				return PreferencesEnabledSettingCell(
 					title: "Two finger steering enabled",
-					isOn: secondFingerClickIsEnabled
+					isOn: model.twoFingerSteeringEnabled
 				) { [weak self] isOn in
-					guard let self else { return }
-
-					model.twoFingerSteeringSetting = isOn ? .clickPlusSwipePlusBootInHoverMode : .off
-					reloadData()
+					self?.model.twoFingerSteeringEnabled = isOn
 				}
-			case .twoFingerSteeringSettings(let twoFingerSteeringSetting):
-				return PreferencesGeneralTwoFingerSteeringDetailsCell(
-					twoFingerSteeringSetting: twoFingerSteeringSetting
+			case .twoFingerSteeringInformation:
+				return PreferencesInformationCell(
+					text: "Two finger steering is an alternative way to control the mouse without obscuring the cursor with your finger. Try the <link>tutorial</link> to get started."
 				) { [weak self] in
-					guard let self else { return }
-
-					let vc = PreferencesTwoFingerSteeringDetailsViewController { [weak self] in
-						self?.reloadData()
-					}
-					let navVC = UINavigationController()
-					navVC.viewControllers = [vc]
-
-					present(navVC, animated: true)
+					self?.present(TwoFingerSteeringTutorialViewController(), animated: true)
 				}
 			case .rightClick:
 				return PreferencesGeneralRightClickCell(
@@ -402,13 +363,10 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 					self?.model.muteInSilentMode = newValue
 					self?.reloadData()
 				}
-			case .audioInformation(let showsSilentModeNote):
-				let silentModePrefix = showsSilentModeNote ? "PocketShaver will be muted in silent mode if audio output is speaker. " : ""
+			case .audioInformation:
 				return PreferencesInformationCell(
-					text: "\(silentModePrefix)Having trouble getting audio to work? Read the <link>setup guide</link>."
-				) { [weak self] in
-					self?.displaySetupInstructions()
-				}
+					text: "PocketShaver will be muted in silent mode if audio output is speaker."
+				)
 			case .hintsToggle:
 				return PreferencesEnabledSettingCell(
 					title: "Show hints",
@@ -420,17 +378,13 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 				return PreferencesInformationCell(
 					text: "Gamepad overlay names are shown even when hints are turned off."
 				)
-			case .resourcesSetupInstuctions:
-				return PreferencesAdvancedMiscellaneousCell(
-					title: "Setup instructions"
-				)
 			case .resourcesBootstrapCompatiblityList:
 				return PreferencesAdvancedMiscellaneousCell(
 					title: "Bootstrap compatibility list"
 				)
-			case .resourcesTwoFingerSteeringOnboarding:
+			case .resourcesTwoFingerSteeringTutorial:
 				return PreferencesAdvancedMiscellaneousCell(
-					title: "Two finger steering onboarding"
+					title: "Two finger steering tutorial"
 				)
 			case .resourcesRelativeMouseModeOnboarding:
 				return PreferencesAdvancedMiscellaneousCell(
@@ -445,8 +399,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 
 		dataSource.sectionTitleProvider = { section in
 			switch section {
-			case .setupInstructions:
-				return nil
 			case .bootstrap:
 				return nil
 			case .welcome:
@@ -509,11 +461,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 	) {
 		var snapshot = NSDiffableDataSourceSnapshot<Section, Row>()
 
-		if !model.hasDismissedSetupInstructions {
-			snapshot.appendSections([.setupInstructions])
-			snapshot.appendItems([.setupInstructions])
-		}
-
 		if model.shouldDisplayBootstrapSection {
 			snapshot.appendSections([.bootstrap])
 			snapshot.appendItems([.bootstrap])
@@ -556,17 +503,11 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 			}
 
 			if !model.isIPadMouseEnabled {
-				let isTwoFingerSteeringEnabled = model.twoFingerSteeringSetting != .off
 				snapshot.appendSections([.twoFingerSteering])
 				snapshot.appendItems([
-					.twoFingerSteeringInformation,
-					.twoFingerSteeringEnabledToggle(isTwoFingerSteeringEnabled)
+					.twoFingerSteeringEnabledToggle,
+					.twoFingerSteeringInformation
 				])
-				if isTwoFingerSteeringEnabled {
-					snapshot.appendItems([
-						.twoFingerSteeringSettings(model.twoFingerSteeringSetting)
-					])
-				}
 			}
 		}
 
@@ -589,10 +530,10 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		let showsMuteInSilentModeToggle = UIDevice.deviceType != .mac && model.audioEnabled
 		if showsMuteInSilentModeToggle {
 			snapshot.appendItems([.audioMuteInSilentModeToggle])
+			if model.muteInSilentMode {
+				snapshot.appendItems([.audioInformation])
+			}
 		}
-		snapshot.appendItems([
-			.audioInformation(showsSilentModeNote: showsMuteInSilentModeToggle && model.muteInSilentMode)
-		])
 
 		if UIDevice.deviceType != .mac {
 			snapshot.appendSections([.hints])
@@ -604,11 +545,10 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 
 		snapshot.appendSections([.resources])
 		snapshot.appendItems([
-			.resourcesSetupInstuctions,
 			.resourcesBootstrapCompatiblityList
 		])
 		if UIDevice.deviceType != .mac {
-			snapshot.appendItems([.resourcesTwoFingerSteeringOnboarding])
+			snapshot.appendItems([.resourcesTwoFingerSteeringTutorial])
 		}
 		snapshot.appendItems([
 			.resourcesRelativeMouseModeOnboarding,
@@ -641,14 +581,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		tableView.scrollToRow(at: afterDiskIndexPath, at: .bottom, animated: true)
 
 		reloadData()
-	}
-
-	private func displaySetupInstructions() {
-		let vc = PreferencesSetupInstructionsViewController()
-		let navVC = UINavigationController()
-		navVC.viewControllers = [vc]
-
-		present(navVC, animated: true)
 	}
 
 	// MARK: - Bootstrapping
@@ -756,40 +688,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		present(pickerVC, animated: true)
 	}
 
-	private func handleSetupInstructionsDimissButtonPressed() {
-		if InformationConsumption.current.hasReadSetupInstructions {
-			let alertVC = UIAlertController(
-				title: "Information",
-				message: "Setup instructions will still be accessible from the Resources section at the bottom of this tab.",
-				preferredStyle: .alert
-			)
-
-			alertVC.addAction(.init(title: "Ok", style: .default, handler: { [weak self] _ in
-				guard let self else { return }
-				model.reportHasDismissedSetupInstructions()
-				reloadData()
-			}))
-
-			present(alertVC, animated: true)
-		} else {
-			let alertVC = UIAlertController(
-				title: "Warning",
-				message: "Step 5 & 8 of setup instructions are non-trivial and must be follwed for succesful setup.\nIf setup instructions is dismissed from here, it can still be accessed from the Resources section at the bottom of this tab.",
-				preferredStyle: .alert
-			)
-
-			alertVC.addAction(.init(title: "Dismiss", style: .default, handler: { [weak self] _ in
-				guard let self else { return }
-				model.reportHasDismissedSetupInstructions()
-				reloadData()
-			}))
-
-			alertVC.addAction(.init(title: "Cancel", style: .cancel))
-
-			present(alertVC, animated: true)
-		}
-	}
-
 	private func scrollToDiskIfNotVisible(_ disk: Disk) {
 		let diskEntry = model.diskEntry(for: disk)
 		guard let cellIndexPath = dataSource.indexPath(for: .disksDisk(diskEntry)) else { return }
@@ -838,24 +736,14 @@ extension PreferencesGeneralViewController {
 		let itemIdentifier = dataSource.itemIdentifier(for: indexPath)
 
 		switch (sectionType, itemIdentifier) {
-		case (.resources, .resourcesSetupInstuctions):
-			let vc = PreferencesSetupInstructionsViewController()
-			let navVC = UINavigationController()
-			navVC.viewControllers = [vc]
-
-			present(navVC, animated: true)
 		case (.resources, .resourcesBootstrapCompatiblityList):
 			let vc = PreferencesCompatibilityListViewController()
 			let navVC = UINavigationController()
 			navVC.viewControllers = [vc]
 
 			present(navVC, animated: true)
-		case (.resources, .resourcesTwoFingerSteeringOnboarding):
-			let vc = PreferencesTwoFingerSteeringOnboardingViewController()
-			let navVC = UINavigationController()
-			navVC.viewControllers = [vc]
-
-			present(navVC, animated: true)
+		case (.resources, .resourcesTwoFingerSteeringTutorial):
+			present(TwoFingerSteeringTutorialViewController(), animated: true)
 		case (.resources, .resourcesRelativeMouseModeOnboarding):
 			let vc = PreferencesRelativeMouseModeOnboardingViewController()
 			let navVC = UINavigationController()

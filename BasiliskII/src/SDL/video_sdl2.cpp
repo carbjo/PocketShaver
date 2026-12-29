@@ -533,6 +533,10 @@ static void add_mode(int type, int width, int height, int resolution_id, int byt
 	// Filter out unsupported modes
 	if (!has_mode(type, width, height, depth))
 		return;
+#else
+	// Mac OS draws the cursor a few pixels off at some positions, so that it
+	// jitters when moved, unless rowBytes is a multiple of 4.
+	bytes_per_row = (bytes_per_row + 3) & ~3;
 #endif
 
 	// Fill in VideoMode entry
@@ -798,8 +802,17 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
 		int old_window_width, old_window_height, old_window_flags;
 		SDL_GetWindowSize(sdl_window, &old_window_width, &old_window_height);
 		old_window_flags = SDL_GetWindowFlags(sdl_window);
-		if (old_window_width != window_width ||
-			old_window_height != window_height ||
+#if TARGET_OS_IPHONE && !TARGET_OS_MACCATALYST
+		// The window always fills the screen that the app is on, whatever the guest
+		// resolution. On an unfolded iPhone Duo SDL reports the size of the outer screen
+		// though. Recreating the window would lose touches in progress, leaving mouse
+		// buttons and keys held down in the guest.
+		const bool size_differs = false;
+#else
+		const bool size_differs = old_window_width != window_width ||
+			old_window_height != window_height;
+#endif
+		if (size_differs ||
 			(old_window_flags & window_flags_to_monitor) != (window_flags & window_flags_to_monitor))
 		{
 			delete_sdl_video_window();
@@ -1125,10 +1138,8 @@ void driver_base::set_video_mode(int flags, int pitch)
 void driver_base::init()
 {
 	int pitch = VIDEO_MODE_X;
-	switch (VIDEO_MODE_DEPTH) {
-		case VIDEO_DEPTH_16BIT: pitch <<= 1; break;
-		case VIDEO_DEPTH_32BIT: pitch <<= 2; break;
-	}
+	if ((int)VIDEO_MODE_DEPTH >= VIDEO_DEPTH_8BIT)
+		pitch = VIDEO_MODE_ROW_BYTES;
 		
 	int aligned_height = (VIDEO_MODE_Y + 15) & ~15;
 
@@ -1794,7 +1805,7 @@ bool VideoInit(bool classic)
 	}
 #endif
 
-	objc_reportVideoSize(VideoModes[cur_mode].viXsize, VideoModes[cur_mode].viYsize, VideoModes[cur_mode].viAppleMode);
+	objc_reportVideoSize(VideoModes[cur_mode].viXsize, VideoModes[cur_mode].viYsize);
 
 	int color_depth = get_customized_color_depth(default_depth);
 
@@ -2299,7 +2310,7 @@ void SDL_monitor_desc::switch_to_current_mode(void)
 
 #if TARGET_OS_IPHONE
 	const VIDEO_MODE &mode = get_current_mode();
-	objc_reportVideoSize(VIDEO_MODE_X, VIDEO_MODE_Y, VIDEO_MODE_DEPTH);
+	objc_reportVideoSize(VIDEO_MODE_X, VIDEO_MODE_Y);
 	objc_initOverlayViewController();
 	
 	if (VIDEO_MODE_DEPTH == APPLE_32_BIT) {
@@ -2601,21 +2612,23 @@ static void force_complete_window_refresh()
 // real pointer, straight from the event watch as the event is generated.
 #if TARGET_OS_IPHONE && !TARGET_OS_MACCATALYST
 // iOS letterbox map from SDL window space (equal to UIWindow-base points on
-// iOS) to guest pixels, aspect-fit and optionally clamped. Shared by SDL
+// iOS) to guest pixels, aspect-fit and optionally clamped. On a half closed
+// iPhone Duo, one half of the window maps to the whole guest. Shared by SDL
 // motion and VideoMapWindowPointToGuestAndMove so both land on the same pixel.
 // Hover steering passes clamp=false because ADBMouseMoved clamps after adding
 // the hover offset.
 static void ios_map_window_point_to_guest(float px, float py, int &fx, int &fy, bool clamp = true)
 {
-	int rw = 0, rh = 0;
-	SDL_GetWindowSize(sdl_window, &rw, &rh);
+	int rw = 0, wh = 0, ry = 0, rh = 0;
+	SDL_GetWindowSize(sdl_window, &rw, &wh);
+	MetalCompositorGetTouchRange(wh, &ry, &rh);
 	float mag = (rw > 0 && rh > 0)
 	              ? std::min((float)rw / drv->VIDEO_MODE_X,
 	                         (float)rh / drv->VIDEO_MODE_Y)
 	              : 0.f;
 	if (mag <= 0.f) { fx = (int)px; fy = (int)py; return; }
 	float ox = (rw - drv->VIDEO_MODE_X * mag) * 0.5f;
-	float oy = (rh - drv->VIDEO_MODE_Y * mag) * 0.5f;
+	float oy = ry + (rh - drv->VIDEO_MODE_Y * mag) * 0.5f;
 	fx = (int)((px - ox) / mag);
 	fy = (int)((py - oy) / mag);
 	if (clamp) {

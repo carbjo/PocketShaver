@@ -44,6 +44,45 @@ class GamepadSideButtonStackView: UIStackView {
 
 	required init(coder: NSCoder) { fatalError() }
 
+	// The buttons take touches slightly outside of their bounds, which are also the
+	// bounds of this view. Touches that miss move the mouse instead.
+	override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+		super.point(inside: point, with: event) || assignedButton(near: point) != nil
+	}
+
+	override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+		let hitView = super.hitTest(point, with: event)
+		if hitView === self {
+			return assignedButton(near: point) ?? hitView
+		}
+		return hitView
+	}
+
+	private var touchMargin: CGSize {
+		guard HalfClosedMode.shared.isActive, let superview else {
+			// Same as for the regular buttons
+			return .init(width: 2, height: 4)
+		}
+		// Nothing to point at on the lower half, and it is used without looking at it.
+		// The distance to the regular buttons is the same as to the edge of the screen.
+		return .init(
+			width: max(0, min(frame.minX, superview.bounds.width - frame.maxX)),
+			height: 12
+		)
+	}
+
+	private func assignedButton(near point: CGPoint) -> UIView? {
+		guard !isEditing else { return nil }
+
+		let margin = touchMargin
+		return arrangedSubviews
+			.filter {
+				($0 is GamepadButton || $0 is GamepadScrollTrackpad) &&
+				$0.frame.insetBy(dx: -margin.width, dy: -margin.height).contains(point)
+			}
+			.min { abs($0.frame.midY - point.y) < abs($1.frame.midY - point.y) }
+	}
+
 	func set(_ assignment: GamepadButtonAssignment, index: Int) {
 		switch assignment {
 		case .key(let key):

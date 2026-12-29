@@ -7,12 +7,12 @@
 
 import UIKit
 
-enum NetworkServiceType: Codable {
+enum NetworkServiceType {
 	case slirp
 	case bonjour
 }
 
-class NetworkSettings: Codable {
+class NetworkSettings {
 	private(set) var serviceType: NetworkServiceType
 	private(set) var bonjourName: String
 	private(set) var bonjourRole: BonjourManager.Role
@@ -23,28 +23,37 @@ class NetworkSettings: Codable {
 	let routerHardwareAddress: HardwareAddress // This device as a router
 
 	@MainActor
-	init() {
-		serviceType = .slirp
-		bonjourName = UIDevice.modelName
-		bonjourRole = .host
-		hasDismissedOsWarning = false
-		reportIpAddressAssignment = true
-		autojoinHardwareAddresses = []
-		hardwareAddress = HardwareAddress.withRandomBytes()
-		routerHardwareAddress = HardwareAddress.withRandomBytes()
+	init(persisted: PersistedNetworkSettingsV1? = nil) {
+		serviceType = (persisted?.serviceType?.value).map(NetworkServiceType.init(persisted:)) ?? .slirp
+		bonjourName = persisted?.bonjourName ?? UIDevice.modelName
+		bonjourRole = BonjourManager.Role(persisted: persisted?.bonjourRole) ?? .host
+		hasDismissedOsWarning = persisted?.hasDismissedOsWarning ?? false
+		reportIpAddressAssignment = persisted?.reportIpAddressAssignment ?? true
+		autojoinHardwareAddresses = Set(persisted?.autojoinHardwareAddresses ?? [])
+		hardwareAddress = (persisted?.hardwareAddress).flatMap(HardwareAddress.init(persisted:)) ?? .withRandomBytes()
+		routerHardwareAddress = (persisted?.routerHardwareAddress).flatMap(HardwareAddress.init(persisted:)) ?? .withRandomBytes()
 
 		updateCachedResponses()
 	}
 
+	var persisted: PersistedNetworkSettingsV1 {
+		.init(
+			serviceType: Lossy(serviceType.persisted),
+			bonjourName: bonjourName,
+			bonjourRole: bonjourRole.rawValue,
+			hasDismissedOsWarning: hasDismissedOsWarning,
+			reportIpAddressAssignment: reportIpAddressAssignment,
+			autojoinHardwareAddresses: autojoinHardwareAddresses.sorted(),
+			hardwareAddress: hardwareAddress.persisted,
+			routerHardwareAddress: routerHardwareAddress.persisted
+		)
+	}
+
 	@MainActor
 	static var current: NetworkSettings = {
-		if let data = Storage.shared.load(from: .network),
-		   let settings = try? JSONDecoder().decode(NetworkSettings.self, from: data) {
-			settings.updateCachedResponses()
-			return settings
-		}
-
-		return NetworkSettings()
+		NetworkSettings(
+			persisted: Storage.shared.load(PersistedNetworkSettingsV1.self, from: .network)
+		)
 	}()
 
 	@MainActor
@@ -108,10 +117,7 @@ class NetworkSettings: Codable {
 
 	@MainActor
 	private func saveAsCurrent() {
-		do {
-			let data = try JSONEncoder().encode(self)
-			Storage.shared.save(data, at: .network)
-		} catch {}
+		Storage.shared.save(persisted, at: .network)
 	}
 
 	@MainActor
@@ -119,6 +125,36 @@ class NetworkSettings: Codable {
 		NetworkSettingsCachedSettings.serviceType = serviceType
 		NetworkSettingsCachedSettings.hardwareAddress = hardwareAddress
 		NetworkSettingsCachedSettings.routerHardwareAddress = routerHardwareAddress
+	}
+}
+
+private extension NetworkServiceType {
+	init(persisted: PersistedNetworkSettingsV1.ServiceType) {
+		switch persisted {
+		case .slirp: self = .slirp
+		case .bonjour: self = .bonjour
+		}
+	}
+
+	var persisted: PersistedNetworkSettingsV1.ServiceType {
+		switch self {
+		case .slirp: .slirp
+		case .bonjour: .bonjour
+		}
+	}
+}
+
+private extension HardwareAddress {
+	init?(persisted: PersistedNetworkSettingsV1.Address) {
+		guard let byte0 = persisted.byte0, let byte1 = persisted.byte1, let byte2 = persisted.byte2,
+			  let byte3 = persisted.byte3, let byte4 = persisted.byte4, let byte5 = persisted.byte5 else {
+			return nil
+		}
+		self.init(byte0, byte1, byte2, byte3, byte4, byte5)
+	}
+
+	var persisted: PersistedNetworkSettingsV1.Address {
+		.init(byte0: byte0, byte1: byte1, byte2: byte2, byte3: byte3, byte4: byte4, byte5: byte5)
 	}
 }
 

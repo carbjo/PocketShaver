@@ -149,7 +149,7 @@ class HiddenInputFieldDelegate: NSObject, UITextFieldDelegate {
 
 	func textFieldShouldBeginEditing(_ textField: UITextField) -> Bool {
 		UIView.animate(withDuration: 0.2) {
-			textField.inputAccessoryView?.alpha = 1
+			(textField as? HiddenInputField)?.setAccessoryViewAlpha(1)
 		}
 		return true
 	}
@@ -160,7 +160,7 @@ class HiddenInputFieldDelegate: NSObject, UITextFieldDelegate {
 		}
 
 		UIView.animate(withDuration: 0.2) {
-			textField.inputAccessoryView?.alpha = 0
+			(textField as? HiddenInputField)?.setAccessoryViewAlpha(0)
 		}
 		willEndEditing?()
 		return true

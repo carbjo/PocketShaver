@@ -36,6 +36,7 @@ class GestureInputView: UIView {
 	var didReleaseThreeFingerGesture: (() -> Void)?
 	var didBeginTwoFingerGesture: (() -> Void)?
 	var didReleaseTwoFingerGesture: (() -> Void)?
+	var didCancelTwoFingerGesture: (() -> Void)?
 	var didReleaseOneFingerDuringTwoFingerGesture: ((TwoFingerGestureFingerRelease) -> Void)?
 
 	init(state: OverlayState) {
@@ -288,10 +289,14 @@ class GestureInputView: UIView {
 			secondFingerTouch = nil
 		}
 		if touchDictionary.isEmpty {
-			let wasThreeFingerDragging = draggingMode == .threeFingers
+			let draggingModeAtCancel = draggingMode
 			draggingMode = .none
-			if wasThreeFingerDragging {
+			switch draggingModeAtCancel {
+			case .threeFingers:
 				didReleaseThreeFingerGesture?()
+			case .twoFingers:
+				didCancelTwoFingerGesture?()
+			default: break
 			}
 		}
 	}

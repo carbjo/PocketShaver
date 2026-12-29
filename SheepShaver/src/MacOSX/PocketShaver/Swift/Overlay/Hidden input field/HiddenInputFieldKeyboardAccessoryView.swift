@@ -97,6 +97,18 @@ class HiddenInputFieldKeyboardAccessoryView: UIView {
 
 	private let deviceScreenSize = UIScreen.deviceScreenSize
 
+	private var safeAreaConstraints = [NSLayoutConstraint]()
+	private var edgeConstraints = [NSLayoutConstraint]()
+
+	/// iOS can leave the safe area of the previous orientation when this view is moved to
+	/// another superview during a rotation, so it can be opted out of.
+	var followsSafeArea = true {
+		didSet {
+			NSLayoutConstraint.deactivate(followsSafeArea ? edgeConstraints : safeAreaConstraints)
+			NSLayoutConstraint.activate(followsSafeArea ? safeAreaConstraints : edgeConstraints)
+		}
+	}
+
 	init(
 		inputInteractionModel: InputInteractionModel,
 		didTapClipboardHostToGuestButton: @escaping (() -> Void),
@@ -166,12 +178,19 @@ class HiddenInputFieldKeyboardAccessoryView: UIView {
 			rightStackView.addArrangedSubview(dismissKeyboardButton)
 		}
 
-		NSLayoutConstraint.activate([
+		safeAreaConstraints = [
 			leftStackView.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor, constant: sideMargin),
+			rightStackView.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -sideMargin)
+		]
+		edgeConstraints = [
+			leftStackView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: sideMargin),
+			rightStackView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -sideMargin)
+		]
+
+		NSLayoutConstraint.activate(safeAreaConstraints + [
 			leftStackView.topAnchor.constraint(equalTo: topAnchor),
 			leftStackView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-			rightStackView.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -sideMargin),
 			rightStackView.topAnchor.constraint(equalTo: topAnchor),
 			rightStackView.bottomAnchor.constraint(equalTo: bottomAnchor)
 		])
