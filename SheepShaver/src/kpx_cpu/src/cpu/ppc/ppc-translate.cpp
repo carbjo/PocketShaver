@@ -241,6 +241,22 @@ static inline bool ppc_jit_native_mnemo(int mnemo)
 }
 #endif
 
+#if defined(__aarch64__)
+// FP arithmetic that sets all of FPSCR[FPRF]
+static inline bool ppc_sets_fprf(int mnemo)
+{
+	switch (mnemo) {
+	case PPC_I(FADD): case PPC_I(FADDS): case PPC_I(FSUB): case PPC_I(FSUBS):
+	case PPC_I(FMUL): case PPC_I(FMULS): case PPC_I(FDIV): case PPC_I(FDIVS):
+	case PPC_I(FMADD): case PPC_I(FMADDS): case PPC_I(FMSUB): case PPC_I(FMSUBS):
+	case PPC_I(FNMADD): case PPC_I(FNMADDS): case PPC_I(FNMSUB): case PPC_I(FNMSUBS):
+		return true;
+	default:
+		return false;
+	}
+}
+#endif
+
 powerpc_cpu::block_info *
 powerpc_cpu::compile_block(uint32 entry_point, bool may_flush)
 {
@@ -282,6 +298,21 @@ powerpc_cpu::compile_block(uint32 entry_point, bool may_flush)
 	int const_jump_follows = 0;
 #if defined(SHEEPSHAVER) && defined(__aarch64__)
 	int trap_chain_count = 0;
+#endif
+#if defined(__aarch64__)
+	// The FPRF set at pc is never seen if later FP arithmetic in this block
+	// sets it again first. Natively translated ops do not read FPSCR; any
+	// other op, or the end of the block, counts as a reader.
+	auto fprf_is_dead = [this](uint32 pc) {
+		for (int n = 0; n < 32; n++) {
+			const instr_info_t *next = decode(vm_read_memory_4(pc += 4));
+			if (ppc_sets_fprf(next->mnemo))
+				return true;
+			if ((next->cflow & CFLOW_END_BLOCK) || !ppc_jit_native_mnemo(next->mnemo))
+				return false;
+		}
+		return false;
+	};
 #endif
 	bool done_compile = false;
 	while (!done_compile) {
@@ -1469,6 +1500,11 @@ powerpc_cpu::compile_block(uint32 entry_point, bool may_flush)
 				dg.gen_load_F1_FPR(frC_field::extract(opcode));
 			else
 				dg.gen_load_F1_FPR(frB_field::extract(opcode));
+#if defined(__aarch64__)
+			if (fprf_is_dead(dpc))
+				dg.gen_fp_arith_no_fprf(ii->mnemo);
+			else
+#endif
 			switch (ii->mnemo) {
 			case PPC_I(FADD): dg.gen_fadd_FD_F0_F1(); break;
 			case PPC_I(FSUB): dg.gen_fsub_FD_F0_F1(); break;
@@ -1496,6 +1532,11 @@ powerpc_cpu::compile_block(uint32 entry_point, bool may_flush)
 			dg.gen_load_F0_FPR(frA_field::extract(opcode));
 			dg.gen_load_F1_FPR(frC_field::extract(opcode));
 			dg.gen_load_F2_FPR(frB_field::extract(opcode));
+#if defined(__aarch64__)
+			if (fprf_is_dead(dpc))
+				dg.gen_fp_arith_no_fprf(ii->mnemo);
+			else
+#endif
 			switch (ii->mnemo) {
 			case PPC_I(FMADD): dg.gen_fmadd_FD_F0_F1_F2(); break;
 			case PPC_I(FMSUB): dg.gen_fmsub_FD_F0_F1_F2(); break;

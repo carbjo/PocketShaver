@@ -74,6 +74,8 @@ struct test_cpu : public powerpc_cpu {
 
 	// Mini execute_sheep for trap chaining; low 6 bits select:
 	// 0 = return (non-continuable).
+	// 1 = nested execute() at r10, like Execute68k/CallMacOS (non-continuable).
+	// 2 = same, resuming inline (trap-chained).
 	// 3 = redirect: resume at +4 or jump to LR (the guard must catch it).
 	// 4 = SMC: write r9 to the word at r8 and range-invalidate it (the guard
 	//     must see the spcflag and bail).
@@ -83,6 +85,13 @@ struct test_cpu : public powerpc_cpu {
 		case 0:
 			spcflags().set(SPCFLAG_CPU_EXEC_RETURN);
 			break;
+		case 1:
+		case 2: {
+			const uint32 saved_pc = pc();
+			execute(gpr(10));
+			pc() = saved_pc + 4;
+			break;
+		}
 		case 3:
 			if (gpr(6) & 1)
 				pc() = lr();
@@ -658,6 +667,75 @@ static uint32 flush_in_chain_scenario(test_cpu &c, bool use_jit)
 	if (use_jit)
 		c.enable_jit(8 * 1024);
 	return bad;
+}
+
+// Outer block at the very start of the cache -> trap -> nested execute() that
+// compiles a large block, resuming inline. If the nested compile flushed the
+// cache it would overwrite the outer block. Returns the number of fill levels
+// (cache KB = 64) that go wrong: expected 0.
+static uint32 nested_execute_scenario(test_cpu &c, bool use_jit)
+{
+	const uint32 A = guest_code, F = guest_code + 0x400;
+	const uint32 M = guest_code + 0x800, N = guest_code + 0x1000;
+	const int filler_len = 20, target_len = 400;
+	uint32 bad = 0;
+
+	vm_write_memory_4(A + 0, addi(6, 6, 1));
+	vm_write_memory_4(A + 4, POWERPC_EMUL_OP | 2);
+	vm_write_memory_4(A + 8, addi(6, 6, 2));
+	vm_write_memory_4(A + 12, POWERPC_EMUL_OP | 1);
+	vm_write_memory_4(A + 16, addi(6, 6, 4));
+	vm_write_memory_4(A + 20, POWERPC_EMUL_OP);
+	for (int i = 0; i < filler_len; i++)
+		vm_write_memory_4(F + i * 4, addi(7, 7, 1));
+	vm_write_memory_4(F + filler_len * 4, POWERPC_EMUL_OP);
+	vm_write_memory_4(M, POWERPC_EMUL_OP);
+	for (int i = 0; i < target_len; i++)
+		vm_write_memory_4(N + i * 4, addi(5, 5, 1));
+	vm_write_memory_4(N + target_len * 4, POWERPC_EMUL_OP);
+
+	c.invalidate_cache();
+	if (use_jit)
+		c.enable_jit(64);
+	for (int fill = 0; fill < 260; fill++) {
+		c.invalidate_cache();
+		c.clear_jit_return();
+		c.set_gpr(10, M);
+		c.execute(A);								// outer block compiled first
+		for (int i = 0; i < fill; i++) {
+			c.drop_block(F);
+			c.execute(F);
+		}
+		c.set_gpr(5, 0);
+		c.set_gpr(6, 0);
+		c.set_gpr(10, N);
+		c.execute(A);
+		if (c.get_gpr(6) != 7 || c.get_gpr(5) != 2u * target_len)
+			bad++;
+	}
+	c.invalidate_cache();
+	if (use_jit)
+		c.enable_jit(8 * 1024);
+	return bad;
+}
+
+// Code patched and flushed by a nested execute() while the outer block that
+// contains it is still running: the outer run must see the patch (r3 = 42).
+static uint32 nested_smc_scenario(test_cpu &c)
+{
+	const uint32 A = guest_code, N = guest_code + 0x2000;
+	vm_write_memory_4(A + 0, POWERPC_EMUL_OP | 2);
+	vm_write_memory_4(A + 4, addi(3, 0, 7));				// patched to li r3,42
+	vm_write_memory_4(A + 8, POWERPC_EMUL_OP);
+	vm_write_memory_4(N + 0, POWERPC_EMUL_OP | 4);
+	vm_write_memory_4(N + 4, POWERPC_EMUL_OP);
+	c.invalidate_cache_range(A, A + 0x3000);
+	c.set_gpr(8, A + 4);
+	c.set_gpr(9, addi(3, 0, 42));
+	c.set_gpr(10, N);
+	c.set_gpr(3, 0);
+	c.execute(A);
+	return c.get_gpr(3);
 }
 
 // ---- vm accessor contract (host-side unit test, no CPU involved) -----------
@@ -1443,6 +1521,29 @@ int main(int argc, char **argv)
 			failed++;
 		}
 	}
+
+#if !PPC_REENTRANT_JIT	// the harness has no EmulOp trampolines
+	{
+		total++;
+		alarm(60);
+		const uint32 bi = nested_execute_scenario(interp, false);
+		const uint32 bj = nested_execute_scenario(jit, true);
+		alarm(0);
+		if (bi || bj) {
+			printf("  [nested-execute] interp=%u jit=%u bad fill levels (both must be 0)\n", bi, bj);
+			failed++;
+		}
+	}
+	{
+		const uint32 ri = nested_smc_scenario(interp);
+		const uint32 rj = nested_smc_scenario(jit);
+		total++;
+		if (ri != 42 || rj != 42) {
+			printf("  [nested-smc] interp r3=%u jit r3=%u (both must be 42)\n", ri, rj);
+			failed++;
+		}
+	}
+#endif
 
 	// --- suite 13: NEON AltiVec element-wise arith/logic/minmax/compare,
 	// splats, vsel/vperm over random VRs ---

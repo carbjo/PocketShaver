@@ -691,7 +691,7 @@ void powerpc_cpu::execute(uint32 entry)
 #endif
 	execute_depth++;
 #if PPC_DECODE_CACHE || PPC_ENABLE_JIT
-#if PPC_ENABLE_JIT && PPC_REENTRANT_JIT
+#if PPC_ENABLE_JIT
 	// Reentrant JIT: nested execute() may use the block engines only when
 	// the JIT is actually active; with jit off, nested calls must keep the
 	// pure-interpreter tier exactly as in JIT-less builds
@@ -702,8 +702,12 @@ void powerpc_cpu::execute(uint32 entry)
 #if PPC_ENABLE_JIT
 		if (use_jit) {
 			block_info *bi = my_block_cache.find(pc());
-			if (bi == NULL)
-				bi = compile_block(pc());
+			// Without the EmulOp trampolines (PPC_REENTRANT_JIT), blocks of
+			// the outer execute() are still running below us. A nested one
+			// must not flush the cache: once it is full, interpret.
+			const bool may_flush = PPC_REENTRANT_JIT || execute_depth == 1;
+			if (bi == NULL && (bi = compile_block(pc(), may_flush)) == NULL)
+				goto do_interpret;
 			for (;;) {
 				// Execute all cached blocks
 				for (;;) {
@@ -729,8 +733,9 @@ void powerpc_cpu::execute(uint32 entry)
 				}
 
 				// Compile new block, unless EXEC_RETURN stopped at a live one
-				if ((bi = my_block_cache.find(pc())) == NULL)
-					bi = compile_block(pc());
+				if ((bi = my_block_cache.find(pc())) == NULL
+					&& (bi = compile_block(pc(), may_flush)) == NULL)
+					goto do_interpret;
 			}
 		}
 #endif

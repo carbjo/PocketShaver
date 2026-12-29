@@ -113,9 +113,9 @@
 #endif
 // Configure PowerPC emulator
 #if defined(__aarch64__)
-// The arm64 backend routes EmulOps through the interpreter invoke, so a nested
-// execute() must not JIT-compile (and possibly invalidate the cache) while an
-// outer generated block is still running.
+// The arm64 backend routes EmulOps through the interpreter invoke, so an outer
+// generated block is still running during a nested execute(). Nested code is
+// JIT-compiled too, but only while the cache has room: it must never flush.
 #define PPC_REENTRANT_JIT 0
 #else
 #define PPC_REENTRANT_JIT 1

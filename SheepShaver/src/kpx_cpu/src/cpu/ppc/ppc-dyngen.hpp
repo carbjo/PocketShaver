@@ -48,6 +48,11 @@ class powerpc_dyngen
 #endif
 
 public:
+#if defined(__aarch64__)
+	// FD = op(F0, F1[, F2]) without the FPSCR[FPRF] update
+	void gen_fp_arith_no_fprf(int mnemo);
+#endif
+
 	friend class powerpc_jit;
 	friend class powerpc_dyngen_helper;
 
