@@ -176,6 +176,10 @@ public class OverlayViewController: UIViewController {
 	private var laidOutSize: CGSize = .zero
 	private var isLaidOutHalfClosed = false
 	private var needsKeyboardOffset = false
+	private weak var currentScreen: UIScreen?
+	/// Not among the windows of our scene. Nil if iOS hasn't told about it.
+	private weak var keyboardWindow: UIWindow?
+	private var keyboardSettlingTimer: Timer?
 
 	/// Size of the area that takes touch input and shows the gamepad.
 	private var inputAreaSize: CGSize {
@@ -215,6 +219,8 @@ public class OverlayViewController: UIViewController {
 			}
 			UIDevice.current.beginGeneratingDeviceOrientationNotifications()
 			NotificationCenter.default.addObserver(self, selector: #selector(deviceOrientationDidChange), name: UIDevice.orientationDidChangeNotification, object: nil)
+			NotificationCenter.default.addObserver(self, selector: #selector(windowDidBecomeVisible), name: UIWindow.didBecomeVisibleNotification, object: nil)
+			NotificationCenter.default.addObserver(self, selector: #selector(keyboardDidShow), name: UIResponder.keyboardDidShowNotification, object: nil)
 			NotificationCenter.default.addObserver(self, selector: #selector(textEditingDidBegin), name: UITextField.textDidBeginEditingNotification, object: nil)
 			NotificationCenter.default.addObserver(self, selector: #selector(textEditingDidEnd), name: UITextField.textDidEndEditingNotification, object: nil)
 		}
@@ -518,6 +524,7 @@ public class OverlayViewController: UIViewController {
 		}
 
 		turnWindowIfNeeded(window, in: windowScene)
+		turnKeyboardIfNeeded(in: windowScene)
 
 		if mode.isActive != wasActive {
 			// The keyboard doesn't cover the emulated screen when half closed
@@ -531,7 +538,39 @@ public class OverlayViewController: UIViewController {
 		}
 	}
 
-	/// Turns everything but the keyboard, including dialogs and touch locations.
+	/// iOS shows the keyboard, along with what belongs to it, in windows of its own.
+	private func turnKeyboardIfNeeded(in windowScene: UIWindowScene) {
+		guard UIDevice.isIPhoneDuo else { return }
+
+		// iOS can drop the keyboard if it is turned while being moved to the other screen
+		if currentScreen !== windowScene.screen {
+			let isFirstScreen = currentScreen == nil
+			currentScreen = windowScene.screen
+			if !isFirstScreen {
+				keyboardSettlingTimer?.invalidate()
+				keyboardSettlingTimer = .scheduledTimer(withTimeInterval: 0.8, repeats: false) { [weak self] _ in
+					MainActor.assumeIsolated {
+						self?.keyboardSettlingTimer = nil
+						self?.updateHalfClosedMode()
+					}
+				}
+			}
+		}
+		guard keyboardSettlingTimer == nil else { return }
+
+		// Holds for instance the bar above the keyboard
+		let systemWindows = windowScene.windows.filter {
+			type(of: $0) != UIWindow.self && Bundle(for: type(of: $0)) == Bundle(for: UIWindow.self)
+		}
+		// Otherwise it spins into place as part of the keyboard's own animation
+		UIView.performWithoutAnimation {
+			for window in systemWindows + [keyboardWindow].compactMap({ $0 }) {
+				turnWindowIfNeeded(window, in: windowScene)
+			}
+		}
+	}
+
+	/// Turns everything in the window, including dialogs and touch locations.
 	private func turnWindowIfNeeded(_ window: UIWindow, in windowScene: UIWindowScene) {
 		let mode = HalfClosedMode.shared
 		guard window.transform != mode.windowTransform || mode.isWindowTurnedSideways else { return }
@@ -1073,7 +1112,38 @@ public class OverlayViewController: UIViewController {
 	}
 
 	@objc
+	private func windowDidBecomeVisible(notification: NSNotification) {
+		// The keyboard is in a scene that iOS doesn't count as one of ours
+		guard let window = notification.object as? UIWindow,
+			  let windowScene = window.windowScene,
+			  !UIApplication.shared.connectedScenes.contains(windowScene) else {
+			return
+		}
+
+		keyboardWindow = window
+		updateHalfClosedMode()
+	}
+
+	@objc
+	private func keyboardDidShow(notification: NSNotification) {
+		// Without a software keyboard there is nothing to turn
+		guard let keyboardFrame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue,
+			  keyboardFrame.cgRectValue.height > 80 else {
+			return
+		}
+
+		// Can't be checked at other times, since iOS removes the window with the keyboard
+		HalfClosedMode.shared.canTurnKeyboard = keyboardWindow != nil
+		updateHalfClosedMode()
+	}
+
+	@objc
 	private func keyboardWillChangePosition(notification: NSNotification) {
+		if UIDevice.isIPhoneDuo {
+			// iOS creates the window when the keyboard is first shown
+			updateHalfClosedMode()
+		}
+
 		if let keyboardFrame: NSValue = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue {
 			hiddenInputField.reportKeyboardWillChangePosition(keyboardFrame.cgRectValue)
 		}
@@ -1083,6 +1153,10 @@ public class OverlayViewController: UIViewController {
 	private func keyboardDidChangePosition(notification: NSNotification) {
 		if let keyboardFrame: NSValue = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue {
 			hiddenInputField.reportKeyboardDidChangePosition(keyboardFrame.cgRectValue)
+		}
+
+		if UIDevice.isIPhoneDuo {
+			updateHalfClosedMode()
 		}
 
 		// Turned while the keyboard was hidden behind for instance the settings
