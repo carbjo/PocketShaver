@@ -4105,210 +4105,279 @@ static bool tess_has_emit_callbacks(const GLUTessState *t)
 	    && t->callbacks[GLU_TESS_END    - GLU_TESS_BEGIN] != 0;
 }
 
-// ---- Ear-clipping triangulation helpers ----
+// ---- Triangulation helpers ----
+
+// A contour vertex projected to 2D so that the polygon normal faces the viewer.
+// Double keeps the orientation tests on float input close to exact.
+struct TessPoint {
+	double u, v;
+	const GLUTessVertex3 *src;
+};
+typedef std::vector<TessPoint> TessLoop;
 
 // z of (b-a) x (c-a)
-static float ear_clip_cross_2d(float ax, float ay, float bx, float by, float cx, float cy)
+static double tess_cross(const TessPoint &a, const TessPoint &b, const TessPoint &c)
 {
-	return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+	return (b.u - a.u) * (c.v - a.v) - (b.v - a.v) * (c.u - a.u);
 }
 
-// Point in triangle ABC (2D, CCW).
-static bool ear_clip_point_in_triangle(float px, float py,
-                                       float ax, float ay, float bx, float by, float cx, float cy)
+static bool tess_same_point(const TessPoint &a, const TessPoint &b)
 {
-	float d1 = ear_clip_cross_2d(ax, ay, bx, by, px, py);
-	float d2 = ear_clip_cross_2d(bx, by, cx, cy, px, py);
-	float d3 = ear_clip_cross_2d(cx, cy, ax, ay, px, py);
-	bool has_neg = (d1 < 0) || (d2 < 0) || (d3 < 0);
-	bool has_pos = (d1 > 0) || (d2 > 0) || (d3 > 0);
-	return !(has_neg && has_pos);
+	return a.u == b.u && a.v == b.v;
 }
 
-// Project to 2D by dropping the normal's largest axis, ear-clip, and emit 3D
-// triangles. With cb_tess set, emit via guest callbacks (BEGIN(GL_TRIANGLES),
-// VERTEX(data) per vertex, END); otherwise in immediate mode.
-static void ear_clip_triangulate(GLContext *ctx, const std::vector<GLUTessVertex3> &verts,
-                                 float nx, float ny, float nz,
-                                 GLUTessState *cb_tess = nullptr)
+// Twice the signed area, positive for CCW.
+static double tess_area(const TessLoop &loop)
 {
-	const bool use_callbacks = (cb_tess != nullptr);
-	int n = (int)verts.size();
-	if (n < 3) {
-		GL_LOG("ear_clip_triangulate: degenerate polygon with %d vertices, no geometry emitted", n);
-		return;
+	double area = 0.0;
+	for (size_t i = 0; i < loop.size(); i++) {
+		const TessPoint &a = loop[i], &b = loop[(i + 1) % loop.size()];
+		area += a.u * b.v - b.u * a.v;
 	}
+	return area;
+}
 
-	float anx = fabsf(nx), any = fabsf(ny), anz = fabsf(nz);
-	int drop_axis; // 0=x, 1=y, 2=z
-	if (anx >= any && anx >= anz) drop_axis = 0;
-	else if (any >= anx && any >= anz) drop_axis = 1;
-	else drop_axis = 2;
+// Drops the normal's largest axis, and consecutive duplicate vertices.
+static TessLoop tess_project(const GLUTessContour &contour, float nx, float ny, float nz)
+{
+	const float ax = fabsf(nx), ay = fabsf(ny), az = fabsf(nz);
+	TessLoop loop;
+	loop.reserve(contour.vertices.size());
+	for (const GLUTessVertex3 &vert : contour.vertices) {
+		TessPoint p;
+		p.src = &vert;
+		bool flip;
+		if (ax >= ay && ax >= az) { p.u = vert.y; p.v = vert.z; flip = nx < 0.0f; }
+		else if (ay >= az)        { p.u = vert.z; p.v = vert.x; flip = ny < 0.0f; }
+		else                      { p.u = vert.x; p.v = vert.y; flip = nz < 0.0f; }
+		if (flip) std::swap(p.u, p.v);
+		if (loop.empty() || !tess_same_point(loop.back(), p)) loop.push_back(p);
+	}
+	while (loop.size() > 1 && tess_same_point(loop.front(), loop.back())) loop.pop_back();
+	return loop;
+}
 
-	std::vector<float> u(n), v(n);
-	for (int i = 0; i < n; i++) {
-		switch (drop_axis) {
-			case 0: u[i] = verts[i].y; v[i] = verts[i].z; break;
-			case 1: u[i] = verts[i].x; v[i] = verts[i].z; break;
-			case 2: u[i] = verts[i].x; v[i] = verts[i].y; break;
+// p strictly between a and b on the segment.
+static bool tess_on_segment(const TessPoint &p, const TessPoint &a, const TessPoint &b)
+{
+	if (tess_same_point(p, a) || tess_same_point(p, b) || tess_cross(a, b, p) != 0.0) return false;
+	return (p.u - a.u) * (p.u - b.u) + (p.v - a.v) * (p.v - b.v) < 0.0;
+}
+
+// The segments cross at a point interior to both.
+static bool tess_segments_cross(const TessPoint &a, const TessPoint &b,
+                                const TessPoint &c, const TessPoint &d)
+{
+	const double d1 = tess_cross(a, b, c), d2 = tess_cross(a, b, d);
+	const double d3 = tess_cross(c, d, a), d4 = tess_cross(c, d, b);
+	return ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0)) &&
+	       ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0));
+}
+
+static bool tess_segment_hits_loop(const TessPoint &a, const TessPoint &b, const TessLoop &loop)
+{
+	for (size_t i = 0; i < loop.size(); i++) {
+		if (tess_on_segment(loop[i], a, b) ||
+		    tess_segments_cross(a, b, loop[i], loop[(i + 1) % loop.size()])) return true;
+	}
+	return false;
+}
+
+// Whether the direction from loop[i] to p enters the interior of a CCW loop.
+static bool tess_in_cone(const TessLoop &loop, size_t i, const TessPoint &p)
+{
+	const TessPoint &at = loop[i];
+	const TessPoint &prev = loop[(i + loop.size() - 1) % loop.size()];
+	const TessPoint &next = loop[(i + 1) % loop.size()];
+	if (tess_cross(prev, at, next) >= 0.0)
+		return tess_cross(at, p, prev) > 0.0 && tess_cross(p, at, next) > 0.0;
+	return !(tess_cross(at, p, next) >= 0.0 && tess_cross(p, at, prev) >= 0.0);
+}
+
+// Whether inner lies inside outer. Contours may touch but not cross, so any
+// point of inner that is off outer's boundary decides.
+static bool tess_contains(const TessLoop &outer, const TessLoop &inner)
+{
+	const size_t n = inner.size();
+	for (size_t k = 0; k < 2 * n; k++) {
+		TessPoint p = inner[k % n];
+		if (k >= n) {		// edge midpoints, once every vertex touches
+			const TessPoint &q = inner[(k + 1) % n];
+			p.u = (p.u + q.u) * 0.5;
+			p.v = (p.v + q.v) * 0.5;
 		}
+		bool inside = false, on_edge = false;
+		for (size_t i = 0; i < outer.size() && !on_edge; i++) {
+			const TessPoint &a = outer[i], &b = outer[(i + 1) % outer.size()];
+			on_edge = tess_same_point(p, a) || tess_on_segment(p, a, b);
+			if ((a.v > p.v) != (b.v > p.v) &&
+			    (tess_cross(a, b, p) > 0.0) == (b.v > a.v)) inside = !inside;
+		}
+		if (!on_edge) return inside;
 	}
+	return &outer < &inner;		// coincident contours: nest by input order
+}
 
-	std::vector<int> indices(n);
-	for (int i = 0; i < n; i++) indices[i] = i;
-
-	// Negative signed area: the projection is CW, so flip the cross tests.
-	float area = 0.0f;
-	for (int i = 0; i < n; i++) {
-		int j = (i + 1) % n;
-		area += u[i] * v[j] - u[j] * v[i];
+static bool tess_winding_filled(uint32_t rule, int winding)
+{
+	switch (rule) {
+		case GLU_TESS_WINDING_NONZERO:     return winding != 0;
+		case GLU_TESS_WINDING_POSITIVE:    return winding > 0;
+		case GLU_TESS_WINDING_NEGATIVE:    return winding < 0;
+		case GLU_TESS_WINDING_ABS_GEQ_TWO: return winding >= 2 || winding <= -2;
+		default:                           return (winding & 1) != 0;
 	}
-	float winding_sign = (area >= 0.0f) ? 1.0f : -1.0f;
+}
 
-	int triangle_count = 0;
-	if (use_callbacks) {
-		FireTessCallback(cb_tess, GLU_TESS_BEGIN, GL_TRIANGLES);
-	} else {
-		NativeGLBegin(ctx, GL_TRIANGLES);
-	}
+// Join CW holes to a CCW loop, each by a doubled bridge edge that crosses
+// nothing. Going from the rightmost hole leftwards, one always exists.
+static void tess_bridge_holes(TessLoop &loop, std::vector<TessLoop> &holes)
+{
+	auto rightmost = [](const TessLoop &hole) {
+		size_t best = 0;
+		for (size_t i = 1; i < hole.size(); i++) if (hole[i].u > hole[best].u) best = i;
+		return best;
+	};
+	std::sort(holes.begin(), holes.end(), [&](const TessLoop &a, const TessLoop &b) {
+		return a[rightmost(a)].u > b[rightmost(b)].u;
+	});
 
-	int remaining = n;
-	int fail_count = 0;
-	int idx = 0;
-	while (remaining > 2 && fail_count < remaining) {
-		int prev = (idx + remaining - 1) % remaining;
-		int next = (idx + 1) % remaining;
+	for (size_t h = 0; h < holes.size(); h++) {
+		const TessLoop &hole = holes[h];
+		const size_t start = rightmost(hole);
+		const TessPoint &from = hole[start];
 
-		int i0 = indices[prev];
-		int i1 = indices[idx];
-		int i2 = indices[next];
+		std::vector<std::pair<double, size_t>> candidates;
+		for (size_t i = 0; i < loop.size(); i++) {
+			const double du = loop[i].u - from.u, dv = loop[i].v - from.v;
+			candidates.push_back(std::make_pair(du * du + dv * dv, i));
+		}
+		std::sort(candidates.begin(), candidates.end());
 
-		float cross = ear_clip_cross_2d(u[i0], v[i0], u[i1], v[i1], u[i2], v[i2]);
-
-		// Ear test: triangle must be convex (cross product matches winding)
-		bool is_convex = (cross * winding_sign > 0.0f);
-
-		bool is_ear = is_convex;
-		if (is_ear) {
-			// Check no other vertex is inside this triangle
-			for (int k = 0; k < remaining; k++) {
-				if (k == prev || k == idx || k == next) continue;
-				int ik = indices[k];
-				if (ear_clip_point_in_triangle(u[ik], v[ik],
-				                               u[i0], v[i0], u[i1], v[i1], u[i2], v[i2])) {
-					is_ear = false;
-					break;
-				}
-			}
+		size_t at = candidates[0].second;
+		for (const auto &candidate : candidates) {
+			const size_t i = candidate.second;
+			// A hole touching the loop here has a zero-length bridge; place
+			// it by the direction the hole leaves in.
+			const TessPoint &toward = tess_same_point(loop[i], from)
+				? hole[(start + 1) % hole.size()] : from;
+			if (!tess_in_cone(loop, i, toward)) continue;
+			bool blocked = tess_segment_hits_loop(loop[i], from, loop);
+			for (size_t k = h; k < holes.size() && !blocked; k++)
+				blocked = tess_segment_hits_loop(loop[i], from, holes[k]);
+			if (!blocked) { at = i; break; }
 		}
 
-		if (is_ear) {
-			// Emit triangle
-			if (use_callbacks) {
-				// Fire the guest VERTEX callback with each emitted
-				// vertex's opaque `data` ptr (never dereferenced natively).
-				FireTessCallback(cb_tess, GLU_TESS_VERTEX, verts[i0].data);
-				FireTessCallback(cb_tess, GLU_TESS_VERTEX, verts[i1].data);
-				FireTessCallback(cb_tess, GLU_TESS_VERTEX, verts[i2].data);
-			} else {
-				NativeGLVertex3f(ctx, verts[i0].x, verts[i0].y, verts[i0].z);
-				NativeGLVertex3f(ctx, verts[i1].x, verts[i1].y, verts[i1].z);
-				NativeGLVertex3f(ctx, verts[i2].x, verts[i2].y, verts[i2].z);
-			}
-			triangle_count++;
+		// loop[at] -> around the hole -> hole[start] -> loop[at]
+		TessLoop bridge;
+		bridge.reserve(hole.size() + 2);
+		for (size_t i = 0; i <= hole.size(); i++) bridge.push_back(hole[(start + i) % hole.size()]);
+		bridge.push_back(loop[at]);
+		loop.insert(loop.begin() + at + 1, bridge.begin(), bridge.end());
+	}
+}
 
-			indices.erase(indices.begin() + idx);
-			remaining--;
-			if (idx >= remaining) idx = 0;
+// Whether prev-idx-next can be cut off a CCW loop. Bridges repeat vertices, so
+// copies of the corners don't block; whatever leaves them into the triangle
+// has a vertex inside it or crosses the cut.
+static bool tess_is_ear(const TessLoop &loop, size_t prev, size_t idx, size_t next)
+{
+	const TessPoint &a = loop[prev], &b = loop[idx], &c = loop[next];
+	if (tess_cross(a, b, c) <= 0.0) return false;
+	for (size_t k = 0; k < loop.size(); k++) {
+		const TessPoint &p = loop[k];
+		if (!tess_same_point(p, a) && !tess_same_point(p, b) && !tess_same_point(p, c) &&
+		    tess_cross(a, b, p) > 0.0 && tess_cross(b, c, p) > 0.0 &&
+		    tess_cross(c, a, p) >= 0.0) return false;
+		if (tess_segments_cross(a, c, p, loop[(k + 1) % loop.size()])) return false;
+	}
+	return true;
+}
+
+// Appends three vertices per triangle, CCW about the normal.
+static void ear_clip_triangulate(TessLoop loop, std::vector<const GLUTessVertex3 *> &out)
+{
+	size_t idx = 0, fail_count = 0;
+	while (loop.size() > 2) {
+		if (fail_count >= loop.size()) {
+			// No ear left. Drop a zero-area corner and go on, else give up.
+			size_t flat = 0;
+			while (flat < loop.size() &&
+			       tess_cross(loop[(flat + loop.size() - 1) % loop.size()], loop[flat],
+			                  loop[(flat + 1) % loop.size()]) != 0.0) flat++;
+			if (flat == loop.size()) {
+				GL_LOG("ear_clip_triangulate: no ear among %d vertices", (int)loop.size());
+				return;
+			}
+			loop.erase(loop.begin() + flat);
+			idx = fail_count = 0;
+			continue;
+		}
+		const size_t prev = (idx + loop.size() - 1) % loop.size();
+		const size_t next = (idx + 1) % loop.size();
+		if (tess_is_ear(loop, prev, idx, next)) {
+			out.push_back(loop[prev].src);
+			out.push_back(loop[idx].src);
+			out.push_back(loop[next].src);
+			loop.erase(loop.begin() + idx);
+			if (idx >= loop.size()) idx = 0;
 			fail_count = 0;
 		} else {
-			idx = (idx + 1) % remaining;
+			idx = next;
 			fail_count++;
 		}
 	}
-
-	if (use_callbacks) {
-		FireTessCallback(cb_tess, GLU_TESS_END, 0);  // void(*)(void)
-	} else {
-		NativeGLEnd(ctx);
-	}
-	GL_LOG("ear_clip_triangulate: emitted %d triangles from %d vertices", triangle_count, n);
 }
 
-// Merge holes into the outer contour with a bridge edge per hole.
-static std::vector<GLUTessVertex3> tess_merge_contours(const std::vector<GLUTessContour> &contours,
-                                                        float nx, float ny, float nz)
+// Split the contours into filled regions under the winding rule, each an outer
+// boundary with its holes, and triangulate them.
+static std::vector<const GLUTessVertex3 *> tess_triangulate(const std::vector<TessLoop> &loops,
+                                                            uint32_t winding_rule)
 {
-	if (contours.empty()) return {};
-	if (contours.size() == 1) return contours[0].vertices;
+	const size_t n = loops.size();
+	std::vector<double> area(n);
+	for (size_t i = 0; i < n; i++) area[i] = tess_area(loops[i]);
 
-	float anx = fabsf(nx), any = fabsf(ny), anz = fabsf(nz);
-	int drop_axis;
-	if (anx >= any && anx >= anz) drop_axis = 0;
-	else if (any >= anx && any >= anz) drop_axis = 1;
-	else drop_axis = 2;
-
-	auto get_uv = [drop_axis](const GLUTessVertex3 &v, float &u, float &vv) {
-		switch (drop_axis) {
-			case 0: u = v.y; vv = v.z; break;
-			case 1: u = v.x; vv = v.z; break;
-			case 2: u = v.x; vv = v.y; break;
+	enum { kNotBoundary, kOuter, kHole };
+	std::vector<int> role(n, kNotBoundary);
+	std::vector<std::vector<bool>> inside(n, std::vector<bool>(n, false));	// [i][j]: i in j
+	for (size_t i = 0; i < n; i++) {
+		int winding = 0;
+		for (size_t j = 0; j < n; j++) {
+			if (j == i) continue;
+			inside[i][j] = tess_contains(loops[j], loops[i]);
+			if (inside[i][j]) winding += area[j] > 0.0 ? 1 : -1;
 		}
-	};
-
-	std::vector<GLUTessVertex3> merged = contours[0].vertices;
-
-	for (size_t c = 1; c < contours.size(); c++) {
-		const std::vector<GLUTessVertex3> &inner = contours[c].vertices;
-		if (inner.empty()) continue;
-
-		// Find the rightmost vertex of the inner contour
-		int inner_rightmost = 0;
-		float inner_max_u = -1e30f;
-		for (int i = 0; i < (int)inner.size(); i++) {
-			float u, v;
-			get_uv(inner[i], u, v);
-			if (u > inner_max_u) { inner_max_u = u; inner_rightmost = i; }
-		}
-
-		// Bridge to the closest merged vertex.
-		float inner_u, inner_v;
-		get_uv(inner[inner_rightmost], inner_u, inner_v);
-
-		int best_outer = 0;
-		float best_dist = 1e30f;
-		for (int i = 0; i < (int)merged.size(); i++) {
-			float ou, ov;
-			get_uv(merged[i], ou, ov);
-			float dx = ou - inner_u, dy = ov - inner_v;
-			float dist = dx * dx + dy * dy;
-			if (dist < best_dist) { best_dist = dist; best_outer = i; }
-		}
-
-		// outer[best] -> inner loop from rightmost -> inner[rightmost] -> outer[best]
-		std::vector<GLUTessVertex3> new_merged;
-		new_merged.reserve(merged.size() + inner.size() + 2);
-
-		for (int i = 0; i <= best_outer; i++) {
-			new_merged.push_back(merged[i]);
-		}
-
-		for (int i = 0; i < (int)inner.size(); i++) {
-			int idx = (inner_rightmost + i) % (int)inner.size();
-			new_merged.push_back(inner[idx]);
-		}
-		new_merged.push_back(inner[inner_rightmost]);
-
-		new_merged.push_back(merged[best_outer]);
-
-		for (int i = best_outer + 1; i < (int)merged.size(); i++) {
-			new_merged.push_back(merged[i]);
-		}
-
-		merged = std::move(new_merged);
+		const bool filled_outside = tess_winding_filled(winding_rule, winding);
+		const bool filled_inside =
+			tess_winding_filled(winding_rule, winding + (area[i] > 0.0 ? 1 : -1));
+		if (filled_inside != filled_outside) role[i] = filled_inside ? kOuter : kHole;
 	}
 
-	return merged;
+	// A hole belongs to the smallest outer boundary around it.
+	std::vector<std::vector<TessLoop>> holes(n);
+	for (size_t i = 0; i < n; i++) {
+		if (role[i] != kHole) continue;
+		size_t parent = n;
+		for (size_t j = 0; j < n; j++) {
+			if (role[j] == kOuter && inside[i][j] &&
+			    (parent == n || fabs(area[j]) < fabs(area[parent]))) parent = j;
+		}
+		if (parent == n) continue;
+		TessLoop hole = loops[i];
+		if (area[i] > 0.0) std::reverse(hole.begin(), hole.end());
+		holes[parent].push_back(hole);
+	}
+
+	std::vector<const GLUTessVertex3 *> triangles;
+	for (size_t i = 0; i < n; i++) {
+		if (role[i] != kOuter) continue;
+		TessLoop loop = loops[i];
+		if (area[i] < 0.0) std::reverse(loop.begin(), loop.end());
+		tess_bridge_holes(loop, holes[i]);
+		ear_clip_triangulate(loop, triangles);
+	}
+	return triangles;
 }
 
 void NativeGLUTessEndPolygon(uint32_t tess)
@@ -4334,11 +4403,18 @@ void NativeGLUTessEndPolygon(uint32_t tess)
 		return;
 	}
 
+	// Detach the vertices: the emit callbacks can re-enter GLU.
+	std::vector<GLUTessContour> contours;
+	contours.swap(t->contours);
+	contours.erase(std::remove_if(contours.begin(), contours.end(),
+		[](const GLUTessContour &c) { return c.vertices.size() < 3; }), contours.end());
+	if (contours.empty()) return;
+
 	float nx = t->normal_x, ny = t->normal_y, nz = t->normal_z;
-	if (nx == 0.0f && ny == 0.0f && nz == 0.0f) {
+	const bool auto_normal = nx == 0.0f && ny == 0.0f && nz == 0.0f;
+	if (auto_normal) {
 		// Newell's method on the first contour.
-		const std::vector<GLUTessVertex3> &verts = t->contours[0].vertices;
-		nx = ny = nz = 0.0f;
+		const std::vector<GLUTessVertex3> &verts = contours[0].vertices;
 		int nv = (int)verts.size();
 		for (int i = 0; i < nv; i++) {
 			int j = (i + 1) % nv;
@@ -4351,26 +4427,44 @@ void NativeGLUTessEndPolygon(uint32_t tess)
 		else { nx = 0; ny = 0; nz = 1.0f; }
 	}
 
-	// Immediate mode only; callback users set their own GL state.
-	if (!emit_via_callbacks) {
-		NativeGLNormal3f(gl_current_context, nx, ny, nz);
+	std::vector<TessLoop> loops;
+	auto project = [&]() {
+		double total_area = 0.0;
+		loops.clear();
+		for (const auto &c : contours) {
+			TessLoop loop = tess_project(c, nx, ny, nz);
+			const double area = tess_area(loop);
+			if (loop.size() < 3 || area == 0.0) continue;
+			total_area += area;
+			loops.push_back(loop);
+		}
+		return total_area;
+	};
+	// A hole may come first; the computed normal follows the net winding.
+	if (project() < 0.0 && auto_normal) {
+		nx = -nx; ny = -ny; nz = -nz;
+		project();
 	}
 
-	std::vector<GLUTessVertex3> merged;
-	if (t->contours.size() == 1) {
-		merged = t->contours[0].vertices;
+	// Known limitation: GLU_TESS_COMBINE is never fired. Contours that cross
+	// themselves or each other are not split, so they may fill incompletely.
+	const std::vector<const GLUTessVertex3 *> triangles = tess_triangulate(loops, t->winding_rule);
+	GL_LOG("gluTessEndPolygon: %d triangles from %d contours",
+	       (int)triangles.size() / 3, (int)loops.size());
+	if (triangles.empty()) return;
+
+	if (emit_via_callbacks) {
+		FireTessCallback(t, GLU_TESS_BEGIN, GL_TRIANGLES);
+		// `data` is the guest's own pointer, never dereferenced natively.
+		for (const GLUTessVertex3 *v : triangles) FireTessCallback(t, GLU_TESS_VERTEX, v->data);
+		FireTessCallback(t, GLU_TESS_END, 0);  // void(*)(void)
 	} else {
-		merged = tess_merge_contours(t->contours, nx, ny, nz);
-		GL_LOG("gluTessEndPolygon: merged %d contours into %d vertices", (int)t->contours.size(), (int)merged.size());
+		// Callback users set their own GL state, including the normal.
+		NativeGLNormal3f(gl_current_context, nx, ny, nz);
+		NativeGLBegin(gl_current_context, GL_TRIANGLES);
+		for (const GLUTessVertex3 *v : triangles) NativeGLVertex3f(gl_current_context, v->x, v->y, v->z);
+		NativeGLEnd(gl_current_context);
 	}
-
-	// Known limitation: GLU_TESS_COMBINE is never fired. The ear-clipper does
-	// not detect self-intersections, so it never synthesizes new vertices and
-	// self-intersecting input is triangulated as-is.
-	ear_clip_triangulate(gl_current_context, merged, nx, ny, nz,
-	                     emit_via_callbacks ? t : nullptr);
-
-	t->contours.clear();
 }
 
 // ---- Deprecated tessellation wrappers ----

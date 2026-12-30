@@ -307,6 +307,12 @@ private:
 
 protected:
 
+#if PPC_DECODE_CACHE || PPC_ENABLE_JIT
+	// Drop exactly the blocks in the range (test harness; no page rounding)
+	void clear_block_range(uintptr start, uintptr end)
+		{ my_block_cache.clear_range(start, end); }
+#endif
+
 	// Init decoder with one instruction info
 	void init_decoder_entry(const instr_info_t * ii);
 
@@ -395,13 +401,6 @@ private:
 	typedef powerpc_block_info block_info;
 	block_cache< block_info, lazy_allocator > my_block_cache;
 
-#if PPC_ENABLE_JIT && DYNGEN_DIRECT_BLOCK_CHAINING
-	// Bumped whenever the whole block cache is flushed; lets
-	// compile_chain_block detect that the source block it was about to
-	// patch died during a cache-full compile_block
-	uint32 cache_generation;
-#endif
-
 #if PPC_DECODE_CACHE
 	// Decode Cache
 	static const uint32 DECODE_CACHE_MAX_ENTRIES = 32768;
@@ -417,7 +416,8 @@ private:
 	friend class powerpc_dyngen;
 	friend class powerpc_jit;
 	powerpc_jit codegen;
-	block_info *compile_block(uint32 entry);
+	// NULL if the cache is full and may_flush is false
+	block_info *compile_block(uint32 entry, bool may_flush = true);
 	static void call_do_record_step(powerpc_cpu * cpu, uint32 pc, uint32 opcode);
 #if DYNGEN_DIRECT_BLOCK_CHAINING
 	void *compile_chain_block(block_info *sbi);

@@ -18,7 +18,6 @@
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
-#import <QuartzCore/CAMetalLayer.h>
 
 #include <cstdint>
 #include <cstdio>
@@ -27,7 +26,6 @@
 #include "gfxaccel_resources.h"
 #include "metal_device_shared.h"
 #include "metal_compositor.h"
-#include "display_mode_controller.h"
 #include "vbl_source.h"
 
 // ---------------------------------------------------------------------------
@@ -391,12 +389,7 @@ extern "C" void gfxaccel_handle_background_enter(void)
 		}
 	}
 
-	// A zero drawableSize frees the drawables but keeps the layer.
-	void *layerPtr = MetalCompositorGetLayer();
-	if (layerPtr != NULL) {
-		CAMetalLayer *layer = (__bridge CAMetalLayer *)layerPtr;
-		layer.drawableSize = CGSizeZero;
-	}
+	MetalCompositorReleaseDrawables();
 
 	if (s_dsp_background_hook != NULL) {
 		s_dsp_background_hook(s_dsp_background_hook_ctx);
@@ -405,15 +398,7 @@ extern "C" void gfxaccel_handle_background_enter(void)
 
 extern "C" void gfxaccel_handle_foreground_enter(void)
 {
-	void *layerPtr = MetalCompositorGetLayer();
-	if (layerPtr != NULL) {
-		const struct DMCModeSnapshot *snap = dmc_current_snapshot();
-		if (snap != NULL && snap->width > 0 && snap->height > 0) {
-			CAMetalLayer *layer = (__bridge CAMetalLayer *)layerPtr;
-			layer.drawableSize = CGSizeMake((CGFloat)snap->width,
-			                                (CGFloat)snap->height);
-		}
-	}
+	MetalCompositorRestoreDrawables();
 
 	vbl_source_set_paused(0);
 

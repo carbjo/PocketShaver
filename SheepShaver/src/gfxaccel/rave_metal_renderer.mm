@@ -3705,6 +3705,9 @@ int32 NativeSync(uint32 drawContextAddr)
 static int32_t RestartRenderPassWithLoad(RaveDrawPrivate *priv)
 {
 	RaveMetalState *ms = priv->metal;
+	// Overlapping draw/Z buffer accesses each restart the pass, and Metal
+	// aborts if an open encoder is dropped.
+	EndAndCommitCurrentRenderPass(ms);
 	ms->currentCommandBuffer = [ms->commandQueue commandBuffer];
 	MTLRenderPassDescriptor *rpd = [MTLRenderPassDescriptor renderPassDescriptor];
 	if (ms->msaaActive && ms->msaaColorTexture) {

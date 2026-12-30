@@ -186,10 +186,11 @@ void MetalCompositorSubmitFrame_ClearCachedOverlayForSource(void *source);
 
 
 /*
- * The CAMetalLayer as void*, or NULL before init. Background/foreground
- * handlers zero and restore its drawableSize.
+ * Background/foreground: free the layer's drawables, then size them again for
+ * the current framebuffer, view and scaling filter. No-op before init.
  */
-void *MetalCompositorGetLayer(void);
+void MetalCompositorReleaseDrawables(void);
+void MetalCompositorRestoreDrawables(void);
 
 /*
  * The framebuffer texture view over the_buffer that Present samples, as void*,
