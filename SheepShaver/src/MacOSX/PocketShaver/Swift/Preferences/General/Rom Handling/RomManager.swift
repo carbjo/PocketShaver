@@ -120,20 +120,31 @@ extension RomType{
 }
 
 enum NewWorldRomVersion: String {
+	case v100b3
+	case v100
+	case v101a4
+	case v101a8c4
 	case v110
 	case v112
 	case v115
 	case v120
 	case v121
+	case v140b2
+	case v140d5
 	case v140
 	case v160
 	case v171
 	case v181
+	case v200d21
+	case v200d26c2
+	case v220f1c3
 	case v231
 	case v251
+	case v300f3c2
 	case v300
 	case v311
 	case v321
+	case v340
 	case v350
 	case v360
 	case v370
@@ -168,23 +179,44 @@ enum NewWorldRomVersion: String {
 	case v981
 	case v1011
 	case v1021
+	case v1021memoryPatch1
+	case v1021memoryPatch2
+	case v1021memoryPatch3
+	case v251unsupportedG3G4Patch
+	case v961iBookG4Patch
+	case v961G4MiniPatch
+	case v171chrpPatch
+	case v251chrpPatch
+	case v1021chrpPatch
+	case v1021G4MiniChrpPatch
 
 	init?(md5hash: String) {
 		switch md5hash {
+		case "e3fd6e72ef7053478b939ed77e9013dd": self = .v100b3
+		case "f391d4097031a1d1f484950a320d0711": self = .v100
+		case "5e74ade18bdf956148a4c4771d248dc6": self = .v101a4
+		case "3d9291a2befc072310686fefd90a6def": self = .v101a8c4
 		case "e0fc03faa589ee066c411b4603e0ac89": self = .v110
 		case "17b134a0d837518498c06579aa4ff053": self = .v112
 		case "133ef27acf2f360341870f212c7207d7": self = .v115
 		case "3756f699eadaabf0abf8d3322bed70e5": self = .v120
 		case "eca81482d307aa5d811aed9e825b1599": self = .v121
+		case "1b137cd132eefb7739d8f6d8b4152ced": self = .v140b2
+		case "58935c4279cfaa060937124274ce8fde": self = .v140d5
 		case "1bf445c27513dba473cca51219184b07": self = .v140
 		case "be65e1c4f04a3f2881d6e8de47d66454": self = .v160
 		case "dd26176882d14c39219aca668d7e97cb": self = .v171
 		case "02350bfe27c4dea1d2c13008efb3a036": self = .v181
+		case "5339457c53720b65f09d829033c4935d": self = .v200d21
+		case "7e2799814b17119344aaa167d4b9e9eb": self = .v200d26c2
+		case "1325c8b84ec799a1c43530ce067a78c8": self = .v220f1c3
 		case "722fe6481b4d5c04e005e5ba000eb00e": self = .v231
 		case "4bb3e019c5d7bfd5f3a296c13ad7f08f": self = .v251
+		case "15a7542d1054748313bf39dffcb7cb8d": self = .v300f3c2
 		case "d387acd4503ce24e941f1131433bbc0f": self = .v300
 		case "9e990cde6c30a3ab916c1390b29786c7": self = .v311
 		case "bbfbb4c884741dd75e03f3de67bf9370": self = .v321
+		case "2aa59e09ccc3d127dabd6cc5b820d624": self = .v340
 		case "386ea1c81730f9b06bfc2e6c36be8d59": self = .v350
 		case "71d3bd057139e3b0fb152ab905a12d2a": self = .v360
 		case "8f388ccf6f96c58bda5ae83d207ca85a": self = .v370
@@ -219,6 +251,16 @@ enum NewWorldRomVersion: String {
 		case "4e8d07f8e0d4af6d06336688013972c3": self = .v981
 		case "1fb3de4d87889c26068dd88779dc20e2": self = .v1011
 		case "48fd7a428aaebeaec2dea347795a4910": self = .v1021
+		case "78cae5f8cab8e399d1acb1e313459475": self = .v1021memoryPatch1
+		case "2a075302488d1ce4f512a76666d065ec": self = .v1021memoryPatch2
+		case "5d23dbc477946aab577991f37520dfd6": self = .v1021memoryPatch3
+		case "32100dc32c5b1c659dcd37cd900d71f8": self = .v251unsupportedG3G4Patch
+		case "9e3ff1e219722f15ac33b8d39b12c392": self = .v961iBookG4Patch
+		case "835331aa49c33a6e58fc02ba9348fdc7": self = .v961G4MiniPatch
+		case "aa3a0107b6586690975aade338da6acc": self = .v171chrpPatch
+		case "6af7ca8aa1d12db93857d8426bceac37": self = .v251chrpPatch
+		case "e5e162c5e7469a1b8adba127bb049182": self = .v1021chrpPatch
+		case "e2158376f5de9106800a85b2b8186b3a": self = .v1021G4MiniChrpPatch
 		default:
 			return nil
 		}
@@ -226,9 +268,11 @@ enum NewWorldRomVersion: String {
 
 	var isBootstrapCompatible: Bool {
 		switch self {
-		case .v110, .v112, .v115, .v120, .v121, .v140, .v160,
-				.v171, .v181, .v231, .v251, .v300, .v311, .v321, .v350, .v360,
-				.v370, .v380, .v390, .v461, .v491, .v521, .v531, .v551:
+		case .v100b3, .v100, .v101a4, .v101a8c4, .v110, .v112, .v115, .v120, .v121,
+				.v140b2, .v140d5, .v140, .v160, .v171, .v181, .v200d21, .v200d26c2,
+				.v220f1c3, .v231, .v251, .v300f3c2, .v300, .v311, .v321, .v340, .v350, .v360,
+				.v370, .v380, .v390, .v461, .v491, .v521, .v531, .v551,
+				.v171chrpPatch, .v251chrpPatch, .v251unsupportedG3G4Patch:
 			return true
 		default:
 			return false
@@ -237,9 +281,11 @@ enum NewWorldRomVersion: String {
 
 	var isInstallCompatible: Bool {
 		switch self {
-		case .v110, .v112, .v115, .v120, .v121, .v140, .v160,
-				.v171, .v181, .v231, .v251, .v300, .v311, .v321, .v350, .v360,
-				.v370, .v380, .v390, .v461, .v491, .v521, .v531, .v551:
+		case .v100b3, .v100, .v101a4, .v101a8c4, .v110, .v112, .v115, .v120, .v121,
+				.v140b2, .v140d5, .v140, .v160, .v171, .v181, .v200d21, .v200d26c2,
+				.v220f1c3, .v231, .v251, .v300f3c2, .v300, .v311, .v321, .v340, .v350, .v360,
+				.v370, .v380, .v390, .v461, .v491, .v521, .v531, .v551,
+				.v171chrpPatch, .v251chrpPatch, .v251unsupportedG3G4Patch:
 			return true
 		default:
 			return false
@@ -248,20 +294,31 @@ enum NewWorldRomVersion: String {
 
 	var description: String {
 		switch self {
+		case .v100b3: return "Mac OS for CHRP 1.1 CD"
+		case .v100: return "Mac OS 8 for CHRP CD"
+		case .v101a4: return "Mac OS 8.2a2c3 Developer Release"
+		case .v101a8c4: return "Mac OS 8.2a4c2 Developer Release"
 		case .v110: return "Mac OS 8.1 bundled on iMac, Rev A"
 		case .v112: return "Mac OS 8.5 Retail CD, iMac Update 1.0"
 		case .v115: return "Mac OS 8.5 bundled on iMac, Rev B"
 		case .v120: return "Mac OS 8.5.1 bundled on Power Macintosh G3 (Blue and White), Macintosh Server G3 (Blue and White)"
 		case .v121: return "Mac OS 8.5.1 bundled on Colors iMac 266 MHz"
+		case .v140b2: return "Mac OS 8.6 betas (various)"
+		case .v140d5: return "Mac OS 8.6a5c2 Developer Release"
 		case .v140: return "Mac OS 8.6 Retail CD, bundled on Colors iMac 333 MHz, Power Macintosh G3 (Blue and White)"
 		case .v160: return "Mac OS 8.6 bundled on PowerBook G3 Series 8.6"
 		case .v171: return "Mac OS 8.6 bundled on Power Mac G4 (PCI)"
 		case .v181: return "Mac OS 8.6 Power Mac G4 1.8.1 Update CD"
+		case .v200d21: return "Mac OS 8.7a4c2 Developer Release"
+		case .v200d26c2: return "Mac OS 8.7a6c2 Developer Release"
+		case .v220f1c3: return "Mac OS 9.0b7c4 Developer Release"
 		case .v231: return "Mac OS 8.6 bundled on iMac (Slot Loading), iBook"
 		case .v251: return "Mac OS 8.6 bundled on Power Mac G4 (AGP)"
+		case .v300f3c2: return "Mac OS 9.0f4 Developer Release"
 		case .v300: return "Mac OS 9.0 Retail CD, bundled on Power Macintosh G3 (Blue and White), iMac, PowerBook G3 Bronze"
 		case .v311: return "Mac OS 9.0 bundled on iBook, Power Mac G4 (AGP), iMac (Slot-Loading)"
 		case .v321: return "Mac OS 9.0Z bundled on Power Mac G4 (AGP)"
+		case .v340: return "Mac OS 9.0.1f1 Developer Release"
 		case .v350: return "Mac OS 9.0.2 bundled on Power Mac G4 (AGP), iBook, PowerBook (FireWire)"
 		case .v360: return "Mac OS 9.0.3 bundled on iMac (Slot Loading)"
 		case .v370: return "Mac OS 9.0.4 Retail/Software Update CD, bundled on PowerBook (FireWire) (Summer 2000)"
@@ -296,23 +353,45 @@ enum NewWorldRomVersion: String {
 		case .v981: return "Mac OS 9.2.2 (691-4571-A MacTest Pro G4 CD)"
 		case .v1011: return "Mac OS 9.2.2 bundled on eMac 800MHz"
 		case .v1021: return "Mac OS 9.2.2 Retail International CD"
+		case .v1021memoryPatch1: return "Mac OS 9.2.2 patched to address more memory, attempt 1"
+		case .v1021memoryPatch2: return "Mac OS 9.2.2 patched to address more memory, attempt 2"
+		case .v1021memoryPatch3: return "Mac OS 9.2.2 patched to address more memory, attempt 3"
+		case .v251unsupportedG3G4Patch: return "Mac OS 8.6 patched for unsupported G3s and G4s"
+		case .v961iBookG4Patch: return "Mac OS 9.2.2 patched for iBook G4"
+		case .v961G4MiniPatch: return "Mac OS 9.2.2 patched for G4 Mini"
+		case .v171chrpPatch: return "Mac OS 7.5+ patched for pre-USB New World Macs"
+		case .v251chrpPatch: return "Mac OS 7.5+ patched for early-USB New World Macs"
+		case .v1021chrpPatch: return "Mac OS 7.5+ patched for Mac OS 9+ New World Macs"
+		case .v1021G4MiniChrpPatch: return "Mac OS 7.5+ patched for G4 Mini"
 		}
 	}
 
 	var osString: String {
 		switch self {
+		case .v100b3:
+			return "CHRP"
+		case .v171chrpPatch, .v251chrpPatch, .v1021chrpPatch, .v1021G4MiniChrpPatch:
+			return "7.5+"
+		case .v100:
+			return "8.0"
 		case .v110:
 			return "8.1"
+		case .v101a4, .v101a8c4:
+			return "8.2"
 		case .v112, .v115:
 			return "8.5"
 		case .v120, .v121:
 			return "8.5.1"
-		case .v140, .v160, .v171, .v181, .v231, .v251:
+		case .v140b2, .v140d5, .v140, .v160, .v171, .v181, .v231, .v251, .v251unsupportedG3G4Patch:
 			return "8.6"
-		case .v300, .v311:
+		case .v200d21, .v200d26c2:
+			return "8.7"
+		case .v220f1c3, .v300f3c2, .v300, .v311:
 			return "9.0"
 		case .v321:
 			return "9.0Z"
+		case .v340:
+			return "9.0.1"
 		case .v350:
 			return "9.0.2"
 		case .v360:
@@ -326,7 +405,9 @@ enum NewWorldRomVersion: String {
 		case .v840, .v861:
 			return "9.2.1"
 		case .v870, .v880, .v891, .v901, .v911, .v921, .v921b, .v931,
-				.v951, .v961, .v971, .v981, .v1011, .v1021:
+				.v951, .v961, .v971, .v981, .v1011, .v1021,
+				.v1021memoryPatch1, .v1021memoryPatch2, .v1021memoryPatch3,
+				.v961iBookG4Patch, .v961G4MiniPatch:
 			return "9.2.2"
 		}
 	}
