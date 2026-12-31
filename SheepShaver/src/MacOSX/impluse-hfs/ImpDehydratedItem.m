@@ -424,39 +424,45 @@ static NSTimeInterval hfsEpochTISRD = -3061152000.0; //1904-01-01T00:00:00Z time
 	ImpSourceVolume *_Nullable const srcVolume = self.sourceVolume;
 	NSAssert(srcVolume != nil, @"Can't rehydrate a file from no volume. This is likely an internal inconsistency error and therefore a bug.");
 
-	ImpHFSSourceVolume *_Nonnull const hfsVolume = [srcVolume isKindOfClass:[ImpHFSSourceVolume class]] ? (ImpHFSSourceVolume *)srcVolume : nil;
-
-	struct HFSCatalogFile const *_Nonnull const fileRec = (struct HFSCatalogFile const *_Nonnull const)self.hfsFileCatalogRecordData.bytes;
-	struct HFSPlusCatalogFile const *_Nonnull const fileRecPlus = (struct HFSPlusCatalogFile const *_Nonnull const)self.hfsFileCatalogRecordData.bytes;
-
-	//TODO: This implementation will overwrite the destination file if it already exists. The client should probably check for that and prompt for confirmation…
-
-	off_t const dataForkSize = _isHFSPlus ? L(fileRecPlus->dataFork.logicalSize) : L(fileRec->dataLogicalSize);
-
-	//Realistically, we have to use the File Manager.
-	//The alternative is using NSURL and writing to resource forks as realWorldURL/..namedFork/rsrc. This doesn't work on APFS, for reasons unknown, and still wouldn't enable us to rehydrate certain metadata, such as the Locked checkbox.
-	//So we're using deprecated API for want of an alternative. That means both methods that use such API need to silence the deprecated-API warnings.
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-
-	bool (^_Nonnull const writeDataForkBlock)(NSData *_Nonnull const fileData, u_int64_t const logicalLength) = ^bool(NSData *_Nonnull const fileData, u_int64_t const logicalLength)
-	{
-        NSData *trimmedData = [NSData dataWithBytes:fileData.bytes length:dataForkSize];
-        [trimmedData writeToURL:realWorldURL atomically:YES];
-
-		return YES;
+	NSMutableData *_Nonnull const fileData = [NSMutableData data];
+	bool (^_Nonnull const appendExtentBlock)(NSData *_Nonnull const, u_int64_t const) = ^bool(NSData *_Nonnull const extentData, u_int64_t const logicalLength) {
+		[fileData appendData:extentData];
+		return true;
 	};
 
-    [hfsVolume forEachExtentInFileWithID:self.catalogNodeID
-                                    fork:ImpForkTypeData
-                       forkLogicalLength:dataForkSize
-               startingWithExtentsRecord:fileRec->dataExtents
-                   readDataOrReturnError:outError
-                                   block:writeDataForkBlock];
+	u_int64_t dataForkSize;
+	NSError *_Nullable readError = nil;
+	if (_isHFSPlus) {
+		struct HFSPlusCatalogFile const *_Nonnull const fileRec = self.hfsFileCatalogRecordData.bytes;
+		dataForkSize = L(fileRec->dataFork.logicalSize);
+		[(ImpHFSPlusSourceVolume *)srcVolume forEachExtentInFileWithID:self.catalogNodeID
+			fork:ImpForkTypeData
+			forkLogicalLength:dataForkSize
+			startingWithBigExtentsRecord:fileRec->dataFork.extents
+			readDataOrReturnError:&readError
+			block:appendExtentBlock];
+	} else {
+		struct HFSCatalogFile const *_Nonnull const fileRec = self.hfsFileCatalogRecordData.bytes;
+		dataForkSize = L(fileRec->dataLogicalSize);
+		[(ImpHFSSourceVolume *)srcVolume forEachExtentInFileWithID:self.catalogNodeID
+			fork:ImpForkTypeData
+			forkLogicalLength:dataForkSize
+			startingWithExtentsRecord:fileRec->dataExtents
+			readDataOrReturnError:&readError
+			block:appendExtentBlock];
+	}
 
-#pragma clang diagnostic pop
+	if (fileData.length < dataForkSize) {
+		if (outError != NULL) {
+			*outError = readError ?: [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:@{ NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Could only read %lu of %llu bytes", (unsigned long)fileData.length, dataForkSize] }];
+		}
+		return false;
+	}
 
-    return YES;
+	//Extents are made up of whole allocation blocks, so there's usually some excess at the end.
+	fileData.length = dataForkSize;
+
+	return [fileData writeToURL:realWorldURL options:NSDataWritingAtomic error:outError];
 }
 
 #pragma mark Directory trees

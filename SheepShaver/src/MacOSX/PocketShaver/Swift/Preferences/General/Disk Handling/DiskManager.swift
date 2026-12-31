@@ -181,6 +181,24 @@ class DiskManager {
 		return !selectedDisks.contains(where: { $0.type == .disk && $0.isBootable })
 	}
 
+	/// Mounted disks in the order a ROM should be looked for. Mac OS has to be at least as
+	/// new as the ROM, so the disk that will be booted from goes first.
+	@MainActor
+	var romCandidateDiskUrls: [URL] {
+		func priority(_ disk: Disk) -> Int {
+			switch (disk.isBootable, disk.type) {
+			case (true, .disk): 0
+			case (true, .cd): 1
+			case (false, _): 2
+			}
+		}
+
+		let mountedDisks = diskArray.filter({ $0.isEnabled })
+		return (0...2)
+			.flatMap({ wanted in mountedDisks.filter({ priority($0) == wanted }) })
+			.map({ Storage.urlForDocumentFile(filename: $0.filename) })
+	}
+
 	@MainActor
 	init() {
 		loadDiskData()
