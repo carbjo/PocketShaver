@@ -54,6 +54,15 @@ class PreferencesGeneralModel {
 		.current
 	}
 
+	/// Is nil when there is nothing to warn about
+	@MainActor
+	var olderBootDiskWarning: String? {
+		guard let (disk, diskVersion, bootstrapVersion) = DiskManager.shared.bootDiskOlderThanBootstrap else {
+			return nil
+		}
+		return "\(disk.filename) has Mac OS \(diskVersion.description), but PocketShaver is bootstrapped with the newer Mac OS \(bootstrapVersion.description). It might not boot. If so, redo bootstrapping in Advanced with a Mac OS \(diskVersion.description) install disc."
+	}
+
 	@MainActor
 	var hasDskFile: Bool {
 		DiskManager.shared.diskArray.contains(where: { $0.filename.pathExtension == "dsk" })

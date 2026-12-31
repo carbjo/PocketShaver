@@ -12,6 +12,7 @@ struct PersistedDiskConfigV1: PersistedSettings {
 		let filename: String?
 		let isBootable: Bool?
 		let romVersion: String?
+		let macOsVersion: String?
 		let type: String?
 		let shouldReevaluateBootability: Bool?
 		let isEnabled: Bool?

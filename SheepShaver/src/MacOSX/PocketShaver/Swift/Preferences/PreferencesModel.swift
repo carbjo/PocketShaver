@@ -24,6 +24,7 @@ enum PreferencesChange {
 	case iPadMouseEnabledChanged
 	case gamepadLayoutsDidUpdate
 	case quitAndRelaunchFromStikDebugRequested
+	case didBootstrap
 }
 
 class PreferencesModel {
@@ -66,6 +67,10 @@ class PreferencesModel {
 	/// Extracts the ROM needed for booting from the mounted disks
 	@MainActor
 	func bootstrapFromMountedDisks() async -> RomValidationResult {
-		await RomManager.shared.bootstrap(fromDiskUrls: DiskManager.shared.romCandidateDiskUrls)
+		let result = await RomManager.shared.bootstrap(fromDiskUrls: DiskManager.shared.romCandidateDiskUrls)
+		if case .success = result {
+			changeSubject.send(.didBootstrap)
+		}
+		return result
 	}
 }

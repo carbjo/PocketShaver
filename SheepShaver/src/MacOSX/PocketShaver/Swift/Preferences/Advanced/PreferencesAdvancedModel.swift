@@ -203,14 +203,13 @@ class PreferencesAdvancedModel {
 		}
 	}
 
+	/// What PocketShaver is bootstrapped with. Is nil if it isn't bootstrapped yet.
 	@MainActor
-	var hasRomFile: Bool {
-		RomManager.shared.hasRomFile
-	}
-
-	@MainActor
-	var currentRomFileDescription: String? {
-		RomManager.shared.currentRomFileVersion?.description
+	var bootstrapDescription: String? {
+		guard RomManager.shared.hasRomFile else {
+			return nil
+		}
+		return RomManager.shared.currentRomFileVersion?.description ?? "Unknown Mac OS version"
 	}
 
 	lazy var supportsHaptics: Bool = {
@@ -317,6 +316,9 @@ class PreferencesAdvancedModel {
 	func didSelectMacOsInstallDiskCandidate(url: URL) async -> RomValidationResult {
 		let result = await RomManager.shared.didSelectMacOsInstallDiskCandidate(url: url)
 		changeSubject.send(.changeRequiringRestartAfterBootMade)
+		if case .success = result {
+			changeSubject.send(.didBootstrap)
+		}
 		return result
 	}
 }

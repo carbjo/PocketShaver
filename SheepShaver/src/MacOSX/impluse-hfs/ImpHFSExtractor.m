@@ -24,6 +24,8 @@
 ///Which encoding to interpret HFS volume, folder, and file names as. Defaults to MacRoman.
 @property TextEncoding hfsTextEncoding;
 
+@property(readwrite, copy) NSData *_Nullable resourceFork;
+
 @end
 
 @implementation ImpHFSExtractor
@@ -243,6 +245,9 @@
 			if (! rehydrated) {
 				ImpPrintf(@"Failed to rehydrate file named %@: %@", item.name, rehydrationError);
 			} else {
+				if (self.shouldReadResourceFork) {
+					self.resourceFork = [item rehydrateForkContents:ImpForkTypeResource];
+				}
 				[self deliverProgressUpdate:1.0 operationDescription:@"Extraction complete."];
 			}
 		}
