@@ -294,7 +294,7 @@ class PreferencesAdvancedBootstrapCell: UITableViewCell {
 	private let didTapSelectInstallDiskButton: (() -> Void)
 
 	init(
-		romDescription: String,
+		bootstrapDescription: String?,
 		didTapSelectInstallDiskButton: @escaping (() -> Void)
 	) {
 		self.didTapSelectInstallDiskButton = didTapSelectInstallDiskButton
@@ -328,13 +328,20 @@ class PreferencesAdvancedBootstrapCell: UITableViewCell {
 			containerView.widthAnchor.constraint(lessThanOrEqualToConstant: 500),
 		])
 
-		configure(with: romDescription)
+		configure(with: bootstrapDescription)
 	}
 
 	required init?(coder: NSCoder) { fatalError() }
 
-	func configure(with romDescription: String) {
-		titleLabel.attributedText = "PocketShaver is bootstrapped with a ROM file identified as belonging to category <b>\(romDescription)</b>. Tap 'Select Mac OS install disc' if you want to redo bootstrapping with another install disc."
+	/// The description is nil if PocketShaver isn't bootstrapped yet
+	func configure(with bootstrapDescription: String?) {
+		let text: String
+		if let bootstrapDescription {
+			text = "PocketShaver is bootstrapped with <b>\(bootstrapDescription)</b>. Select a Mac OS install disc file if you want to redo bootstrapping with another install disc."
+		} else {
+			text = "PocketShaver is <b>not bootstrapped yet</b>. This happens automatically the first time you boot, as long as a Mac OS install disc is mounted. You can also bootstrap now by selecting a Mac OS install disc file."
+		}
+		titleLabel.attributedText = text
 			.withTagsReplaced(by: .init(boldAppearance: .init(font: .boldSystemFont(ofSize: 14), color: Colors.primaryText)))
 	}
 

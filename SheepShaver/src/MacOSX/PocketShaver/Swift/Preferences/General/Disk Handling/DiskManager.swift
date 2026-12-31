@@ -16,6 +16,8 @@ struct Disk: Equatable, Hashable {
 	let filename: String
 	var isBootable: Bool
 	let romVersion: NewWorldRomVersion?
+	/// Version of the Mac OS on the disk. Is nil if the disk isn't bootable.
+	private(set) var macOsVersion: MacOsVersion?
 	var type: DiskType
 	fileprivate var shouldReevaluateBootability: Bool
 	var isEnabled: Bool
@@ -45,7 +47,8 @@ struct Disk: Equatable, Hashable {
 
 		self.filename = filename
 		type = Self.naturalDiskType(forFilename: pathOrFilename)
-		isBootable = fileIsBootable(filename: filename)
+		macOsVersion = fileMacOsVersion(filename: filename)
+		isBootable = macOsVersion != nil
 		switch naturalDiskType {
 		case .disk:
 			romVersion = nil
@@ -65,9 +68,14 @@ struct Disk: Equatable, Hashable {
 		type = DiskType(persisted: persisted.type) ?? Self.naturalDiskType(forFilename: filename)
 		romVersion = NewWorldRomVersion(persisted: persisted.romVersion)
 		isEnabled = persisted.isEnabled ?? false
-		isBootable = persisted.isBootable ?? false
+		let isBootable = persisted.isBootable ?? false
+		self.isBootable = isBootable
+		let macOsVersion = persisted.macOsVersion.flatMap({ MacOsVersion($0) })
+		self.macOsVersion = macOsVersion
 		// If it isn't known, find out on the next save
-		shouldReevaluateBootability = persisted.isBootable == nil || persisted.shouldReevaluateBootability ?? false
+		shouldReevaluateBootability = persisted.isBootable == nil ||
+			(isBootable && macOsVersion == nil) ||
+			persisted.shouldReevaluateBootability ?? false
 	}
 
 	fileprivate var persisted: PersistedDiskConfigV1.Disk {
@@ -75,6 +83,7 @@ struct Disk: Equatable, Hashable {
 			filename: filename,
 			isBootable: isBootable,
 			romVersion: romVersion?.rawValue,
+			macOsVersion: macOsVersion?.description,
 			type: type.rawValue,
 			shouldReevaluateBootability: shouldReevaluateBootability,
 			isEnabled: isEnabled
@@ -85,7 +94,8 @@ struct Disk: Equatable, Hashable {
 		guard shouldReevaluateBootability else {
 			return
 		}
-		isBootable = fileIsBootable(filename: filename)
+		macOsVersion = fileMacOsVersion(filename: filename)
+		isBootable = macOsVersion != nil
 		shouldReevaluateBootability = false
 	}
 
@@ -179,6 +189,27 @@ class DiskManager {
 		}
 		
 		return !selectedDisks.contains(where: { $0.type == .disk && $0.isBootable })
+	}
+
+	/// The disk Mac OS is expected to boot from
+	@MainActor
+	private var bootDisk: Disk? {
+		let bootableDisks = diskArray.filter({ $0.isEnabled && $0.isBootable })
+		return bootableDisks.first(where: { $0.type == .disk }) ?? bootableDisks.first
+	}
+
+	/// The disk that will be booted from, if its Mac OS is older than the one PocketShaver is
+	/// bootstrapped with. Such a combination often doesn't boot.
+	@MainActor
+	var bootDiskOlderThanBootstrap: (disk: Disk, diskVersion: MacOsVersion, bootstrapVersion: MacOsVersion)? {
+		guard let bootDisk,
+			  let diskVersion = bootDisk.macOsVersion,
+			  diskVersion != .unknown,
+			  let bootstrapVersion = RomManager.shared.currentRomFileVersion.flatMap({ MacOsVersion($0.osString) }),
+			  diskVersion < bootstrapVersion else {
+			return nil
+		}
+		return (bootDisk, diskVersion, bootstrapVersion)
 	}
 
 	/// Mounted disks in the order a ROM should be looked for. Mac OS has to be at least as
@@ -287,14 +318,18 @@ class DiskManager {
 
 	@MainActor
 	func reportWillBoot() {
-		guard willBootFromCD else {
+		let willBootFromCD = willBootFromCD
+		// Mac OS might get updated, which would make the warning about it obsolete
+		let outdatedDiskFilename = bootDiskOlderThanBootstrap?.disk.filename
+		guard willBootFromCD || outdatedDiskFilename != nil else {
 			return
 		}
 
 		for diskIndex in 0..<diskArray.count {
 			var disk = diskArray[diskIndex]
 			guard disk.type == .disk,
-				  disk.isEnabled else {
+				  disk.isEnabled,
+				  willBootFromCD || disk.filename == outdatedDiskFilename else {
 				continue
 			}
 			disk.shouldReevaluateBootability = true
@@ -338,21 +373,12 @@ extension DiskDataChange {
 	}
 }
 
-fileprivate func fileIsBootable(filename: String) -> Bool {
-	let path = Storage.urlForDocumentFile(filename: filename)
-
-	let destFileUrl = Storage.urlForDocumentFile(filename: ".extractedFinder")
-	Storage.deleteIfExists(destFileUrl)
-
-	var success = DiskFileExtractor.extractFile(fromDiskUrl: path, to: destFileUrl, quarryNameOrPath: ":System Folder:Finder")
-
-	if !success {
-		success = DiskFileExtractor.extractFile(fromDiskUrl: path, to: destFileUrl, quarryNameOrPath: "Finder")
-	}
-
-	Storage.deleteIfExists(destFileUrl)
-
-	return success
+/// Returns nil if the disk isn't bootable
+fileprivate func fileMacOsVersion(filename: String) -> MacOsVersion? {
+	DiskFileExtractor.finderVersion(
+		onDiskUrl: Storage.urlForDocumentFile(filename: filename),
+		temporaryFileUrl: Storage.urlForDocumentFile(filename: ".extractedFinder")
+	)
 }
 
 fileprivate func fileRomVersion(filename: String) -> NewWorldRomVersion? {

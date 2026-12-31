@@ -31,6 +31,7 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		case disksEmptyState
 		case disksDisk(PreferencesGeneralModel.DiskEntry)
 		case disksError
+		case disksOlderBootDiskWarning(String)
 
 		// gamepadOverlays
 		case gamepadOverlays
@@ -109,6 +110,8 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 			switch change {
 			case .gamepadLayoutsDidUpdate:
 				dataSource.reloadSection(.gamepadOverlays)
+			case .didBootstrap:
+				reloadData()
 			default: break
 			}
 
@@ -242,6 +245,11 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 			case .disksError:
 				return PreferencesGeneralErrorCell(
 					title: "Must select to mount at least one disk file"
+				)
+			case .disksOlderBootDiskWarning(let text):
+				return PreferencesCardInformationCell(
+					informationType: .warning,
+					text: text
 				)
 			case .gamepadOverlays:
 				return PreferencesGeneralGamepadOverlaysCell(
@@ -448,6 +456,10 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 
 		if model.isDisplayingNoDiskFilesError {
 			snapshot.appendItems([.disksError])
+		}
+
+		if let olderBootDiskWarning = model.olderBootDiskWarning {
+			snapshot.appendItems([.disksOlderBootDiskWarning(olderBootDiskWarning)])
 		}
 
 		if UIDevice.deviceType != .mac {

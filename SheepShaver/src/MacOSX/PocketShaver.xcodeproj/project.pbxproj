@@ -175,6 +175,7 @@
 		C790E8742F055D5200B784A6 /* ADBObjC.mm in Sources */ = {isa = PBXBuildFile; fileRef = C790E8732F055D4900B784A6 /* ADBObjC.mm */; };
 		C790E8772F055ECC00B784A6 /* InputInteractionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C790E8762F055EC700B784A6 /* InputInteractionModel.swift */; };
 		C791A9AA2F41C3BF001F7E2E /* DiskFileExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C791A9A92F41C3BC001F7E2E /* DiskFileExtractor.swift */; };
+		C7A1D0012F9A10010051C0DE /* MacOsVersion.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A1D0022F9A10010051C0DE /* MacOsVersion.swift */; };
 		C791A9AC2F42309E001F7E2E /* DoneButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = C791A9AB2F42309B001F7E2E /* DoneButton.swift */; };
 		C791A9AF2F423290001F7E2E /* PreferencesNetworkViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C791A9AE2F423289001F7E2E /* PreferencesNetworkViewController.swift */; };
 		C791A9B12F423295001F7E2E /* PreferencesNetworkCells.swift in Sources */ = {isa = PBXBuildFile; fileRef = C791A9B02F423293001F7E2E /* PreferencesNetworkCells.swift */; };
@@ -457,6 +458,7 @@
 		PST2210BBF0100000201 /* dsp_install_hooks.cpp in Sources */ = {isa = PBXBuildFile; fileRef = PST2210B00000000000FR01 /* dsp_install_hooks.cpp */; };
 		VBL0502000000000000BF01 /* vbl_source.mm in Sources */ = {isa = PBXBuildFile; fileRef = VBL0502000000000000FR01 /* vbl_source.mm */; };
 		C7E56F2DB63F841A56CF84C0 /* PersistedSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E585A248E4D2D5A67115BF /* PersistedSettingsTests.swift */; };
+		C7A1D0032F9A10010051C0DE /* MacOsVersionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A1D0042F9A10010051C0DE /* MacOsVersionTests.swift */; };
 		C7E56297B75288EE29BDD0C3 /* Fixtures in Resources */ = {isa = PBXBuildFile; fileRef = C7E535E65A5BEF72E4FCC363 /* Fixtures */; };
 		C7E6882D00C0C01A446B1BC2 /* PersistedDiskConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E63EA0909D641BC379BDE9 /* PersistedDiskConfig.swift */; };
 		C7E66CD471BA9754DB2E8ADA /* PersistedGamepadSettings+Domain.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E6E8B0B783772DD899B2A1 /* PersistedGamepadSettings+Domain.swift */; };
@@ -842,6 +844,7 @@
 		C790E8752F055D5500B784A6 /* ADBObjC.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ADBObjC.h; sourceTree = "<group>"; };
 		C790E8762F055EC700B784A6 /* InputInteractionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputInteractionModel.swift; sourceTree = "<group>"; };
 		C791A9A92F41C3BC001F7E2E /* DiskFileExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiskFileExtractor.swift; sourceTree = "<group>"; };
+		C7A1D0022F9A10010051C0DE /* MacOsVersion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacOsVersion.swift; sourceTree = "<group>"; };
 		C791A9AB2F42309B001F7E2E /* DoneButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DoneButton.swift; sourceTree = "<group>"; };
 		C791A9AE2F423289001F7E2E /* PreferencesNetworkViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesNetworkViewController.swift; sourceTree = "<group>"; };
 		C791A9B02F423293001F7E2E /* PreferencesNetworkCells.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesNetworkCells.swift; sourceTree = "<group>"; };
@@ -1063,6 +1066,7 @@
 		VBL0502000000000000FR02 /* vbl_source.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = vbl_source.h; sourceTree = "<group>"; };
 		C7E5EC2580AF54A99CE32085 /* PocketShaverTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PocketShaverTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C7E585A248E4D2D5A67115BF /* PersistedSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistedSettingsTests.swift; sourceTree = "<group>"; };
+		C7A1D0042F9A10010051C0DE /* MacOsVersionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacOsVersionTests.swift; sourceTree = "<group>"; };
 		C7E535E65A5BEF72E4FCC363 /* Fixtures */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Fixtures; sourceTree = "<group>"; };
 		C7E63EA0909D641BC379BDE9 /* PersistedDiskConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistedDiskConfig.swift; sourceTree = "<group>"; };
 		C7E6E8B0B783772DD899B2A1 /* PersistedGamepadSettings+Domain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PersistedGamepadSettings+Domain.swift"; sourceTree = "<group>"; };
@@ -1987,6 +1991,7 @@
 			isa = PBXGroup;
 			children = (
 				C791A9A92F41C3BC001F7E2E /* DiskFileExtractor.swift */,
+				C7A1D0022F9A10010051C0DE /* MacOsVersion.swift */,
 			);
 			path = "Disk file extractor";
 			sourceTree = "<group>";
@@ -2374,6 +2379,7 @@
 			isa = PBXGroup;
 			children = (
 				C7E585A248E4D2D5A67115BF /* PersistedSettingsTests.swift */,
+				C7A1D0042F9A10010051C0DE /* MacOsVersionTests.swift */,
 				C7E535E65A5BEF72E4FCC363 /* Fixtures */,
 			);
 			path = PocketShaverTests;
@@ -3081,6 +3087,7 @@
 				C7E2AFB92E16C55C00CF50D4 /* OverlayViewControllerObjC.mm in Sources */,
 				C7E30677307A6EAD002E4A28 /* SelectionWheelButtonAssigmentBrowserViewController.swift in Sources */,
 				C791A9AA2F41C3BF001F7E2E /* DiskFileExtractor.swift in Sources */,
+				C7A1D0012F9A10010051C0DE /* MacOsVersion.swift in Sources */,
 				C73C7A022F002FF400FC0467 /* GamepadAssignKeyboardAccessoryView.swift in Sources */,
 				C79A69282E62041B00F582A6 /* RomPathObjC.mm in Sources */,
 				C73660E42E34DCE40055AA91 /* Extensions.swift in Sources */,
@@ -3099,6 +3106,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C7E56F2DB63F841A56CF84C0 /* PersistedSettingsTests.swift in Sources */,
+				C7A1D0032F9A10010051C0DE /* MacOsVersionTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -22,6 +22,10 @@ typedef void (^ImpExtractionProgressUpdateBlock)(double progress, NSString *_Non
 @property(copy) NSString *_Nullable quarryNameOrPath;
 @property(copy) NSString *_Nullable destinationPath;
 
+///If true, resourceFork is set when a file is extracted.
+@property bool shouldReadResourceFork;
+@property(readonly, copy) NSData *_Nullable resourceFork;
+
 - (bool)performExtractionOrReturnError:(NSError *_Nullable *_Nonnull) outError;
 
 @end
