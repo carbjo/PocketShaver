@@ -256,7 +256,7 @@ enum NewWorldRomVersion: String {
 		case .v140: return "Mac OS 8.6 Retail CD, bundled on Colors iMac 333 MHz, Power Macintosh G3 (Blue and White)"
 		case .v160: return "Mac OS 8.6 bundled on PowerBook G3 Series 8.6"
 		case .v171: return "Mac OS 8.6 bundled on Power Mac G4 (PCI)"
-		case .v181: return "Mac OS 8.6 Power Mac G4 ROM 1.8.1 Update CD"
+		case .v181: return "Mac OS 8.6 Power Mac G4 1.8.1 Update CD"
 		case .v231: return "Mac OS 8.6 bundled on iMac (Slot Loading), iBook"
 		case .v251: return "Mac OS 8.6 bundled on Power Mac G4 (AGP)"
 		case .v300: return "Mac OS 9.0 Retail CD, bundled on Power Macintosh G3 (Blue and White), iMac, PowerBook G3 Bronze"

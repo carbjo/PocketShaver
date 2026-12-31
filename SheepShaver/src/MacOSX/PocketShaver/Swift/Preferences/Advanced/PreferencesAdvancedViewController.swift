@@ -118,6 +118,8 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 			switch change {
 			case .iPadMouseEnabledChanged:
 				reloadData()
+			case .didBootstrap:
+				updateBootstrapCell()
 			default:
 				break
 			}
@@ -398,7 +400,7 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 				)
 			case .bootstrap:
 				return PreferencesAdvancedBootstrapCell(
-					romDescription: model.currentRomFileDescription!,
+					bootstrapDescription: model.bootstrapDescription,
 					didTapSelectInstallDiskButton: { [weak self] in
 						self?.displayRomPicker()
 					}
@@ -542,12 +544,10 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 			.cdromSpeedInfo
 		])
 
-		if model.hasRomFile {
-			snapshot.appendSections([.bootstrap])
-			snapshot.appendItems([
-				.bootstrap
-			])
-		}
+		snapshot.appendSections([.bootstrap])
+		snapshot.appendItems([
+			.bootstrap
+		])
 
 		dataSource.apply(snapshot)
 	}
@@ -562,7 +562,7 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 	private func displaySuccesfulBoostrapDialogue() {
 		let alertVC = UIAlertController(
 			title: "Success",
-			message: "PocketShaver is bootstrapped again with your new file.",
+			message: "PocketShaver is now bootstrapped with your file.",
 			preferredStyle: .alert
 		)
 
@@ -574,7 +574,7 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 	private func displayNoRomFoundDialogue() {
 		let alertVC = UIAlertController(
 			title: "Mac OS install disc image not compatible",
-			message: "The provided file is not a compatible Mac OS install disc image for bootstrapping PocketShaver. Check 'Compatibility list' for guidence.",
+			message: "The provided file is not a compatible Mac OS install disc image for bootstrapping PocketShaver. Check 'Bootstrap compatibility list' for guidance.",
 			preferredStyle: .alert
 		)
 
@@ -586,7 +586,7 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 	private func displayIncompatibleRomFoundDialogue(_ romType: NewWorldRomVersion) {
 		let alertVC = UIAlertController(
 			title: "Mac OS install disc image not compatible",
-			message: "The provided file is a Mac OS disk install image, but is not compatible for bootstrapping PocketShaver. The file is identified as category '\(romType.description)'. Check 'Compatibility list' for guidence.",
+			message: "The provided file is a Mac OS install disc image, but is not compatible for bootstrapping PocketShaver. The file is identified as '\(romType.description)'. Check 'Bootstrap compatibility list' for guidance.",
 			preferredStyle: .alert
 		)
 
@@ -596,13 +596,12 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 	}
 
 	private func updateBootstrapCell() {
-		guard model.hasRomFile,
-			  let indexPath = dataSource.indexPath(for: .bootstrap),
+		guard let indexPath = dataSource.indexPath(for: .bootstrap),
 			  let cell = tableView.cellForRow(at: indexPath) as? PreferencesAdvancedBootstrapCell else {
 			return
 		}
 
-		cell.configure(with: model.currentRomFileDescription!)
+		cell.configure(with: model.bootstrapDescription)
 
 		tableView.beginUpdates()
 		tableView.endUpdates()
@@ -681,7 +680,6 @@ extension PreferencesAdvancedViewController: UIDocumentPickerDelegate {
 			switch validationResult {
 			case .success:
 				displaySuccesfulBoostrapDialogue()
-				updateBootstrapCell()
 			case .incompatibleRom(let newWorldRomVersion):
 				displayIncompatibleRomFoundDialogue(newWorldRomVersion)
 			case .invalidFile:

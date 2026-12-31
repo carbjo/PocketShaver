@@ -433,8 +433,8 @@ public class PreferencesViewController: UIViewController {
 				displayIncompatibleRomFoundDialogue(newWorldRomVersion)
 			case .invalidFile:
 				displayBootstrapFailedDialogue(
-					title: "No Mac OS ROM found",
-					message: "The first time you boot, PocketShaver needs to extract a ROM file from a Mac OS install disc, or from a disk with Mac OS installed. None of the mounted disks has a ROM file that PocketShaver recognizes.\n\nMount a compatible Mac OS install disc and boot again."
+					title: "Could not bootstrap",
+					message: "The first time you boot, PocketShaver needs to bootstrap itself from a Mac OS install disc. None of the mounted disks can be used for this.\n\nMount a compatible Mac OS install disc and boot again.\n\nAlternatively, select one manually from Bootstrap section in Advanced tab."
 				)
 			case .error(let error):
 				present(UIAlertController.withError(error), animated: true)
@@ -445,11 +445,11 @@ public class PreferencesViewController: UIViewController {
 	private func displayIncompatibleRomFoundDialogue(_ romVersion: NewWorldRomVersion) {
 		let message: String
 		if romVersion.isInstallCompatible {
-			message = "PocketShaver can run this Mac OS version, but the first time you boot it needs to extract a ROM file from a compatible disk. The mounted disk has the ROM file from '\(romVersion.description)', which cannot be used.\n\nMount a compatible Mac OS install disc as well and boot again."
+			message = "PocketShaver can run this Mac OS version, but cannot bootstrap itself from it. The mounted disk is identified as '\(romVersion.description)'.\n\nMount a compatible Mac OS install disc as well and boot again."
 		} else {
-			message = "The mounted disk is not compatible with PocketShaver. It has the ROM file from '\(romVersion.description)'."
+			message = "The mounted disk is not compatible with PocketShaver. It is identified as '\(romVersion.description)'."
 		}
-		displayBootstrapFailedDialogue(title: "Mac OS ROM not compatible", message: message)
+		displayBootstrapFailedDialogue(title: "Mac OS version not compatible", message: message)
 	}
 
 	private func displayBootstrapFailedDialogue(title: String, message: String) {

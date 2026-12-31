@@ -9,9 +9,41 @@ class DiskFileExtractor {
 	private static let supportedFileExtensions = ["dsk", "cdr", "iso", "toast", "img"]
 
 	static func extractFile(fromDiskUrl fromUrl: URL, to toUrl: URL, quarryNameOrPath: String) -> Bool {
+		extractor(afterExtractingFrom: fromUrl, to: toUrl, quarryNameOrPath: quarryNameOrPath) != nil
+	}
+
+	/// Version of the Finder on the disk, or nil if there is no Finder and the disk hence isn't bootable.
+	/// The version is `.unknown` if there is a Finder, but its version can't be read.
+	static func finderVersion(onDiskUrl diskUrl: URL, temporaryFileUrl: URL) -> MacOsVersion? {
+		for quarryNameOrPath in [":System Folder:Finder", "Finder"] {
+			Storage.deleteIfExists(temporaryFileUrl)
+			defer {
+				Storage.deleteIfExists(temporaryFileUrl)
+			}
+
+			if let extractor = extractor(
+				afterExtractingFrom: diskUrl,
+				to: temporaryFileUrl,
+				quarryNameOrPath: quarryNameOrPath,
+				shouldReadResourceFork: true
+			) {
+				return extractor.resourceFork.flatMap(MacOsVersion.init(resourceFork:)) ?? .unknown
+			}
+		}
+
+		return nil
+	}
+
+	/// Returns nil if the extraction failed
+	private static func extractor(
+		afterExtractingFrom fromUrl: URL,
+		to toUrl: URL,
+		quarryNameOrPath: String,
+		shouldReadResourceFork: Bool = false
+	) -> ImpHFSExtractor? {
 		let pathExtension = fromUrl.pathExtension.lowercased()
 		guard supportedFileExtensions.contains(pathExtension) else {
-			return false
+			return nil
 		}
 
 		let extractor = ImpHFSExtractor()
@@ -19,6 +51,7 @@ class DiskFileExtractor {
 		extractor.quarryNameOrPath = quarryNameOrPath
 		extractor.shouldCopyToDestination = true
 		extractor.destinationPath = toUrl.path
+		extractor.shouldReadResourceFork = shouldReadResourceFork
 
 		var error: NSError?
 		extractor.performExtractionOrReturnError(&error)
@@ -27,7 +60,7 @@ class DiskFileExtractor {
 			print("- Extraction error \(error)")
 		}
 
-		return error == nil
+		return error == nil ? extractor : nil
 	}
 
 	static func extractRom(fromDiskUrl fromUrl: URL, to toUrl: URL) -> Bool {
