@@ -53,15 +53,19 @@ class PreferencesModel {
 
 	@MainActor
 	func validate() throws {
-		let romUrl = RomManager.shared.romUrl
-		let hasRomFile = FileManager.default.fileExists(atPath: romUrl.path)
-		guard hasRomFile else {
-			throw PreferencesError.romFileMissing
-		}
-
 		let hasMountedDiskFiles = !DiskManager.shared.diskArray.filter({ $0.isEnabled }).isEmpty
 		guard hasMountedDiskFiles else {
 			throw PreferencesError.noMountedDiskFiles
 		}
+
+		guard RomManager.shared.hasRomFile else {
+			throw PreferencesError.romFileMissing
+		}
+	}
+
+	/// Extracts the ROM needed for booting from the mounted disks
+	@MainActor
+	func bootstrapFromMountedDisks() async -> RomValidationResult {
+		await RomManager.shared.bootstrap(fromDiskUrls: DiskManager.shared.romCandidateDiskUrls)
 	}
 }

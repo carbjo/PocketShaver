@@ -408,11 +408,7 @@ public class PreferencesViewController: UIViewController {
 				bootBlock()
 			}
 		} catch PreferencesError.romFileMissing {
-			if tabSegmentedControl.selectedSegmentIndex != Tab.general.rawValue {
-				tabSegmentedControl.selectedSegmentIndex = Tab.general.rawValue
-				display(tab: .general)
-			}
-			generalVC.presentRomFileMissingError()
+			bootstrapThenBoot()
 		} catch PreferencesError.noMountedDiskFiles {
 			if tabSegmentedControl.selectedSegmentIndex != Tab.general.rawValue {
 				tabSegmentedControl.selectedSegmentIndex = Tab.general.rawValue
@@ -434,6 +430,56 @@ public class PreferencesViewController: UIViewController {
 			}
 		}))
 		alertVC.addAction(.init(title: "Don't restart", style: .cancel))
+		present(alertVC, animated: true)
+	}
+
+	private func bootstrapThenBoot() {
+		// No changes to the disks while they are being searched
+		view.isUserInteractionEnabled = false
+
+		Task { [weak self, model] in
+			let result = await model.bootstrapFromMountedDisks()
+
+			guard let self else { return }
+			view.isUserInteractionEnabled = true
+
+			switch result {
+			case .success:
+				boot()
+			case .incompatibleRom(let newWorldRomVersion):
+				displayIncompatibleRomFoundDialogue(newWorldRomVersion)
+			case .invalidFile:
+				displayBootstrapFailedDialogue(
+					title: "No Mac OS ROM found",
+					message: "The first time you boot, PocketShaver needs to extract a ROM file from a Mac OS install disc, or from a disk with Mac OS installed. None of the mounted disks has a ROM file that PocketShaver recognizes.\n\nMount a compatible Mac OS install disc and boot again."
+				)
+			case .error(let error):
+				present(UIAlertController.withError(error), animated: true)
+			}
+		}
+	}
+
+	private func displayIncompatibleRomFoundDialogue(_ romVersion: NewWorldRomVersion) {
+		let message: String
+		if romVersion.isInstallCompatible {
+			message = "PocketShaver can run this Mac OS version, but the first time you boot it needs to extract a ROM file from a compatible disk. The mounted disk has the ROM file from '\(romVersion.description)', which cannot be used.\n\nMount a compatible Mac OS install disc as well and boot again."
+		} else {
+			message = "The mounted disk is not compatible with PocketShaver. It has the ROM file from '\(romVersion.description)'."
+		}
+		displayBootstrapFailedDialogue(title: "Mac OS ROM not compatible", message: message)
+	}
+
+	private func displayBootstrapFailedDialogue(title: String, message: String) {
+		let alertVC = UIAlertController(
+			title: title,
+			message: message,
+			preferredStyle: .alert
+		)
+		alertVC.addAction(.init(title: "Compatibility list", style: .default, handler: { [weak self] _ in
+			let navVC = UINavigationController(rootViewController: PreferencesCompatibilityListViewController())
+			self?.present(navVC, animated: true)
+		}))
+		alertVC.addAction(.init(title: "Ok", style: .cancel))
 		present(alertVC, animated: true)
 	}
 

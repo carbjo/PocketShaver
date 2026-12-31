@@ -44,11 +44,7 @@ class PreferencesGeneralModel {
 	let changeSubject: PassthroughSubject<PreferencesChange, Never>
 	private var anyCancellables = Set<AnyCancellable>()
 
-	var isDisplayingRomFileMissingError = false
 	var isDisplayingNoDiskFilesError = false
-
-	@MainActor
-	var shouldDisplayBootstrapSection = !RomManager.shared.hasRomFile
 
 
 	// MARK: - Computed properties
@@ -202,11 +198,6 @@ class PreferencesGeneralModel {
 				changeSubject.send(.gamepadLayoutsDidUpdate)
 			}
 		}.store(in: &anyCancellables)
-	}
-
-	@MainActor
-	func didSelectMacOsInstallDiskCandidate(url: URL) async -> RomValidationResult {
-		await RomManager.shared.didSelectMacOsInstallDiskCandidate(url: url)
 	}
 
 	@MainActor

@@ -10,7 +10,6 @@ import Combine
 
 class PreferencesGeneralViewController: PreferencesTableViewController {
 	enum Section {
-		case bootstrap
 		case welcome
 		case disks
 		case gamepadOverlays
@@ -24,10 +23,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 	}
 
 	enum Row: Hashable {
-		// bootstrap
-		case bootstrap
-		case bootstrapError
-
 		// welcome
 		case welcome
 
@@ -69,11 +64,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		case resourcesTwoFingerSteeringTutorial
 		case resourcesRelativeMouseModeOnboarding
 		case resourcesLicenses
-	}
-
-	enum FilePickerSource: Int {
-		case romSelection
-		case fileImport
 	}
 
 	private let model: PreferencesGeneralModel
@@ -138,31 +128,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		dataSource = .init(tableView: tableView) { [weak self] tableView, indexPath, itemIdentifier in
 			guard let self else { return UITableViewCell() }
 			switch itemIdentifier {
-			case .bootstrap:
-				return PreferencesGeneralBootstrapCell(
-					didTapSelectInstallDiskButton: { [weak self] in
-						self?.displayMacOsInstallDiskPicker()
-					},
-					didTapCompatibilityListButton: { [weak self] in
-						guard let self else { return }
-
-						let vc = PreferencesCompatibilityListViewController()
-						let navVC = UINavigationController()
-						navVC.viewControllers = [vc]
-
-						present(navVC, animated: true)
-					},
-					didTapDoneButton: { [weak self] in
-						guard let self else { return }
-
-						model.shouldDisplayBootstrapSection = false
-						reloadData()
-					}
-				)
-			case .bootstrapError:
-				return PreferencesGeneralErrorCell(
-					title: "You need to bootstrap PocketShaver"
-				)
 			case .welcome:
 				return PreferencesGeneralWelcomeCell()
 			case .diskActionBar:
@@ -418,8 +383,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 
 		dataSource.sectionTitleProvider = { section in
 			switch section {
-			case .bootstrap:
-				return nil
 			case .welcome:
 				return nil
 			case .disks:
@@ -480,13 +443,7 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 	) {
 		var snapshot = NSDiffableDataSourceSnapshot<Section, Row>()
 
-		if model.shouldDisplayBootstrapSection {
-			snapshot.appendSections([.bootstrap])
-			snapshot.appendItems([.bootstrap])
-			if model.isDisplayingRomFileMissingError {
-				snapshot.appendItems([.bootstrapError])
-			}
-		} else if UIDevice.deviceType == .mac,
+		if UIDevice.deviceType == .mac,
 		   model.mode == .startup {
 			snapshot.appendSections([.welcome])
 			snapshot.appendItems([.welcome])
@@ -581,16 +538,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		)
 	}
 
-	func presentRomFileMissingError() {
-		let bootstrapCellIndexPath = dataSource.indexPath(for: .bootstrap)!
-
-		model.isDisplayingRomFileMissingError = true
-
-		tableView.scrollToRow(at: bootstrapCellIndexPath, at: .top, animated: true)
-
-		reloadData()
-	}
-
 	func presentNoDiskFilesError() {
 		let sectionAfterDiskIndex = dataSource.snapshot().indexOfSection(.disks)! + 1
 		let afterDiskIndexPath = IndexPath(row: 0, section: sectionAfterDiskIndex)
@@ -630,59 +577,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 		let navVc = UINavigationController()
 		navVc.viewControllers = [vc]
 		present(navVc, animated: true)
-	}
-
-	// MARK: - Bootstrapping
-
-	private func displayMacOsInstallDiskPicker() {
-		let pickerVC = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: true)
-		pickerVC.delegate = self
-		pickerVC.view.tag = FilePickerSource.romSelection.rawValue
-
-		present(pickerVC, animated: true)
-	}
-
-	private func animateBootstrapCompleted() {
-		guard let cell = tableView.visibleCells.first(where: { $0 is PreferencesGeneralBootstrapCell }) as? PreferencesGeneralBootstrapCell else {
-			return
-		}
-
-		cell.displayBootstrapCompleted()
-		tableView.beginUpdates()
-		tableView.endUpdates()
-	}
-
-	private func displayNoRomFoundDialogue() {
-		let alertVC = UIAlertController(
-			title: "Mac OS install disc image not compatible",
-			message: "The provided file is not a compatible Mac OS install disc image for bootstrapping PocketShaver. Check 'Compatibility list' for guidence.",
-			preferredStyle: .alert
-		)
-
-		alertVC.addAction(.init(title: "Ok", style: .default))
-
-		present(alertVC, animated: true)
-	}
-
-	private func displayIncompatibleRomFoundDialogue(_ romType: NewWorldRomVersion) {
-		let alertVC: UIAlertController
-		if romType.isInstallCompatible {
-			alertVC = UIAlertController(
-				title: "Almost.. but cannot bootrap with this file",
-				message: "PocketShaver can run this OS version, and you can use this disc for installing Mac OS onto a disk drive later. But the disc file cannot be used for bootstrapping.\nThe file is identified as belonging to category '\(romType.description)'. Check 'Bootstrap compatibility list' for guidence.",
-				preferredStyle: .alert
-			)
-		} else {
-			alertVC = UIAlertController(
-				title: "Not compatible",
-				message: "The provided file is a Mac OS disc install image, but not compatible with PocketShaver. The file is identified as belonging to category '\(romType.description)'. Check 'Bootstrap compatibility list' for guidence.",
-				preferredStyle: .alert
-			)
-		}
-
-		alertVC.addAction(.init(title: "Ok", style: .default))
-
-		present(alertVC, animated: true)
 	}
 
 	// MARK: - Create disk
@@ -732,7 +626,6 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 	private func displayFileImport() {
 		let pickerVC = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: true)
 		pickerVC.delegate = self
-		pickerVC.view.tag = FilePickerSource.fileImport.rawValue
 
 		present(pickerVC, animated: true)
 	}
@@ -819,47 +712,28 @@ extension PreferencesGeneralViewController: UIDocumentPickerDelegate {
 			return
 		}
 
-		switch FilePickerSource(rawValue: controller.view.tag)! {
-		case .romSelection:
-			Task { [weak self, model] in
-				guard let self else { return }
-				let validationResult = await model.didSelectMacOsInstallDiskCandidate(url: url)
-				switch validationResult {
-				case .success:
-					animateBootstrapCompleted()
-				case .incompatibleRom(let newWorldRomVersion):
-					displayIncompatibleRomFoundDialogue(newWorldRomVersion)
-				case .invalidFile:
-					displayNoRomFoundDialogue()
-				case .error(let error):
-					let errorVC = UIAlertController.withError(error)
-					present(errorVC, animated: true)
-				}
-			}
-		case .fileImport:
-			Task { [weak self, model] in
-				guard let self else { return }
-				do {
-					let newDisk = try await model.didSelectFileImport(url: url)
-					reloadData { [weak self] in
-						guard let self,
-							  let newDisk else {
-							return
-						}
-
-						scrollToDiskIfNotVisible(newDisk)
+		Task { [weak self, model] in
+			guard let self else { return }
+			do {
+				let newDisk = try await model.didSelectFileImport(url: url)
+				reloadData { [weak self] in
+					guard let self,
+						  let newDisk else {
+						return
 					}
-				} catch PreferencesGeneralError.fileImportWrongSuffix {
-					let supportedFormatsString = DiskManager.supportedFileExtensions.map({ ".\($0)" }).joined(separator: ", ")
-					let wrongSuffixAlertVC = UIAlertController.withMessage("The file has an unsupported suffix. The supported suffixes are \(supportedFormatsString).")
-					present(wrongSuffixAlertVC, animated: true)
-				} catch PreferencesGeneralError.fileWithFilenameAleadyExists {
-					let fileExistsAlertVC = UIAlertController.withMessage("A file with that name already exists")
-					present(fileExistsAlertVC, animated: true)
-				} catch {
-					let errorVC = UIAlertController.withError(error)
-					present(errorVC, animated: true)
+
+					scrollToDiskIfNotVisible(newDisk)
 				}
+			} catch PreferencesGeneralError.fileImportWrongSuffix {
+				let supportedFormatsString = DiskManager.supportedFileExtensions.map({ ".\($0)" }).joined(separator: ", ")
+				let wrongSuffixAlertVC = UIAlertController.withMessage("The file has an unsupported suffix. The supported suffixes are \(supportedFormatsString).")
+				present(wrongSuffixAlertVC, animated: true)
+			} catch PreferencesGeneralError.fileWithFilenameAleadyExists {
+				let fileExistsAlertVC = UIAlertController.withMessage("A file with that name already exists")
+				present(fileExistsAlertVC, animated: true)
+			} catch {
+				let errorVC = UIAlertController.withError(error)
+				present(errorVC, animated: true)
 			}
 		}
 	}

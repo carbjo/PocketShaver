@@ -64,12 +64,18 @@ const uint32 ZERO_SCRAP_PATCH_SPACE = 0x2fcf80;
 const uint32 PUT_SCRAP_PATCH_SPACE = 0x2fcfc0;
 const uint32 GET_SCRAP_PATCH_SPACE = 0x2fd100;
 const uint32 ADDR_MAP_PATCH_SPACE = 0x2fd140;
+const uint32 TIME_MGR_PATCH_SPACE = 0x2fd280;	// Only for ROMs without a Time Manager
 
 // Global variables
 int ROMType;				// ROM type
+bool ROMNeedsEnabler;		// Flag: ROM relies on System Enabler in "Mac OS ROM" file for Mac OS 8.x
 static uint32 sony_offset;	// Offset of .Sony driver resource
+static bool own_nanokernel;	// Flag: nanokernel in ROM replaced by our own
 
 // Prototypes
+static bool has_multitasking_nanokernel(void);
+static bool install_nanokernel(void);
+static void patch_boot_structure(void);
 static bool patch_nanokernel_boot(void);
 static bool patch_68k_emul(void);
 static bool patch_nanokernel(void);
@@ -707,9 +713,16 @@ bool PatchROM(void)
 		return false;
 
 	// Apply patches
-	if (!patch_nanokernel_boot()) return false;
-	if (!patch_68k_emul()) return false;
-	if (!patch_nanokernel()) return false;
+	patch_boot_structure();
+	own_nanokernel = has_multitasking_nanokernel();
+	if (own_nanokernel) {
+		if (!install_nanokernel()) return false;
+		if (!patch_68k_emul()) return false;
+	} else {
+		if (!patch_nanokernel_boot()) return false;
+		if (!patch_68k_emul()) return false;
+		if (!patch_nanokernel()) return false;
+	}
 	if (!patch_68k()) return false;
 
 #ifdef M68K_BREAK_POINT
@@ -732,13 +745,12 @@ bool PatchROM(void)
 
 
 /*
- *  Nanokernel boot routine patches
+ *  ROM boot structure patches
  */
 
-static bool patch_nanokernel_boot(void)
+static void patch_boot_structure(void)
 {
 	uint32 *lp;
-	uint32 base, loc;
 
 	// ROM boot structure patches
 	lp = (uint32 *)(ROMBaseHost + 0x30d000);
@@ -749,41 +761,15 @@ static bool patch_nanokernel_boot(void)
 	lp[0xac >> 2] = htonl(ROMBase + 0x460000);		// LA_EmulatorCode
 	lp[0x360 >> 2] = htonl(0);						// Physical RAM base (? on NewWorld ROM, this contains -1)
 	lp[0xfd8 >> 2] = htonl(ROMBase + 0x2a);		// 68k reset vector
+}
 
-	// Skip SR/BAT/SDR init
-	loc = 0x310000;
-	if (ROMType == ROMTYPE_GAZELLE || ROMType == ROMTYPE_GOSSAMER || ROMType == ROMTYPE_NEWWORLD) {
-		lp = (uint32 *)(ROMBaseHost + loc);
-		*lp++ = htonl(POWERPC_NOP);
-		*lp = htonl(0x38000000);
-	}
-	static const uint8 sr_init_dat[] = {0x35, 0x4a, 0xff, 0xfc, 0x7d, 0x86, 0x50, 0x2e};
-	if ((base = find_rom_data(0x3101b0, 0x3105b0, sr_init_dat, sizeof(sr_init_dat))) == 0) return false;
-	D(bug("sr_init %08lx\n", base));
-	lp = (uint32 *)(ROMBaseHost + loc + 8);
-	*lp = htonl(0x48000000 | ((base - loc - 8) & 0x3fffffc));	// b		ROMBase+0x3101b0
-	lp = (uint32 *)(ROMBaseHost + base);
-	*lp++ = htonl(0x80200000 + XLM_KERNEL_DATA);		// lwz	r1,(pointer to Kernel Data)
-	*lp++ = htonl(0x3da0dead);		// lis	r13,0xdead	(start of kernel memory)
-	*lp++ = htonl(0x3dc00010);		// lis	r14,0x0010	(size of page table)
-	*lp = htonl(0x3de00010);		// lis	r15,0x0010	(size of kernel memory)
 
-	// Don't read PVR
-	static const uint8 pvr_read_dat[] = {0x7d, 0x9f, 0x42, 0xa6};
-	if ((base = find_rom_data(0x3103b0, 0x3108b0, pvr_read_dat, sizeof(pvr_read_dat))) == 0) return false;
-	D(bug("pvr_read %08lx\n", base));
-	lp = (uint32 *)(ROMBaseHost + base);
-	*lp = htonl(0x81800000 + XLM_PVR);	// lwz	r12,(theoretical PVR)
+/*
+ *  Set CPU specific data (page size, cache geometry etc., 9 longs)
+ */
 
-	// Set CPU specific data (even if ROM doesn't have support for that CPU)
-	if (ntohl(lp[6]) != 0x2c0c0001)
-		return false;
-	uint32 ofs = ntohl(lp[7]) & 0xffff;
-	D(bug("ofs %08lx\n", ofs));
-	lp[8] = htonl((ntohl(lp[8]) & 0xffff) | 0x48000000);	// beq -> b
-	loc = (ntohl(lp[8]) & 0xffff) + (uintptr)(lp+8) - (uintptr)ROMBaseHost;
-	D(bug("loc %08lx\n", loc));
-	lp = (uint32 *)(ROMBaseHost + ofs + 0x310000);
+static void set_cpu_info(uint32 *lp)
+{
 	switch (PVR >> 16) {
 		case 1:		// 601
 			lp[0] = htonl(0x1000);		// Page size
@@ -910,6 +896,562 @@ static bool patch_nanokernel_boot(void)
 			printf("WARNING: Unknown CPU type\n");
 			break;
 	}
+}
+
+
+/*
+ *  Replacement nanokernel
+ *
+ *  Starting with ROM 1.7/1.8, NewWorld ROMs contain a multitasking nanokernel
+ *  which has little in common with the one the patches below were made for.
+ *  SheepShaver only ever needs a handful of services from the nanokernel (all
+ *  others deal with hardware we don't have), so instead of patching the
+ *  multitasking one we put a minimal nanokernel of our own in its place:
+ *
+ *   - Boot: fill in Kernel Data, Emulator Data and low memory, start the 68k
+ *     emulator
+ *   - Context switches between the 68k emulator and native code
+ *   - The interrupt entry point used by HandleInterrupt()
+ *   - The few FE0A (VM) selectors which make sense with V=P
+ *
+ *  Kernel Data has the layout of the older nanokernels and is identified as
+ *  such, so the Mac OS doesn't try to use the multitasking services.
+ *
+ *  Register usage on entry (set up by the routines at 0x36f900.. and by
+ *  sheepshaver_cpu::interrupt()):
+ *    r1 = Kernel Data, r6 = current context block, r7 = flags,
+ *    r10 = return address, r12 = LR, r13 = CR. Original r1 and r6 are in
+ *    Kernel Data, original r7..r13 are in the context block.
+ */
+
+const uint32 NK_BASE = 0x310000;			// Start of nanokernel, also its entry point
+const uint32 NK_TABLE = 0x311000;			// Data to be written at startup
+const uint32 NK_INTERRUPT = 0x312b1c;		// Interrupt entry point, see HandleInterrupt()
+const uint32 NK_END = 0x360000;				// End of space available to nanokernel
+
+// Offsets in Kernel Data
+enum {
+	KD_R1 = 0x004,
+	KD_R6 = 0x018,
+	KD_NATIVE_CTX_CACHE = 0x340,
+	KD_NATIVE_CTX = 0x5b4,
+	KD_VECTORS = 0x5f0,
+	KD_CONFIG = 0x630,
+	KD_EMUL_DATA = 0x634,
+	KD_EMUL_TRAPS = 0x648,
+	KD_EMUL_DATA_LOG = 0x654,
+	KD_EMUL_CTX = 0x658,
+	KD_CTX = 0x65c,
+	KD_FLAGS = 0x660,
+	KD_ENABLES = 0x664,
+	KD_SAVED_DEC = 0x668
+};
+
+// Offsets in context block
+enum {
+	CTX_FLAGS = 0x00,
+	CTX_ENABLES = 0x04,
+	CTX_EXC_FLAGS = 0x40,		// State saved while the native exception handler runs
+	CTX_EXC_ENABLES = 0x44,
+	CTX_EXC_HANDLER = 0x4c,
+	CTX_EXC_PARAM = 0x54,
+	CTX_EMUL_TRAPS = 0x5c,
+	CTX_EXC_PC = 0x84,
+	CTX_EXC_LR = 0x8c,
+	CTX_EXC_R3 = 0x94,
+	CTX_EXC_R4 = 0x9c,
+	CTX_XER = 0xd4,
+	CTX_CR = 0xdc,
+	CTX_FPSCR = 0xe0,
+	CTX_LR = 0xec,
+	CTX_CTR = 0xf4,
+	CTX_PC = 0xfc,
+	CTX_GPR = 0x104,			// 8 bytes per register
+	CTX_FPR = 0x200
+};
+
+// Routines
+enum {
+	NK_EXIT,
+	NK_SWITCH,
+	NK_RESTORE_FPU,
+	NK_IRQ,
+	NK_TO_68K,
+	NK_RETURN,
+	NK_RESUME,
+	NK_RUN_NATIVE,
+	NK_VM,
+	NK_NOT_SUPPORTED,
+	NK_RESET,
+	NK_NUM_ROUTINES
+};
+
+static uint32 nk_routine[NK_NUM_ROUTINES];		// ROM offsets of routines
+static uint32 *nk_lp;							// Current output pointer
+
+static void nk_emit(uint32 opcode)
+{
+	*nk_lp++ = htonl(opcode);
+}
+
+static uint32 nk_here(void)
+{
+	return (uintptr)nk_lp - (uintptr)ROMBaseHost;
+}
+
+// D-form instruction
+static void nk_emit_d(uint32 primop, int rt, int ra, int32 d)
+{
+	nk_emit((primop << 26) | (rt << 21) | (ra << 16) | (d & 0xffff));
+}
+
+static void nk_lwz(int rt, int32 d, int ra)		{ nk_emit_d(32, rt, ra, d); }
+static void nk_stw(int rt, int32 d, int ra)		{ nk_emit_d(36, rt, ra, d); }
+static void nk_lfd(int frt, int32 d, int ra)	{ nk_emit_d(50, frt, ra, d); }
+static void nk_stfd(int frt, int32 d, int ra)	{ nk_emit_d(54, frt, ra, d); }
+static void nk_li(int rt, int32 value)			{ nk_emit_d(14, rt, 0, value); }
+
+// Branches, target is a ROM offset
+static void nk_b(uint32 target)			{ nk_emit(0x48000000 | ((target - nk_here()) & 0x03fffffc)); }
+static void nk_bl(uint32 target)		{ nk_emit(0x48000001 | ((target - nk_here()) & 0x03fffffc)); }
+static void nk_blt(uint32 target)		{ nk_emit(0x41800000 | ((target - nk_here()) & 0xfffc)); }
+static void nk_ble(uint32 target)		{ nk_emit(0x40810000 | ((target - nk_here()) & 0xfffc)); }
+static void nk_beq(uint32 target)		{ nk_emit(0x41820000 | ((target - nk_here()) & 0xfffc)); }
+static void nk_bne(uint32 target)		{ nk_emit(0x40820000 | ((target - nk_here()) & 0xfffc)); }
+static void nk_bdnz(uint32 target)		{ nk_emit(0x42000000 | ((target - nk_here()) & 0xfffc)); }
+
+static void nk_begin(int routine)
+{
+	nk_routine[routine] = nk_here();
+}
+
+static int32 nk_gpr(int r)
+{
+	return CTX_GPR + r * 8;
+}
+
+static void nk_gen_routines(void)
+{
+	// Leave nanokernel, continue at r10
+	nk_begin(NK_EXIT);
+	nk_emit(0x54e70732);						// rlwinm	r7,r7,0,28,25	(no tracing)
+	nk_stw(7, KD_FLAGS, 1);
+	nk_emit(0x7d8803a6);						// mtlr		r12
+	nk_emit(0x7d4903a6);						// mtctr	r10
+	nk_emit(0x7daff120);						// mtcr		r13
+	nk_lwz(10, XLM_IRQ_NEST, 0);				// Enable interrupts
+	nk_emit(0x394affff);						// subi		r10,r10,1
+	nk_stw(10, XLM_IRQ_NEST, 0);
+	for (int r=10; r<=13; r++)
+		nk_lwz(r, nk_gpr(r), 6);
+	for (int r=7; r<=9; r++)
+		nk_lwz(r, nk_gpr(r), 6);
+	nk_lwz(6, KD_R6, 1);
+	nk_lwz(1, KD_R1, 1);
+	nk_emit(POWERPC_BCTR);
+
+	// Restore FPU state from context block r6
+	nk_begin(NK_RESTORE_FPU);
+	nk_lfd(31, CTX_FPSCR, 6);
+	nk_emit(0xfdfefd8e);						// mtfsf	0xff,f31
+	for (int r=0; r<32; r++)
+		nk_lfd(r, CTX_FPR + r * 8, 6);
+	nk_emit(POWERPC_BLR);
+
+	// Interrupt, r8 = 0
+	nk_begin(NK_IRQ);
+	nk_lwz(9, KD_ENABLES, 1);
+	nk_emit(0x2c090000);						// cmpwi	r9,0
+	nk_emit(0x54e7023e);						// clrlwi	r7,r7,8			(exception number 0)
+	uint32 exception_handler = nk_here() + 5 * 4;
+	nk_blt(exception_handler);					// Does the context want to handle it?
+
+	// Switch to 68k emulator context
+	nk_begin(NK_TO_68K);
+	nk_lwz(9, KD_EMUL_CTX, 1);
+	nk_li(8, MODE_68K);
+	nk_stw(8, XLM_RUN_MODE, 0);
+	nk_b(nk_routine[NK_SWITCH]);
+
+	// Call exception handler of current context (nk_blt() above jumps here)
+	nk_stw(10, CTX_EXC_PC, 6);
+	nk_stw(12, CTX_EXC_LR, 6);
+	nk_stw(3, CTX_EXC_R3, 6);
+	nk_stw(4, CTX_EXC_R4, 6);
+	nk_stw(7, CTX_EXC_FLAGS, 6);
+	nk_stw(9, CTX_EXC_ENABLES, 6);
+	nk_lwz(10, CTX_EXC_HANDLER, 6);
+	nk_lwz(4, CTX_EXC_PARAM, 6);
+	nk_emit(0x74e80080);						// andis.	r8,r7,0x0080	(68k emulator context?)
+	nk_lwz(3, KD_EMUL_DATA_LOG, 1);
+	nk_bne(nk_here() + 8);
+	nk_lwz(3, KD_NATIVE_CTX, 1);
+	nk_lwz(12, KD_EMUL_TRAPS, 1);
+	nk_emit(0x54e7075e);						// rlwinm	r7,r7,0,29,15
+	nk_li(8, 0);
+	nk_stw(8, KD_ENABLES, 1);
+	nk_b(nk_routine[NK_EXIT]);
+
+	// Switch from context r6 to context r9
+	nk_begin(NK_SWITCH);
+	nk_lwz(8, KD_ENABLES, 1);
+	nk_stw(7, CTX_FLAGS, 6);
+	nk_stw(8, CTX_ENABLES, 6);
+	nk_emit(0x7d0102a6);						// mfxer	r8
+	nk_stw(13, CTX_CR, 6);
+	nk_stw(8, CTX_XER, 6);
+	nk_stw(12, CTX_LR, 6);
+	nk_emit(0x7d0902a6);						// mfctr	r8
+	nk_stw(10, CTX_PC, 6);
+	nk_stw(8, CTX_CTR, 6);
+	nk_lwz(8, KD_R1, 1);
+	nk_stw(0, nk_gpr(0), 6);
+	nk_stw(8, nk_gpr(1), 6);
+	for (int r=2; r<=5; r++)
+		nk_stw(r, nk_gpr(r), 6);
+	nk_lwz(8, KD_R6, 1);
+	nk_stw(8, nk_gpr(6), 6);					// r7..r13 have already been saved
+	for (int r=14; r<32; r++)
+		nk_stw(r, nk_gpr(r), 6);
+	for (int r=0; r<32; r++)
+		nk_stfd(r, CTX_FPR + r * 8, 6);
+	nk_emit(0xfc00048e);						// mffs		f0
+	nk_stfd(0, CTX_FPSCR, 6);
+
+	nk_li(8, 0);
+	nk_stw(8, KD_SAVED_DEC, 1);
+	nk_lwz(8, CTX_FLAGS, 9);
+	nk_stw(9, KD_CTX, 1);
+	nk_emit(0x6ce70080);						// xoris	r7,r7,0x0080
+	nk_emit(0x7d264b78);						// mr		r6,r9
+	nk_emit(0x5107043e);						// rlwimi	r7,r8,0,16,31
+	nk_lwz(8, CTX_ENABLES, 6);
+	nk_lwz(13, CTX_CR, 6);
+	nk_stw(8, KD_ENABLES, 1);
+	nk_lwz(8, CTX_XER, 6);
+	nk_lwz(12, CTX_LR, 6);
+	nk_emit(0x7d0103a6);						// mtxer	r8
+	nk_lwz(8, CTX_CTR, 6);
+	nk_lwz(10, CTX_PC, 6);
+	nk_emit(0x7d0903a6);						// mtctr	r8
+	nk_bl(nk_routine[NK_RESTORE_FPU]);
+	nk_emit(0x7c00092d);						// stwcx.	r0,0,r1			(clear reservation)
+	nk_lwz(8, nk_gpr(1), 6);
+	nk_lwz(0, nk_gpr(0), 6);
+	nk_stw(8, KD_R1, 1);
+	for (int r=2; r<=5; r++)
+		nk_lwz(r, nk_gpr(r), 6);
+	nk_lwz(8, nk_gpr(6), 6);
+	nk_stw(8, KD_R6, 1);
+	for (int r=14; r<32; r++)
+		nk_lwz(r, nk_gpr(r), 6);
+	nk_b(nk_routine[NK_EXIT]);
+
+	// Return from exception handler (also starts the 68k emulator)
+	//  r3 = 0: continue where exception occurred
+	//  r3 = 1: let 68k emulator handle the exception
+	//  otherwise: raise exception r3 in 68k emulator
+	nk_begin(NK_RETURN);
+	nk_emit(0x28030001);						// cmplwi	r3,1
+	nk_ble(nk_here() + 12);
+	nk_emit(0x5067c00e);						// rlwimi	r7,r3,24,0,7
+	nk_b(nk_routine[NK_TO_68K]);
+	nk_lwz(8, CTX_EXC_FLAGS, 6);				// nk_ble() above jumps here
+	nk_lwz(10, CTX_EXC_PC, 6);
+	nk_emit(0x5107040e);						// rlwimi	r7,r8,0,16,7
+	nk_lwz(8, CTX_EXC_ENABLES, 6);
+	nk_stw(8, KD_ENABLES, 1);
+	nk_lwz(12, CTX_EXC_LR, 6);
+	nk_lwz(3, CTX_EXC_R3, 6);
+	nk_lwz(4, CTX_EXC_R4, 6);
+	nk_beq(nk_routine[NK_TO_68K]);
+	nk_bl(nk_routine[NK_RESTORE_FPU]);
+	nk_b(nk_routine[NK_EXIT]);
+
+	// Mixed Mode, 68k emulator wants to run native context r3, but only if none
+	// of the CR bits in r4 (= pending interrupt) is set
+	nk_begin(NK_RUN_NATIVE);
+	nk_emit(0x7c886839);						// and.		r8,r4,r13
+	nk_bne(nk_routine[NK_EXIT]);
+	nk_emit(0x54690032);						// rlwinm	r9,r3,0,0,25
+	nk_li(8, MODE_NATIVE);
+	nk_stw(8, XLM_RUN_MODE, 0);
+	nk_lwz(8, KD_EMUL_TRAPS, 1);
+	nk_emit(0x54e7023e);						// clrlwi	r7,r7,8
+	nk_stw(8, CTX_EMUL_TRAPS, 9);
+	nk_stw(9, KD_NATIVE_CTX_CACHE, 1);
+	nk_stw(9, KD_NATIVE_CTX_CACHE + 4, 1);
+	nk_stw(9, KD_NATIVE_CTX, 1);
+	nk_b(nk_routine[NK_SWITCH]);
+
+	// FE0A opcode, r3 = selector
+	nk_begin(NK_VM);
+	nk_emit(0x2803000a);						// cmplwi	r3,10			(virtual -> physical page)
+	nk_bne(nk_here() + 12);
+	nk_emit(0x7c832378);						// mr		r3,r4
+	nk_b(nk_routine[NK_EXIT]);
+	nk_emit(0x28030000);						// cmplwi	r3,0			(init, no VM)
+	nk_bne(nk_here() + 12);
+	nk_li(3, 1);
+	nk_b(nk_routine[NK_EXIT]);
+	nk_emit(0x28030002);						// cmplwi	r3,2
+	nk_ble(nk_routine[NK_EXIT]);
+
+	// Unsupported functions, FE0F opcode (power management)
+	nk_begin(NK_NOT_SUPPORTED);
+	nk_li(3, -1);
+	nk_b(nk_routine[NK_EXIT]);
+
+	// Reset/FC1E opcode
+	nk_begin(NK_RESET);
+	nk_emit(0x6c684761);						// xoris	r8,r3,'Ga'
+	nk_emit(0x28087279);						// cmplwi	r8,'ry'
+	nk_bne(NK_BASE);
+	nk_emit(0x6c880505);						// xoris	r8,r4,0x0505
+	nk_emit(0x28081956);						// cmplwi	r8,0x1956
+	nk_bne(NK_BASE);
+	nk_b(nk_routine[NK_EXIT]);
+}
+
+// Boot routine: process startup table, then start 68k emulator
+static void nk_gen_boot(void)
+{
+	nk_lp = (uint32 *)(ROMBaseHost + NK_BASE);
+	nk_lwz(1, XLM_KERNEL_DATA, 0);
+	nk_emit_d(15, 3, 0, (ROMBase + NK_TABLE) >> 16);			// lis	r3,xxx
+	nk_emit_d(14, 3, 3, ((ROMBase + NK_TABLE) & 0xffff) - 4);	// addi	r3,r3,xxx
+	nk_li(7, 0);
+	uint32 next = nk_here();
+	nk_emit(0x84a30004);						// lwzu		r5,4(r3)		(destination)
+	nk_emit(0x84830004);						// lwzu		r4,4(r3)		(number of longs)
+	nk_emit(0x2c040000);						// cmpwi	r4,0
+	nk_emit(0x5480007e);						// clrlwi	r0,r4,1
+	nk_emit(0x7c0903a6);						// mtctr	r0
+	nk_emit(0x38a5fffc);						// subi		r5,r5,4
+	nk_beq(nk_here() + 9 * 4);					// End of table
+	nk_blt(nk_here() + 5 * 4);					// Bit 31 of count set: clear memory
+	nk_emit(0x84c30004);						// lwzu		r6,4(r3)
+	nk_emit(0x94c50004);						// stwu		r6,4(r5)
+	nk_bdnz(nk_here() - 8);
+	nk_b(next);
+	nk_emit(0x94e50004);						// stwu		r7,4(r5)
+	nk_bdnz(nk_here() - 4);
+	nk_b(next);
+	nk_lwz(8, KD_EMUL_CTX, 1);					// Start 68k emulator
+	nk_lwz(0, CTX_EXC_PC, 8);
+	nk_emit(0x7c0903a6);						// mtctr	r0
+	nk_lwz(3, KD_EMUL_DATA, 1);
+	nk_lwz(4, CTX_EXC_R4, 8);
+	nk_emit(0x7ceff120);						// mtcr		r7
+	nk_emit(POWERPC_BCTR);
+}
+
+// Startup table entries
+static void nk_table_clear(uint32 addr, uint32 size)
+{
+	nk_emit(addr);
+	nk_emit(0x80000000 | (size >> 2));
+}
+
+static void nk_table_copy(uint32 addr, const uint32 *data, uint32 num)
+{
+	nk_emit(addr);
+	nk_emit(num);
+	while (num--)
+		nk_emit(*data++);
+}
+
+static void nk_table_long(uint32 addr, uint32 value)
+{
+	nk_table_copy(addr, &value, 1);
+}
+
+static void nk_gen_table(void)
+{
+	const uint32 kd = KernelDataAddr;
+	const uint32 ed = kd + 0x1000;
+	const uint32 *config = (uint32 *)(ROMBaseHost + 0x30d000);
+#define CONFIG(ofs) ntohl(config[(ofs) >> 2])
+	const uint32 emul_traps = CONFIG(0xac) + CONFIG(0x84);
+	const uint32 emul_ctx = ed + CONFIG(0x78);
+	const uint32 num_pages = 0x5fffe;				// Size of logical address space
+
+	nk_lp = (uint32 *)(ROMBaseHost + NK_TABLE);
+
+	// Clear everything that isn't set up by InitAll()
+	nk_table_clear(kd, 0xb00);
+	nk_table_clear(ed, 0x1000);
+
+	// Last used native contexts
+	const uint32 ctx_cache[] = {0xffffffff, 0, 0xffffffff, 0, 0xffffffff, 0, 0xffffffff, 0};
+	nk_table_copy(kd + KD_NATIVE_CTX_CACHE, ctx_cache, 8);
+
+	// Services for 68k emulator (called by the routines at 0x36f900..)
+	uint32 vectors[16];
+	for (int i=0; i<16; i++)
+		vectors[i] = ROMBase + nk_routine[NK_NOT_SUPPORTED];
+	vectors[0] = ROMBase + nk_routine[NK_RETURN];
+	vectors[1] = ROMBase + nk_routine[NK_RUN_NATIVE];
+	vectors[2] = ROMBase + nk_routine[NK_RESET];
+	vectors[3] = ROMBase + nk_routine[NK_VM];
+	nk_table_copy(kd + KD_VECTORS, vectors, 16);
+
+	const uint32 vars[] = {
+		ROMBase + 0x30d000,							// 0x630 Config block
+		ed,											// 0x634 Emulator Data
+		0xdead0000,									// 0x638 Kernel memory (not available)
+		0xdead0000 + 0x100000,						// 0x63c
+		0,											// 0x640 Physical RAM base
+		CONFIG(0x35c),								// 0x644
+		emul_traps,									// 0x648 68k emulator traps
+		ROMBase + NK_BASE,							// 0x64c Nanokernel code
+		ROMBase + NK_BASE,							// 0x650
+		CONFIG(0xa4) + CONFIG(0x78),				// 0x654 Context block of 68k emulator (logical)
+		emul_ctx,									// 0x658 Context block of 68k emulator
+		emul_ctx,									// 0x65c Current context block
+		0x00800000,									// 0x660 Flags
+		0,											// 0x664 Enables
+		(uint32)TimebaseSpeed,						// 0x668 Saved DEC
+		kd + 0xad8,									// 0x66c End of page map
+		CONFIG(0x88),								// 0x670 CR mask to test for interrupt
+		CONFIG(0x90),								// 0x674 CR mask to post interrupt
+		CONFIG(0x8c),								// 0x678 CR mask to clear interrupt
+		ed + CONFIG(0x7c),							// 0x67c Pointer to interrupt level
+		CONFIG(0x35c) + 0x7c,						// 0x680
+		kd + 0x920,									// 0x684 Page map
+		0x12										// 0x688 Page attributes
+	};
+	nk_table_copy(kd + KD_CONFIG, vars, sizeof(vars) / 4);
+
+	// Memory configuration
+	const uint32 mem_vars[] = {
+		0x001fffc0, 0xdead0000, num_pages, num_pages,
+		0xdead0000, num_pages, 0x1b020000
+	};
+	nk_table_copy(kd + 0x6a0, mem_vars, sizeof(mem_vars) / 4);
+	const uint32 mem_info[] = {num_pages << 12, num_pages << 12, 0x00100001};
+	nk_table_copy(kd + 0xc24, mem_info, 3);
+
+	// CPU information
+	uint32 cpu_info[9];
+	memset(cpu_info, 0, sizeof(cpu_info));
+	set_cpu_info(cpu_info);
+	for (int i=0; i<9; i++)
+		cpu_info[i] = ntohl(cpu_info[i]);
+	nk_table_copy(kd + 0xf70, cpu_info, 9);
+	uint32 cpu = PVR >> 16;
+	if (cpu == 8 || cpu == 0x7000)
+		nk_table_long(kd + 0xfa8, 7);
+	else if (cpu == 12 || (cpu & 0xfff0) == 0x8000)
+		nk_table_long(kd + 0xfa8, 0xf);
+
+	// Info Record (address, version, size)
+	const uint32 rec = CONFIG(0x9c);
+	const uint32 info_record[] = {
+		rec + 0xfc0, 0,
+		rec + 0xb00, 0x01000080,
+		rec + 0xb80, 0x010300a0,					// Hardware info
+		rec + 0xf60, 0x01010060,					// Processor info
+		rec + 0xe60, 0x01020100,					// Nanokernel info
+		rec + 0xd60, 0x01000100,					// Diagnostic info
+		rec + 0xc20, 0x01050140,					// System info
+		rec + 0xf60, 0x01010060
+	};
+	nk_table_copy(kd + 0xfc0, info_record, 16);
+
+	// Emulator Data
+	const uint32 emul_id[] = {CONFIG(0x64), CONFIG(0x68), CONFIG(0x6c), CONFIG(0x70)};
+	nk_table_copy(ed + CONFIG(0x74), emul_id, 4);
+	nk_table_long(emul_ctx + CTX_EMUL_TRAPS, emul_traps);
+	nk_table_long(emul_ctx + CTX_EXC_PC, CONFIG(0xac) + CONFIG(0x80));	// 68k emulator entry point
+	nk_table_long(emul_ctx + CTX_EXC_R3, CONFIG(0xa4));
+	nk_table_long(emul_ctx + CTX_EXC_R4, CONFIG(0xa8));
+
+	// Low memory, initial values are listed in config block
+	nk_table_clear(0, 0x2000);
+	const uint32 *lp = config + (CONFIG(0xb0) >> 2);
+	while (*lp) {
+		nk_table_long(ntohl(lp[0]), ntohl(lp[1]));
+		lp += 2;
+	}
+
+	// End of table
+	nk_emit(0);
+	nk_emit(0);
+#undef CONFIG
+}
+
+// Check for the multitasking nanokernel (ROM 1.7 and later), which accesses the
+// decrementer in a different way
+static bool has_multitasking_nanokernel(void)
+{
+	static const uint8 mdec_dat[] = {0x7f, 0xf6, 0x02, 0xa6, 0x2c, 0x08, 0x00, 0x00, 0x93, 0xe1, 0x06, 0x68, 0x7d, 0x16, 0x03, 0xa6};
+	return ROMType == ROMTYPE_NEWWORLD && find_rom_data(0x310000, 0x314000, mdec_dat, sizeof(mdec_dat)) == 0;
+}
+
+static bool install_nanokernel(void)
+{
+	memset(ROMBaseHost + NK_BASE, 0, NK_END - NK_BASE);
+
+	// Two passes, the first one finds the addresses of the routines
+	for (int pass=0; pass<2; pass++) {
+		nk_lp = (uint32 *)(ROMBaseHost + NK_BASE + 0x100);
+		nk_gen_routines();
+	}
+	if (nk_here() > NK_TABLE)
+		return false;
+	nk_gen_boot();
+	nk_lp = (uint32 *)(ROMBaseHost + NK_INTERRUPT);
+	nk_b(nk_routine[NK_IRQ]);
+	nk_gen_table();
+	return nk_here() <= NK_INTERRUPT;
+}
+
+
+/*
+ *  Nanokernel boot routine patches
+ */
+
+static bool patch_nanokernel_boot(void)
+{
+	uint32 *lp;
+	uint32 base, loc;
+
+	// Skip SR/BAT/SDR init
+	loc = 0x310000;
+	if (ROMType == ROMTYPE_GAZELLE || ROMType == ROMTYPE_GOSSAMER || ROMType == ROMTYPE_NEWWORLD) {
+		lp = (uint32 *)(ROMBaseHost + loc);
+		*lp++ = htonl(POWERPC_NOP);
+		*lp = htonl(0x38000000);
+	}
+	static const uint8 sr_init_dat[] = {0x35, 0x4a, 0xff, 0xfc, 0x7d, 0x86, 0x50, 0x2e};
+	if ((base = find_rom_data(0x3101b0, 0x3105b0, sr_init_dat, sizeof(sr_init_dat))) == 0) return false;
+	D(bug("sr_init %08lx\n", base));
+	lp = (uint32 *)(ROMBaseHost + loc + 8);
+	*lp = htonl(0x48000000 | ((base - loc - 8) & 0x3fffffc));	// b		ROMBase+0x3101b0
+	lp = (uint32 *)(ROMBaseHost + base);
+	*lp++ = htonl(0x80200000 + XLM_KERNEL_DATA);		// lwz	r1,(pointer to Kernel Data)
+	*lp++ = htonl(0x3da0dead);		// lis	r13,0xdead	(start of kernel memory)
+	*lp++ = htonl(0x3dc00010);		// lis	r14,0x0010	(size of page table)
+	*lp = htonl(0x3de00010);		// lis	r15,0x0010	(size of kernel memory)
+
+	// Don't read PVR
+	static const uint8 pvr_read_dat[] = {0x7d, 0x9f, 0x42, 0xa6};
+	if ((base = find_rom_data(0x3103b0, 0x3108b0, pvr_read_dat, sizeof(pvr_read_dat))) == 0) return false;
+	D(bug("pvr_read %08lx\n", base));
+	lp = (uint32 *)(ROMBaseHost + base);
+	*lp = htonl(0x81800000 + XLM_PVR);	// lwz	r12,(theoretical PVR)
+
+	// Set CPU specific data (even if ROM doesn't have support for that CPU)
+	if (ntohl(lp[6]) != 0x2c0c0001)
+		return false;
+	uint32 ofs = ntohl(lp[7]) & 0xffff;
+	D(bug("ofs %08lx\n", ofs));
+	lp[8] = htonl((ntohl(lp[8]) & 0xffff) | 0x48000000);	// beq -> b
+	loc = (ntohl(lp[8]) & 0xffff) + (uintptr)(lp+8) - (uintptr)ROMBaseHost;
+	D(bug("loc %08lx\n", loc));
+	lp = (uint32 *)(ROMBaseHost + ofs + 0x310000);
+	set_cpu_info(lp);
 
 	// Don't set SPRG3, don't test MQ
 	static const uint8 sprg3_mq_dat[] = {0x7d, 0x13, 0x43, 0xa6, 0x3d, 0x00, 0x00, 0x04, 0x7d, 0x00, 0x03, 0xa6, 0x39, 0x00, 0x00, 0x00, 0x7d, 0x00, 0x02, 0xa6};
@@ -1072,7 +1614,7 @@ static bool patch_68k_emul(void)
 	*lp++ = htonl(0x48000000 + 0x36fd00 - base - 20);	// FE0F opcode
 	*lp++ = htonl(POWERPC_ILLEGAL);
 	*lp++ = htonl(POWERPC_ILLEGAL);
-	*lp++ = htonl(POWERPC_ILLEGAL);
+	*lp++ = htonl(own_nanokernel ? 0x48000000 + 0x36fe00 - base - 32 : POWERPC_ILLEGAL);	// FE1F opcode
 	*lp++ = htonl(POWERPC_ILLEGAL);
 	*lp++ = htonl(POWERPC_ILLEGAL);
 	*lp++ = htonl(POWERPC_ILLEGAL);
@@ -1080,6 +1622,39 @@ static bool patch_68k_emul(void)
 	*lp++ = htonl(POWERPC_ILLEGAL);
 	*lp++ = htonl(POWERPC_ILLEGAL);
 	*lp = htonl(POWERPC_ILLEGAL);
+
+	if (own_nanokernel) {
+		// Extra routine for FE1F opcode (multitasking services). At startup, the
+		// ROM creates an event (selector 0x31) which is used for triggering
+		// software interrupts (selector 0x36) and won't boot without it. This
+		// must not change CR because it holds the 68k CCR.
+		lp = (uint32 *)(ROMBaseHost + 0x36fe00);
+		*lp++ = htonl(0x7ca62b78);					// mr		r6,r5			(a1)
+		*lp++ = htonl(0x7c852378);					// mr		r5,r4			(d1)
+		*lp++ = htonl(0x68030031);					// xori		r3,r0,0x31
+		*lp++ = htonl(0x68040036);					// xori		r4,r0,0x36
+		*lp++ = htonl(0x7c630034);					// cntlzw	r3,r3
+		*lp++ = htonl(0x7c840034);					// cntlzw	r4,r4
+		*lp++ = htonl(0x7c632378);					// or		r3,r3,r4		(32 if supported)
+		*lp++ = htonl(0x5463dffe);					// rlwinm	r3,r3,27,31,31
+		*lp++ = htonl(0x3863ffff);					// subi		r3,r3,1			(d0 = 0 or -1)
+		*lp++ = htonl(0x38800001);					// li		r4,1			(a0 = event ID)
+		*lp = htonl(POWERPC_BLR);
+
+		// Don't call multitasking services when interrupt level changes
+		// (ROM 4.x and later use "sc" instead of "twi" for this)
+		static const uint8 yield_dat[] = {0x38, 0x60, 0x00, 0x01, 0x38, 0x00, 0x00, 0x0d, 0x0f, 0xff, 0x00, 0x08};
+		static const uint8 yield2_dat[] = {0x38, 0x60, 0x00, 0x01, 0x38, 0x00, 0x00, 0x0d, 0x4f, 0x00, 0x00, 0x00, 0x44, 0x00, 0x00, 0x02};
+		if ((base = find_rom_data(0x360000, 0x36e000, yield_dat, sizeof(yield_dat))) != 0) {
+			D(bug("yield %08lx\n", base));
+			lp = (uint32 *)(ROMBaseHost + base + 8);
+			*lp = htonl(POWERPC_NOP);
+		} else if ((base = find_rom_data(0x360000, 0x36e000, yield2_dat, sizeof(yield2_dat))) != 0) {
+			D(bug("yield2 %08lx\n", base));
+			lp = (uint32 *)(ROMBaseHost + base + 12);
+			*lp = htonl(POWERPC_NOP);
+		}
+	}
 
 #if EMULATED_PPC
 	// Install EMUL_RETURN, EXEC_RETURN, EXEC_NATIVE and EMUL_OP opcodes
@@ -1478,8 +2053,107 @@ static bool patch_nanokernel(void)
  *  68k boot routine patches
  */
 
+/*
+ *  Install Power Manager tables like those in ROM 2.x and 3.x (the routines
+ *  are still present in later ROMs, but not the tables)
+ */
+
+static bool install_pmgr_tables(void)
+{
+	// Routines, relative to SleepQInstall()
+	static const int32 dispatch[] = {
+		0, -0x12b4, -0x120e, -0x11ec, -0x1170, -0x115c, -0x113e, -0x1126,
+		-0x110c, -0x1100, -0x10ce, -0x101c, 0, -0xff2, -0xfde, -0xfc0,
+		-0xf86, -0xf6c, -0xf18, -0xefa, -0xec2, -0xe88, -0xdde
+	};
+	static const int32 idle[] = {-0x10aa, -0x109a, -0x1090, -0x106e};
+	static const int32 sleep[] = {-0x5f8, 0, 0x18, 0};
+	static const int32 wakeup[] = {-0x50c, 0};
+
+	static const uint8 sleepq_dat[] = {0x0c, 0x68, 0x00, 0x10, 0x00, 0x04, 0x66, 0x0c, 0x22, 0x78, 0x0d, 0x18};
+	static const uint8 dispatch_dat[] = {0x60, 0x00, 0x00, 0x02, 0x72, 0x00, 0x48, 0x40, 0x32, 0x00, 0x40, 0xe7};
+	static const uint8 sleep_dat[] = {0x20, 0x78, 0x0d, 0x18, 0x0c, 0xa8, 0x53, 0x41, 0x52, 0x41, 0x01, 0x12};
+	static const uint8 int_dat[] = {0x48, 0xe7, 0xc0, 0xe0, 0x24, 0x78, 0x0d, 0x18, 0x08, 0xea, 0x00, 0x02};
+	static const uint8 int2_dat[] = {0x48, 0xe7, 0xc0, 0xc0, 0x22, 0x78, 0x0d, 0x18, 0x08, 0x29, 0x00, 0x01};
+	static const uint8 primitives_dat[] = {0x00, 0x00, 0x00, 0xb4, 0x00, 0x00, 0x00, 0xc4, 0x00, 0x00, 0x00, 0xd4, 0x00, 0x00, 0x00, 0xdc};
+
+	uint32 sleepq, int_loc, int2_loc, primitives;
+	if ((sleepq = find_rom_data(0xc000, 0x18000, sleepq_dat, sizeof(sleepq_dat))) == 0) return false;
+	if (find_rom_data(sleepq + dispatch[1], sleepq + dispatch[1] + 0x10, dispatch_dat, sizeof(dispatch_dat)) != sleepq + dispatch[1]) return false;
+	if (find_rom_data(sleepq + sleep[0], sleepq + sleep[0] + 0x10, sleep_dat, sizeof(sleep_dat)) != sleepq + sleep[0]) return false;
+	if ((int_loc = find_rom_data(0xc000, 0x18000, int_dat, sizeof(int_dat))) == 0) return false;
+	if ((int2_loc = find_rom_data(0xc000, 0x18000, int2_dat, sizeof(int2_dat))) == 0) return false;
+	if ((primitives = find_rom_data(0xc000, 0x18000, primitives_dat, sizeof(primitives_dat))) == 0) return false;
+	D(bug("pmgr_tables %08lx, %08lx, %08lx, %08lx\n", sleepq, int_loc, int2_loc, primitives));
+	if (!check_rom_patch_space(PMGR_TABLE_PATCH_SPACE, 0x1e4)) return false;
+	memset(ROMBaseHost + PMGR_TABLE_PATCH_SPACE, 0, 0x1e4);
+
+	// Every table is preceded by its type (0 = tables, 1 = routines, 2 = data)
+	// and size. Table entries are relative to the start of the table.
+	const uint32 main_table = PMGR_TABLE_PATCH_SPACE + 8;
+	uint32 table = main_table;
+	WriteMacInt32(ROMBase + table - 4, 0x40);
+	table += 0x40 + 8;
+
+	// Hardware routines, optional
+	WriteMacInt32(ROMBase + main_table + 0 * 4, table - main_table);
+	WriteMacInt32(ROMBase + table - 8, 1);
+	WriteMacInt32(ROMBase + table - 4, 0x88);
+	WriteMacInt32(ROMBase + table + 0x38, int_loc - table);
+	WriteMacInt32(ROMBase + table + 0x3c, int2_loc - table);
+	table += 0x88 + 8;
+
+	// Hardware parameters
+	WriteMacInt32(ROMBase + main_table + 1 * 4, table - main_table);
+	WriteMacInt32(ROMBase + table - 8, 2);
+	WriteMacInt32(ROMBase + table - 4, 0x28);
+	WriteMacInt32(ROMBase + table + 0x00, 0x4e000000);
+	WriteMacInt32(ROMBase + table + 0x0c, 0x00000605);
+	WriteMacInt32(ROMBase + table + 0x1c, 0x00000078);
+	WriteMacInt32(ROMBase + table + 0x20, 0x783c0000);
+	table += 0x28 + 8;
+
+	// More hardware routines, optional
+	for (int i=2; i<=4; i++)
+		WriteMacInt32(ROMBase + main_table + i * 4, table - main_table);
+	WriteMacInt32(ROMBase + table - 8, 1);
+	WriteMacInt32(ROMBase + table - 4, 0x30);
+	table += 0x30 + 8;
+
+	// Power Manager routines
+	static const struct {
+		int index;
+		const int32 *routines;
+		int num;
+	} routine_tables[] = {
+		{7, dispatch, sizeof(dispatch) / sizeof(dispatch[0])},
+		{8, idle, sizeof(idle) / sizeof(idle[0])},
+		{12, sleep, sizeof(sleep) / sizeof(sleep[0])},
+		{13, wakeup, sizeof(wakeup) / sizeof(wakeup[0])}
+	};
+	for (int i=0; i<4; i++) {
+		const int num = routine_tables[i].num;
+		WriteMacInt32(ROMBase + main_table + routine_tables[i].index * 4, table - main_table);
+		WriteMacInt32(ROMBase + table - 8, 1);
+		WriteMacInt32(ROMBase + table - 4, num * 4);
+		for (int j=0; j<num; j++) {
+			const int32 offset = routine_tables[i].routines[j];
+			if (offset || (routine_tables[i].routines == sleep && j == 1))
+				WriteMacInt32(ROMBase + table + j * 4, sleepq + offset - table);
+		}
+		table += num * 4 + 8;
+	}
+
+	// Primitives, still present
+	WriteMacInt32(ROMBase + main_table + 14 * 4, primitives - main_table);
+	return true;
+}
+
+
 static bool patch_68k(void)
 {
+	ROMNeedsEnabler = false;
+
 	uint32 *lp;
 	uint16 *wp;
 	uint8 *bp;
@@ -1487,14 +2161,23 @@ static bool patch_68k(void)
 
 	// Remove 68k RESET instruction
 	static const uint8 reset_dat[] = {0x4e, 0x70};
-	if ((base = find_rom_data(0xc8, 0x120, reset_dat, sizeof(reset_dat))) == 0) return false;
+	if ((base = find_rom_data(0xb0, 0x120, reset_dat, sizeof(reset_dat))) == 0) return false;
 	D(bug("reset %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base);
 	*wp = htons(M68K_NOP);
 
+	// ROM 4.x and later leave everything that depends on the I/O controller and the
+	// Power Manager (clock, NVRAM, CPU speed) to native drivers and cope with them
+	// missing. They also take the machine ID from the nanokernel only.
+	bool no_pmu_code = false;
+
 	// Fake reading PowerMac ID (via Universal)
 	static const uint8 powermac_id_dat[] = {0x45, 0xf9, 0x5f, 0xff, 0xff, 0xfc, 0x20, 0x12, 0x72, 0x00};
-	if ((base = find_rom_data(0xe000, 0x15000, powermac_id_dat, sizeof(powermac_id_dat))) == 0) return false;
+	if ((base = find_rom_data(0xe000, 0x15000, powermac_id_dat, sizeof(powermac_id_dat))) == 0) {
+		static const uint8 hwinfo_id_dat[] = {0x20, 0x30, 0x81, 0xf2, 0x68, 0xff, 0xef, 0xd0, 0x00, 0x70, 0x0c, 0x80, 0x48, 0x6e, 0x66, 0x6f};
+		if ((base = find_rom_data(0xa000, 0x15000, hwinfo_id_dat, sizeof(hwinfo_id_dat))) == 0) return false;
+		no_pmu_code = true;
+	}
 	D(bug("powermac_id %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base);
 	*wp++ = htons(0x203c);			// move.l	#id,d0
@@ -1509,7 +2192,7 @@ static bool patch_68k(void)
 	// Patch UniversalInfo
 	if (ROMType == ROMTYPE_NEWWORLD) {
 		static const uint8 univ_info_dat[] = {0x3f, 0xff, 0x04, 0x00};
-		if ((base = find_rom_data(0x14000, 0x18000, univ_info_dat, sizeof(univ_info_dat))) == 0) return false;
+		if ((base = find_rom_data(0xf000, 0x18000, univ_info_dat, sizeof(univ_info_dat))) == 0) return false;
 		D(bug("universal_info %08lx\n", base));
 		lp = (uint32 *)(ROMBaseHost + base - 0x14);
 		lp[0x00 >> 2] = htonl(ADDR_MAP_PATCH_SPACE - (base - 0x14));
@@ -1571,19 +2254,19 @@ static bool patch_68k(void)
 
 	// Don't initialize VIA (via Universal)
 	static const uint8 via_init_dat[] = {0x08, 0x00, 0x00, 0x02, 0x67, 0x00, 0x00, 0x2c, 0x24, 0x68, 0x00, 0x08};
-	if ((base = find_rom_data(0xe000, 0x15000, via_init_dat, sizeof(via_init_dat))) == 0) return false;
+	if ((base = find_rom_data(0xb000, 0x15000, via_init_dat, sizeof(via_init_dat))) == 0) return false;
 	D(bug("via_init %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base + 4);
 	*wp = htons(0x6000);			// bra
 
 	static const uint8 via_init2_dat[] = {0x24, 0x68, 0x00, 0x08, 0x00, 0x12, 0x00, 0x30, 0x4e, 0x71};
-	if ((base = find_rom_data(0xa000, 0x10000, via_init2_dat, sizeof(via_init2_dat))) == 0) return false;
+	if ((base = find_rom_data(0xa000, 0x12000, via_init2_dat, sizeof(via_init2_dat))) == 0) return false;
 	D(bug("via_init2 %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base);
 	*wp = htons(0x4ed6);			// jmp	(a6)
 
 	static const uint8 via_init3_dat[] = {0x22, 0x68, 0x00, 0x08, 0x28, 0x3c, 0x20, 0x00, 0x01, 0x00};
-	if ((base = find_rom_data(0xa000, 0x10000, via_init3_dat, sizeof(via_init3_dat))) == 0) return false;
+	if ((base = find_rom_data(0xa000, 0x12000, via_init3_dat, sizeof(via_init3_dat))) == 0) return false;
 	D(bug("via_init3 %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base);
 	*wp = htons(0x4ed6);			// jmp	(a6)
@@ -1591,7 +2274,10 @@ static bool patch_68k(void)
 	// Don't RunDiags, get BootGlobs pointer directly
 	if (ROMType == ROMTYPE_NEWWORLD) {
 		static const uint8 run_diags_dat[] = {0x60, 0xff, 0x00, 0x0c};
-		if ((base = find_rom_data(0x110, 0x128, run_diags_dat, sizeof(run_diags_dat))) == 0) return false;
+		static const uint8 run_diags_b_dat[] = {0x60, 0xff, 0x00, 0x0b};
+		if ((base = find_rom_data(0xc0, 0x128, run_diags_dat, sizeof(run_diags_dat))) == 0) {
+			if ((base = find_rom_data(0xc0, 0x128, run_diags_b_dat, sizeof(run_diags_b_dat))) == 0) return false;
+		}
 		D(bug("run_diags %08lx\n", base));
 		wp = (uint16 *)(ROMBaseHost + base);
 		*wp++ = htons(0x4df9);			// lea	xxx,a6
@@ -1609,7 +2295,7 @@ static bool patch_68k(void)
 
 	// Replace NVRAM routines
 	static const uint8 nvram1_dat[] = {0x48, 0xe7, 0x01, 0x0e, 0x24, 0x68, 0x00, 0x08, 0x08, 0x83, 0x00, 0x1f};
-	if ((base = find_rom_data(0x7000, 0xc000, nvram1_dat, sizeof(nvram1_dat))) == 0) return false;
+	if ((base = find_rom_data(0x7000, 0x10000, nvram1_dat, sizeof(nvram1_dat))) == 0) return false;
 	D(bug("nvram1 %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base);
 	*wp++ = htons(M68K_EMUL_OP_XPRAM1);
@@ -1617,50 +2303,111 @@ static bool patch_68k(void)
 
 	if (ROMType == ROMTYPE_NEWWORLD) {
 		static const uint8 nvram2_dat[] = {0x48, 0xe7, 0x1c, 0xe0, 0x4f, 0xef, 0xff, 0xb4};
-		if ((base = find_rom_data(0xa000, 0xd000, nvram2_dat, sizeof(nvram2_dat))) == 0) return false;
-		D(bug("nvram2 %08lx\n", base));
-		wp = (uint16 *)(ROMBaseHost + base);
-		*wp++ = htons(M68K_EMUL_OP_XPRAM2);
-		*wp = htons(0x4ed3);			// jmp	(a3)
+		if ((base = find_rom_data(0xa000, 0xd000, nvram2_dat, sizeof(nvram2_dat))) != 0) {
+			D(bug("nvram2 %08lx\n", base));
+			wp = (uint16 *)(ROMBaseHost + base);
+			*wp++ = htons(M68K_EMUL_OP_XPRAM2);
+			*wp = htons(0x4ed3);			// jmp	(a3)
 
-		static const uint8 nvram3_dat[] = {0x48, 0xe7, 0xdc, 0xe0, 0x4f, 0xef, 0xff, 0xb4};
-		if ((base = find_rom_data(0xa000, 0xd000, nvram3_dat, sizeof(nvram3_dat))) == 0) return false;
-		D(bug("nvram3 %08lx\n", base));
-		wp = (uint16 *)(ROMBaseHost + base);
-		*wp++ = htons(M68K_EMUL_OP_XPRAM3);
-		*wp = htons(0x4ed3);			// jmp	(a3)
+			static const uint8 nvram3_dat[] = {0x48, 0xe7, 0xdc, 0xe0, 0x4f, 0xef, 0xff, 0xb4};
+			if ((base = find_rom_data(0xa000, 0xd000, nvram3_dat, sizeof(nvram3_dat))) == 0) return false;
+			D(bug("nvram3 %08lx\n", base));
+			wp = (uint16 *)(ROMBaseHost + base);
+			*wp++ = htons(M68K_EMUL_OP_XPRAM3);
+			*wp = htons(0x4ed3);			// jmp	(a3)
 
-		static const uint8 nvram4_dat[] = {0x4e, 0x56, 0xff, 0xa8, 0x48, 0xe7, 0x1f, 0x38, 0x16, 0x2e, 0x00, 0x13};
-		if ((base = find_rom_data(0xa000, 0xd000, nvram4_dat, sizeof(nvram4_dat))) == 0) return false;
-		D(bug("nvram4 %08lx\n", base));
-		wp = (uint16 *)(ROMBaseHost + base + 16);
-		*wp++ = htons(0x1a2e);			// move.b	($000f,a6),d5
-		*wp++ = htons(0x000f);
-		*wp++ = htons(M68K_EMUL_OP_NVRAM3);
-		*wp++ = htons(0x4cee);			// movem.l	($ff88,a6),d3-d7/a2-a4
-		*wp++ = htons(0x1cf8);
-		*wp++ = htons(0xff88);
-		*wp++ = htons(0x4e5e);			// unlk	a6
-		*wp = htons(M68K_RTS);
+			static const uint8 nvram4_dat[] = {0x4e, 0x56, 0xff, 0xa8, 0x48, 0xe7, 0x1f, 0x38, 0x16, 0x2e, 0x00, 0x13};
+			if ((base = find_rom_data(0xa000, 0xd000, nvram4_dat, sizeof(nvram4_dat))) == 0) return false;
+			D(bug("nvram4 %08lx\n", base));
+			wp = (uint16 *)(ROMBaseHost + base + 16);
+			*wp++ = htons(0x1a2e);			// move.b	($000f,a6),d5
+			*wp++ = htons(0x000f);
+			*wp++ = htons(M68K_EMUL_OP_NVRAM3);
+			*wp++ = htons(0x4cee);			// movem.l	($ff88,a6),d3-d7/a2-a4
+			*wp++ = htons(0x1cf8);
+			*wp++ = htons(0xff88);
+			*wp++ = htons(0x4e5e);			// unlk	a6
+			*wp = htons(M68K_RTS);
 
-		static const uint8 nvram5_dat[] = {0x0c, 0x80, 0x03, 0x00, 0x00, 0x00, 0x66, 0x0a, 0x70, 0x00, 0x21, 0xf8, 0x02, 0x0c, 0x01, 0xe4};
-		if ((base = find_rom_data(0xa000, 0xd000, nvram5_dat, sizeof(nvram5_dat))) == 0) return false;
-		D(bug("nvram5 %08lx\n", base));
-		wp = (uint16 *)(ROMBaseHost + base + 6);
-		*wp = htons(M68K_NOP);
+			static const uint8 nvram5_dat[] = {0x0c, 0x80, 0x03, 0x00, 0x00, 0x00, 0x66, 0x0a, 0x70, 0x00, 0x21, 0xf8, 0x02, 0x0c, 0x01, 0xe4};
+			if ((base = find_rom_data(0xa000, 0xd000, nvram5_dat, sizeof(nvram5_dat))) == 0) return false;
+			D(bug("nvram5 %08lx\n", base));
+			wp = (uint16 *)(ROMBaseHost + base + 6);
+			*wp = htons(M68K_NOP);
+		} else {
+			// ROM 2.x and later access the NVRAM through native drivers
+			static const uint8 nvram2b_dat[] = {0x2f, 0x00, 0x02, 0x81, 0x00, 0x00, 0x00, 0xff, 0x2f, 0x01, 0x61, 0xff};
+			if ((base = find_rom_data(0x8000, 0x10000, nvram2b_dat, sizeof(nvram2b_dat))) == 0) return false;
+			D(bug("nvram2 %08lx\n", base));
+			wp = (uint16 *)(ROMBaseHost + base);
+			*wp++ = htons(M68K_EMUL_OP_XPRAM2);
+			*wp = htons(0x4ed3);			// jmp	(a3)
+
+			static const uint8 nvram3b_dat[] = {0x2f, 0x00, 0x02, 0x82, 0x00, 0x00, 0x00, 0xff, 0x2f, 0x02, 0x02, 0x81};
+			if ((base = find_rom_data(0x8000, 0x10000, nvram3b_dat, sizeof(nvram3b_dat))) == 0) return false;
+			D(bug("nvram3 %08lx\n", base));
+			wp = (uint16 *)(ROMBaseHost + base);
+			*wp++ = htons(M68K_EMUL_OP_XPRAM3);
+			*wp = htons(0x4ed3);			// jmp	(a3)
+
+			// char ReadXPRam(long offset)
+			static const uint8 nvram4b_dat[] = {0x4e, 0x56, 0xff, 0xfe, 0x48, 0xe7, 0x03, 0x18, 0x2e, 0x2e, 0x00, 0x08, 0x0c, 0x87, 0x00, 0x00, 0x05, 0x00};
+			if ((base = find_rom_data(0x8000, 0x10000, nvram4b_dat, sizeof(nvram4b_dat))) == 0) return false;
+			D(bug("nvram4 %08lx\n", base));
+			wp = (uint16 *)(ROMBaseHost + base);
+			*wp++ = htons(0x48e7);			// movem.l	d3-d5,-(sp)
+			*wp++ = htons(0x1c00);
+			*wp++ = htons(0x7601);			// moveq	#1,d3
+			*wp++ = htons(0x282f);			// move.l	16(sp),d4
+			*wp++ = htons(0x0010);
+			*wp++ = htons(M68K_EMUL_OP_NVRAM3);
+			*wp++ = htons(0x4cdf);			// movem.l	(sp)+,d3-d5
+			*wp++ = htons(0x0038);
+			*wp = htons(M68K_RTS);
+
+			// void WriteXPRam(long offset, char value)
+			static const uint8 nvram4c_dat[] = {0x4e, 0x56, 0x00, 0x00, 0x48, 0xe7, 0x03, 0x18, 0x2e, 0x2e, 0x00, 0x08, 0x0c, 0x87, 0x00, 0x00, 0x05, 0x00};
+			if ((base = find_rom_data(0x8000, 0x10000, nvram4c_dat, sizeof(nvram4c_dat))) == 0) return false;
+			D(bug("nvram4 (write) %08lx\n", base));
+			wp = (uint16 *)(ROMBaseHost + base);
+			*wp++ = htons(0x48e7);			// movem.l	d3-d5,-(sp)
+			*wp++ = htons(0x1c00);
+			*wp++ = htons(0x7600);			// moveq	#0,d3
+			*wp++ = htons(0x282f);			// move.l	16(sp),d4
+			*wp++ = htons(0x0010);
+			*wp++ = htons(0x1a2f);			// move.b	23(sp),d5
+			*wp++ = htons(0x0017);
+			*wp++ = htons(M68K_EMUL_OP_NVRAM3);
+			*wp++ = htons(0x4cdf);			// movem.l	(sp)+,d3-d5
+			*wp++ = htons(0x0038);
+			*wp = htons(M68K_RTS);
+
+			// Don't read clock from hardware
+			static const uint8 nvram5b_dat[] = {0x48, 0x78, 0x01, 0xe4, 0x61, 0xff};
+			if ((base = find_rom_data(0x8000, 0x10000, nvram5b_dat, sizeof(nvram5b_dat))) == 0) return false;
+			D(bug("nvram5 %08lx\n", base));
+			wp = (uint16 *)(ROMBaseHost + base);
+			*wp++ = htons(0x7000);			// moveq	#0,d0
+			*wp++ = htons(0x21f8);			// move.l	Time,$1e4
+			*wp++ = htons(0x020c);
+			*wp++ = htons(0x01e4);
+			*wp = htons(M68K_RTS);
+		}
 
 		static const uint8 nvram6_dat[] = {0x2f, 0x0a, 0x24, 0x48, 0x4f, 0xef, 0xff, 0xa0, 0x20, 0x0f};
-		if ((base = find_rom_data(0x9000, 0xb000, nvram6_dat, sizeof(nvram6_dat))) == 0) return false;
-		D(bug("nvram6 %08lx\n", base));
-		wp = (uint16 *)(ROMBaseHost + base);
-		*wp++ = htons(0x7000);			// moveq	#0,d0
-		*wp++ = htons(0x2080);			// move.l	d0,(a0)
-		*wp++ = htons(0x4228);			// clr.b	4(a0)
-		*wp++ = htons(0x0004);
-		*wp = htons(M68K_RTS);
+		if ((base = find_rom_data(0x9000, 0xe000, nvram6_dat, sizeof(nvram6_dat))) != 0) {
+			D(bug("nvram6 %08lx\n", base));
+			wp = (uint16 *)(ROMBaseHost + base);
+			*wp++ = htons(0x7000);			// moveq	#0,d0
+			*wp++ = htons(0x2080);			// move.l	d0,(a0)
+			*wp++ = htons(0x4228);			// clr.b	4(a0)
+			*wp++ = htons(0x0004);
+			*wp = htons(M68K_RTS);
+		} else if (!no_pmu_code)
+			return false;
 
 		static const uint8 nvram7_dat[] = {0x42, 0x2a, 0x00, 0x04, 0x4f, 0xef, 0x00, 0x60, 0x24, 0x5f, 0x4e, 0x75, 0x4f, 0xef, 0xff, 0xa0, 0x20, 0x0f};
-		base = find_rom_data(0x9000, 0xb000, nvram7_dat, sizeof(nvram7_dat));
+		base = find_rom_data(0x9000, 0xe000, nvram7_dat, sizeof(nvram7_dat));
 		if (base) {
 			D(bug("nvram7 %08lx\n", base));
 			wp = (uint16 *)(ROMBaseHost + base + 12);
@@ -1717,7 +2464,7 @@ static bool patch_68k(void)
 
 	// Fix MemTop/BootGlobs during system startup
 	static const uint8 mem_top_dat[] = {0x2c, 0x6c, 0xff, 0xec, 0x2a, 0x4c, 0xdb, 0xec, 0xff, 0xf4};
-	if ((base = find_rom_data(0x120, 0x180, mem_top_dat, sizeof(mem_top_dat))) == 0) return false;
+	if ((base = find_rom_data(0x110, 0x180, mem_top_dat, sizeof(mem_top_dat))) == 0) return false;
 	D(bug("mem_top %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base);
 	*wp++ = htons(M68K_EMUL_OP_FIX_MEMTOP);
@@ -1725,7 +2472,7 @@ static bool patch_68k(void)
 
 	// Don't initialize SCC (via 0x1ac)
 	static const uint8 scc_init_caller_dat[] = {0x21, 0xce, 0x01, 0x08, 0x22, 0x78, 0x0d, 0xd8};
-	if ((base = find_rom_data(0x180, 0x1f0, scc_init_caller_dat, sizeof(scc_init_caller_dat))) == 0) return false;
+	if ((base = find_rom_data(0x170, 0x1f0, scc_init_caller_dat, sizeof(scc_init_caller_dat))) == 0) return false;
 	D(bug("scc_init_caller %08lx\n", base + 12));
 	wp = (uint16 *)(ROMBaseHost + base + 12);
 	loc = ntohs(wp[1]) + ((uintptr)wp - (uintptr)ROMBaseHost) + 2;
@@ -1738,7 +2485,7 @@ static bool patch_68k(void)
 
 	// Don't EnableExtCache (via 0x1f6) and don't DisableIntSources(via 0x1fc)
 	static const uint8 ext_cache_dat[] = {0x4e, 0x7b, 0x00, 0x02};
-	if ((base = find_rom_data(0x1d0, 0x230, ext_cache_dat, sizeof(ext_cache_dat))) == 0) return false;
+	if ((base = find_rom_data(0x1a0, 0x230, ext_cache_dat, sizeof(ext_cache_dat))) == 0) return false;
 	D(bug("ext_cache %08lx\n", base));
 	loc = ReadMacInt32(ROMBase + base + 6);
 	wp = (uint16 *)(ROMBaseHost + loc + base + 6);
@@ -1749,7 +2496,10 @@ static bool patch_68k(void)
 
 	// Fake CPU speed test (SetupTimeK)
 	static const uint8 timek_dat[] = {0x0c, 0x38, 0x00, 0x04, 0x01, 0x2f, 0x6d, 0x3c};
-	if ((base = find_rom_data(0x400, 0x500, timek_dat, sizeof(timek_dat))) == 0) return false;
+	static const uint8 timek_b_dat[] = {0x48, 0xe7, 0x60, 0x78, 0x40, 0xe7, 0x00, 0x7c, 0x07, 0x00, 0x2f, 0x38, 0x00, 0x64};
+	if ((base = find_rom_data(0x400, 0x500, timek_dat, sizeof(timek_dat))) == 0) {
+		if ((base = find_rom_data(0x3e0, 0x400, timek_b_dat, sizeof(timek_b_dat))) == 0) return false;
+	}
 	D(bug("timek %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base);
 	*wp++ = htons(0x31fc);			// move.w	#xxx,TimeDBRA
@@ -1768,7 +2518,7 @@ static bool patch_68k(void)
 
 	// Relocate jump tables ($2000..)
 	static const uint8 jump_tab_dat[] = {0x41, 0xfa, 0x00, 0x0e, 0x21, 0xc8, 0x20, 0x10, 0x4e, 0x75};
-	if ((base = find_rom_data(0x3000, 0x6000, jump_tab_dat, sizeof(jump_tab_dat))) == 0) return false;
+	if ((base = find_rom_data(0x3000, 0xa000, jump_tab_dat, sizeof(jump_tab_dat))) == 0) return false;
 	D(bug("jump_tab %08lx\n", base));
 	lp = (uint32 *)(ROMBaseHost + base + 16);
 	for (;;) {
@@ -1805,7 +2555,10 @@ static bool patch_68k(void)
 
 	// Get PowerPC page size (InitVMemMgr, via 0x240)
 	static const uint8 page_size_dat[] = {0x20, 0x30, 0x81, 0xf2, 0x5f, 0xff, 0xef, 0xd8, 0x00, 0x10};
-	if ((base = find_rom_data(0xb000, 0x12000, page_size_dat, sizeof(page_size_dat))) == 0) return false;
+	static const uint8 page_size_b_dat[] = {0x20, 0x30, 0x81, 0xf2, 0x68, 0xff, 0xef, 0xd8, 0x00, 0x10};
+	if ((base = find_rom_data(0xb000, 0x12000, page_size_dat, sizeof(page_size_dat))) == 0) {
+		if ((base = find_rom_data(0xb000, 0x12000, page_size_b_dat, sizeof(page_size_b_dat))) == 0) return false;
+	}
 	D(bug("page_size %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base);
 	*wp++ = htons(0x203c);			// move.l	#$1000,d0
@@ -1816,8 +2569,15 @@ static bool patch_68k(void)
 
 	// Gestalt PowerPC page size, CPU type, RAM size (InitGestalt, via 0x25c)
 	static const uint8 page_size2_dat[] = {0x26, 0x79, 0x5f, 0xff, 0xef, 0xd8, 0x25, 0x6b, 0x00, 0x10, 0x00, 0x1e};
-	if ((base = find_rom_data(0x50000, 0x70000, page_size2_dat, sizeof(page_size2_dat))) == 0) return false;
+	static const uint8 page_size2_b_dat[] = {0x26, 0x79, 0x68, 0xff, 0xef, 0xd8, 0x25, 0x6b, 0x00, 0x10, 0x00, 0x1e};
+	if ((base = find_rom_data(0x50000, 0x70000, page_size2_dat, sizeof(page_size2_dat))) == 0) {
+		if ((base = find_rom_data(0x4b000, 0x70000, page_size2_b_dat, sizeof(page_size2_b_dat))) == 0) return false;
+	}
 	D(bug("page_size2 %08lx\n", base));
+	uint32 extra = 0;		// ROM 4.x and later convert the CPU type, requiring some more code
+	static const uint8 cpu_type_dat[] = {0x32, 0x13, 0x08, 0x81, 0x00, 0x0f};
+	if (memcmp(ROMBaseHost + base + 12, cpu_type_dat, sizeof(cpu_type_dat)) == 0)
+		extra = 14;
 	wp = (uint16 *)(ROMBaseHost + base);
 	*wp++ = htons(0x257c);			// move.l	#$1000,$1e(a2)
 	*wp++ = htons(0);
@@ -1837,9 +2597,11 @@ static bool patch_68k(void)
 	*wp++ = htons(RAMSize & 0xffff);
 	*wp++ = htons(M68K_NOP);
 	*wp++ = htons(M68K_NOP);
-	*wp = htons(M68K_NOP);
+	*wp++ = htons(M68K_NOP);
+	for (uint32 i=0; i<extra; i+=2)
+		*wp++ = htons(M68K_NOP);
 	if (ROMType == ROMTYPE_NEWWORLD)
-		wp = (uint16 *)(ROMBaseHost + base + 0x4a);
+		wp = (uint16 *)(ROMBaseHost + base + 0x4a + extra);
 	else
 		wp = (uint16 *)(ROMBaseHost + base + 0x28);
 	*wp++ = htons(M68K_NOP);
@@ -1922,48 +2684,94 @@ static bool patch_68k(void)
 
 	// Patch GetCPUSpeed (via 0x27a) (some ROMs have two of them)
 	static const uint8 cpu_speed_dat[] = {0x20, 0x30, 0x81, 0xf2, 0x5f, 0xff, 0xef, 0xd8, 0x00, 0x04, 0x4c, 0x7c};
-	if ((base = find_rom_data(0x6000, 0xa000, cpu_speed_dat, sizeof(cpu_speed_dat))) == 0) return false;
-	D(bug("cpu_speed %08lx\n", base));
-	wp = (uint16 *)(ROMBaseHost + base);
-	*wp++ = htons(0x203c);			// move.l	#(MHz<<16)|MHz,d0
-	*wp++ = htons(CPUClockSpeed / 1000000);
-	*wp++ = htons(CPUClockSpeed / 1000000);
-	*wp = htons(M68K_RTS);
-	if ((base = find_rom_data(base, 0xa000, cpu_speed_dat, sizeof(cpu_speed_dat))) != 0) {
-		D(bug("cpu_speed2 %08lx\n", base));
+	static const uint8 cpu_speed_b_dat[] = {0x20, 0x30, 0x81, 0xf2, 0x68, 0xff, 0xef, 0xd8, 0x00, 0x04, 0x4c, 0x7c};
+	if ((base = find_rom_data(0x6000, 0xa000, cpu_speed_dat, sizeof(cpu_speed_dat))) == 0) {
+		if ((base = find_rom_data(0x6000, 0xc000, cpu_speed_b_dat, sizeof(cpu_speed_b_dat))) == 0 && !no_pmu_code) return false;
+	}
+	for (int i=0; i<2 && base; i++) {
+		D(bug("cpu_speed %08lx\n", base));
 		wp = (uint16 *)(ROMBaseHost + base);
 		*wp++ = htons(0x203c);			// move.l	#(MHz<<16)|MHz,d0
 		*wp++ = htons(CPUClockSpeed / 1000000);
 		*wp++ = htons(CPUClockSpeed / 1000000);
 		*wp = htons(M68K_RTS);
+		loc = base;
+		if ((base = find_rom_data(loc, 0xa000, cpu_speed_dat, sizeof(cpu_speed_dat))) == 0)
+			base = find_rom_data(loc, 0xc000, cpu_speed_b_dat, sizeof(cpu_speed_b_dat));
 	}
 
-	// Don't poke VIA in InitTimeMgr (via 0x298)
+	// Don't poke VIA in InitTimeMgr (via 0x298) (ROM 2.x and later have no Time Manager)
 	static const uint8 time_via_dat[] = {0x40, 0xe7, 0x00, 0x7c, 0x07, 0x00, 0x28, 0x78, 0x01, 0xd4, 0x43, 0xec, 0x10, 0x00};
-	if ((base = find_rom_data(0x30000, 0x40000, time_via_dat, sizeof(time_via_dat))) == 0) return false;
-	D(bug("time_via %08lx\n", base));
-	wp = (uint16 *)(ROMBaseHost + base);
-	*wp++ = htons(0x4cdf);			// movem.l	(sp)+,d0-d5/a0-a4
-	*wp++ = htons(0x1f3f);
-	*wp = htons(M68K_RTS);
+	if ((base = find_rom_data(0x30000, 0x40000, time_via_dat, sizeof(time_via_dat))) != 0) {
+		D(bug("time_via %08lx\n", base));
+		wp = (uint16 *)(ROMBaseHost + base);
+		*wp++ = htons(0x4cdf);			// movem.l	(sp)+,d0-d5/a0-a4
+		*wp++ = htons(0x1f3f);
+		*wp = htons(M68K_RTS);
+	} else if (find_rom_trap(0xa058))
+		return false;
 
 	// Don't read from 0xff800000 (Name Registry, Open Firmware?) (via 0x2a2)
 	// Remove this if FE03 works!!
 	static const uint8 open_firmware_dat[] = {0x2f, 0x79, 0xff, 0x80, 0x00, 0x00, 0x00, 0xfc};
-	if ((base = find_rom_data(0x48000, 0x58000, open_firmware_dat, sizeof(open_firmware_dat))) == 0) return false;
-	D(bug("open_firmware %08lx\n", base));
-	wp = (uint16 *)(ROMBaseHost + base);
-	*wp++ = htons(0x2f7c);			// move.l		#deadbeef,0xfc(a7)
-	*wp++ = htons(0xdead);
-	*wp++ = htons(0xbeef);
-	*wp = htons(0x00fc);
-	wp = (uint16 *)(ROMBaseHost + base + 0x1a);
-	*wp++ = htons(M68K_NOP);		// (FE03 opcode, tries to jump to 0xdeadbeef)
-	*wp = htons(M68K_NOP);
+	if ((base = find_rom_data(0x48000, 0x58000, open_firmware_dat, sizeof(open_firmware_dat))) != 0) {
+		D(bug("open_firmware %08lx\n", base));
+		wp = (uint16 *)(ROMBaseHost + base);
+		*wp++ = htons(0x2f7c);			// move.l		#deadbeef,0xfc(a7)
+		*wp++ = htons(0xdead);
+		*wp++ = htons(0xbeef);
+		*wp = htons(0x00fc);
+		wp = (uint16 *)(ROMBaseHost + base + 0x1a);
+		*wp++ = htons(M68K_NOP);		// (FE03 opcode, tries to jump to 0xdeadbeef)
+		*wp = htons(M68K_NOP);
+	} else if (!own_nanokernel)			// (no longer done by ROM 2.x and later)
+		return false;
+
+	// ROM 2.x and later initialize the Power Manager with PMInitialize() from
+	// NativePowerMgrLib, which is not part of the ROM image but gets loaded from
+	// the device tree on a real Mac. The 68k initialization used by older ROMs
+	// is still there, so call that one.
+	static const uint8 pm_init_dat[] = {0x4e, 0x56, 0xfe, 0xf2, 0x48, 0xe7, 0x01, 0x18, 0x47, 0xee, 0xfe, 0xfa};
+	if ((base = find_rom_data(0x2000, 0x3000, pm_init_dat, sizeof(pm_init_dat))) != 0) {
+		static const uint8 pm_init2_dat[] = {0x08, 0x38, 0x00, 0x00, 0x0b, 0x22, 0x66, 0x26, 0x43, 0xfa, 0x00, 0x18, 0x30, 0x19, 0xa7, 0x46};
+		if ((loc = find_rom_data(0xc000, 0x18000, pm_init2_dat, sizeof(pm_init2_dat))) == 0) return false;
+		D(bug("pm_init %08lx, %08lx\n", base, loc));
+		ROMNeedsEnabler = true;
+		wp = (uint16 *)(ROMBaseHost + base);
+		*wp++ = htons(0x60ff);			// bra.l
+		*wp++ = htons((loc - base - 2) >> 16);
+		*wp = htons((loc - base - 2) & 0xffff);
+
+		// Mac OS 8.x needs more of the missing parts, see CheckLoad()
+		if (!check_rom_patch_space(PMGR_OP_PATCH_SPACE, 4)) return false;
+		wp = (uint16 *)(ROMBaseHost + PMGR_OP_PATCH_SPACE);
+		*wp++ = htons(0x70ff);			// moveq	#-1,d0
+		*wp = htons(M68K_RTS);
+
+		// ROM 4.x and later have no Power Manager tables in UniversalInfo
+		static const uint8 pm_info_dat[] = {0x3f, 0xff, 0x04, 0x01};
+		if ((base = find_rom_data(0xf000, 0x18000, pm_info_dat, sizeof(pm_info_dat))) == 0) return false;
+		base -= 0x14;
+		if (ReadMacInt32(ROMBase + base + 0x4c) == 0) {
+			if (!install_pmgr_tables()) return false;
+			WriteMacInt32(ROMBase + base + 0x4c, PMGR_TABLE_PATCH_SPACE + 8 - base);
+		}
+	}
+
+	// Don't tell the CPU to idle while waiting (ROM 4.x and later, the trap for
+	// this gets installed by a native driver which doesn't run)
+	static const uint8 cpu_idle_dat[] = {0x3f, 0x3c, 0xff, 0xcb, 0xaa, 0x7f};
+	for (base = 0xa000; (base = find_rom_data(base, 0x18000, cpu_idle_dat, sizeof(cpu_idle_dat))) != 0; ) {
+		D(bug("cpu_idle %08lx\n", base));
+		wp = (uint16 *)(ROMBaseHost + base);
+		*wp++ = htons(0x588f);			// addq.l	#4,a7	(remove argument)
+		*wp++ = htons(M68K_NOP);
+		*wp = htons(M68K_NOP);
+	}
 
 	// Don't EnableExtCache (via 0x2b2)
 	static const uint8 ext_cache2_dat[] = {0x4f, 0xef, 0xff, 0xec, 0x20, 0x4f, 0x10, 0xbc, 0x00, 0x01, 0x11, 0x7c, 0x00, 0x1b};
-	if ((base = find_rom_data(0x13000, 0x20000, ext_cache2_dat, sizeof(ext_cache2_dat))) == 0) return false;
+	if ((base = find_rom_data(0xf000, 0x20000, ext_cache2_dat, sizeof(ext_cache2_dat))) == 0) return false;
 	D(bug("ext_cache2 %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base);
 	*wp = htons(M68K_RTS);
@@ -1971,7 +2779,13 @@ static bool patch_68k(void)
 	// Don't install Time Manager task for 60Hz interrupt (Enable60HzInts, via 0x2b8)
 	if (ROMType == ROMTYPE_NEWWORLD || ROMType == ROMTYPE_GOSSAMER) {
 		static const uint8 tm_task_dat[] = {0x30, 0x3c, 0x4e, 0x2b, 0xa9, 0xc9};
-		if ((base = find_rom_data(0x2a0, 0x320, tm_task_dat, sizeof(tm_task_dat))) == 0) return false;
+		if ((base = find_rom_data(0x240, 0x320, tm_task_dat, sizeof(tm_task_dat))) == 0) return false;
+		// ROM 2.x and later do more between this call and Enable60HzInts, which
+		// is followed by a move #$2000,sr in all versions
+		static const uint8 enable_ints_dat[] = {0x46, 0xfc, 0x20, 0x00, 0x61, 0xff};
+		uint32 enable_ints = find_rom_data(base, 0x360, enable_ints_dat, sizeof(enable_ints_dat));
+		if (own_nanokernel && enable_ints)
+			base = enable_ints - 6 - 28;
 		D(bug("tm_task %08lx\n", base));
 		wp = (uint16 *)(ROMBaseHost + base + 28);
 		*wp++ = htons(M68K_NOP);
@@ -2038,7 +2852,7 @@ static bool patch_68k(void)
 
 	// Patch Name Registry
 	static const uint8 name_reg_dat[] = {0x70, 0xff, 0xab, 0xeb};
-	if ((base = find_rom_data(0x300, 0x380, name_reg_dat, sizeof(name_reg_dat))) == 0) return false;
+	if ((base = find_rom_data(0x2e0, 0x380, name_reg_dat, sizeof(name_reg_dat))) == 0) return false;
 	D(bug("name_reg %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base);
 	*wp = htons(M68K_EMUL_OP_NAME_REGISTRY);
@@ -2048,7 +2862,7 @@ static bool patch_68k(void)
 	// Remove this if SCSI Manager works!!
 	static const uint8 scsi_mgr_a_dat[] = {0x4e, 0x56, 0x00, 0x00, 0x20, 0x3c, 0x00, 0x00, 0x04, 0x0c, 0xa7, 0x1e};
 	static const uint8 scsi_mgr_b_dat[] = {0x4e, 0x56, 0x00, 0x00, 0x2f, 0x0c, 0x20, 0x3c, 0x00, 0x00, 0x04, 0x0c, 0xa7, 0x1e};
-	if ((base = find_rom_data(0x1c000, 0x28000, scsi_mgr_a_dat, sizeof(scsi_mgr_a_dat))) == 0) {
+	if ((base = find_rom_data(0x1a000, 0x28000, scsi_mgr_a_dat, sizeof(scsi_mgr_a_dat))) == 0) {
 		if ((base = find_rom_data(0x1c000, 0x28000, scsi_mgr_b_dat, sizeof(scsi_mgr_b_dat))) == 0) return false;
 	}
 	D(bug("scsi_mgr %08lx\n", base));
@@ -2075,15 +2889,17 @@ static bool patch_68k(void)
 	// Don't access SCSI variables
 	// Remove this if SCSI Manager works!!
 	if (ROMType == ROMTYPE_NEWWORLD) {
+		const uint32 scsi_var_start = own_nanokernel ? 0x1a000 : 0x1f500;
+		const uint32 scsi_var_end = own_nanokernel ? 0x22000 : 0x1f600;
 		static const uint8 scsi_var_dat[] = {0x70, 0x01, 0xa0, 0x89, 0x4a, 0x6e, 0xfe, 0xac, 0x4f, 0xef, 0x00, 0x10, 0x66, 0x00};
-		if ((base = find_rom_data(0x1f500, 0x1f600, scsi_var_dat, sizeof(scsi_var_dat))) != 0) {
+		if ((base = find_rom_data(scsi_var_start, scsi_var_end, scsi_var_dat, sizeof(scsi_var_dat))) != 0) {
 			D(bug("scsi_var %08lx\n", base));
 			wp = (uint16 *)(ROMBaseHost + base + 12);
 			*wp = htons(0x6000);	// bra
 		}
 
 		static const uint8 scsi_var2_dat[] = {0x4e, 0x56, 0xfc, 0x58, 0x48, 0xe7, 0x1f, 0x38};
-		if ((base = find_rom_data(0x1f700, 0x1f800, scsi_var2_dat, sizeof(scsi_var2_dat))) != 0) {
+		if ((base = find_rom_data(scsi_var_start + 0x200, scsi_var_end + 0x200, scsi_var2_dat, sizeof(scsi_var2_dat))) != 0) {
 			D(bug("scsi_var2 %08lx\n", base));
 			wp = (uint16 *)(ROMBaseHost + base);
 			*wp++ = htons(0x7000);	// moveq #0,d0
@@ -2110,21 +2926,67 @@ static bool patch_68k(void)
 
 	// Don't wait in ADBInit (via 0x36c)
 	static const uint8 adb_init_dat[] = {0x08, 0x2b, 0x00, 0x05, 0x01, 0x5d, 0x66, 0xf8};
-	if ((base = find_rom_data(0x31000, 0x3d000, adb_init_dat, sizeof(adb_init_dat))) == 0) return false;
+	if ((base = find_rom_data(0x2c000, 0x3d000, adb_init_dat, sizeof(adb_init_dat))) == 0) return false;
 	D(bug("adb_init %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base + 6);
 	*wp = htons(M68K_NOP);
 
+	// Install a dummy routine which the USB keyboard and mouse shims call to take
+	// over from ADB. ADBInit only installs one on machines with a USB keyboard, but
+	// in ROM 2.x and later the shims are always started and crash without it.
+	if (own_nanokernel) {
+		static const uint8 usb_shim_dat[] = {0x08, 0x38, 0x00, 0x02, 0x24, 0x08, 0x67, 0x0c, 0x41, 0xfa};
+		if ((base = find_rom_data(0x2c000, 0x3d000, usb_shim_dat, sizeof(usb_shim_dat))) == 0) return false;
+		D(bug("usb_shim %08lx\n", base));
+		wp = (uint16 *)(ROMBaseHost + base);
+		*wp++ = htons(0x6002);			// bra		1
+		*wp++ = htons(M68K_RTS);		//2	rts
+		*wp++ = htons(M68K_NOP);		//1
+		*wp++ = htons(M68K_NOP);
+		*wp++ = htons(0x41fa);			// lea		2(pc),a0
+		*wp = htons(0xfff8);
+	}
+
+	// ROM 3.7 and later wait up to 25 seconds for the preferred startup drive to appear before
+	// they accept another one. Our drives are all there from the beginning, so do
+	// what the older ROMs do and only look for the preferred one once.
+	static const uint8 boot_wait_dat[] = {0x2e, 0x07, 0x66, 0x24, 0x91, 0xc8, 0xa0, 0x7f, 0x66, 0x02, 0x70, 0x19, 0xc0, 0xfc, 0x00, 0x3c, 0xd0, 0xac, 0xff};
+	static const uint8 boot_wait2_dat[] = {0xb0, 0xb8, 0x01, 0x6a, 0x65, 0x0e};
+	if ((base = find_rom_data(0x3000, 0x5000, boot_wait_dat, sizeof(boot_wait_dat))) != 0
+	 && memcmp(ROMBaseHost + base + 20, boot_wait2_dat, sizeof(boot_wait2_dat)) == 0) {
+		D(bug("boot_wait %08lx\n", base));
+		wp = (uint16 *)(ROMBaseHost + base + 24);
+		*wp = htons(0x600e);			// bra
+	}
+
+
+	// Don't install the trap of the multitasking nanokernel. The version in ROM is
+	// a stub which gets replaced when the MP services start up, which they don't
+	// with our nanokernel. If the trap exists, the InterfaceLib update in the
+	// System file fails to initialize and most Toolbox libraries can't be loaded.
+	if (own_nanokernel) {
+		static const uint8 mp_dispatch_dat[] = {0x30, 0x3c, 0xaa, 0x6b, 0xa6, 0x47};
+		if ((base = find_rom_data(0x10000, 0x19000, mp_dispatch_dat, sizeof(mp_dispatch_dat))) != 0) {
+			D(bug("mp_dispatch %08lx\n", base));
+			wp = (uint16 *)(ROMBaseHost + base + 4);
+			*wp = htons(M68K_NOP);
+		}
+	}
+
 	// Modify check in InitResources() so that addresses >0x80000000 work
 	static const uint8 init_res_dat[] = {0x4a, 0xb8, 0x0a, 0x50, 0x6e, 0x20};
-	if ((base = find_rom_data(0x78000, 0x8c000, init_res_dat, sizeof(init_res_dat))) == 0) return false;
+	if ((base = find_rom_data(0x78000, 0x8c000, init_res_dat, sizeof(init_res_dat))) == 0) {
+		if ((base = find_rom_data(0x69000, 0x78000, init_res_dat, sizeof(init_res_dat))) == 0) return false;
+	}
 	D(bug("init_res %08lx\n", base));
 	bp = (uint8 *)(ROMBaseHost + base + 4);
 	*bp = 0x66;
 
 	// Modify vCheckLoad() so that we can patch resources (68k Resource Manager)
 	static const uint8 check_load_dat[] = {0x20, 0x78, 0x07, 0xf0, 0x4e, 0xd0};
-	if ((base = find_rom_data(0x78000, 0x8c000, check_load_dat, sizeof(check_load_dat))) == 0) return false;
+	if ((base = find_rom_data(0x78000, 0x8c000, check_load_dat, sizeof(check_load_dat))) == 0) {
+		if ((base = find_rom_data(0x6a000, 0x78000, check_load_dat, sizeof(check_load_dat))) == 0) return false;
+	}
 	D(bug("check_load %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base);
 	*wp++ = htons(M68K_JMP);
@@ -2167,6 +3029,8 @@ static bool patch_68k(void)
 	if (sony_offset == 0) {
 		sony_offset = find_rom_resource(FOURCC('n','d','r','v'), -20196);		// NewWorld 1.6 has "PCFloppy" ndrv
 		if (sony_offset == 0)
+			sony_offset = find_rom_resource(FOURCC('n','d','r','v'), -20181);	// NewWorld 4.x and later don't, use "pccard-ata"
+		if (sony_offset == 0)
 			return false;
 		lp = (uint32 *)(ROMBaseHost + rsrc_ptr + 8);
 		*lp = htonl(FOURCC('D','R','V','R'));
@@ -2198,16 +3062,40 @@ static bool patch_68k(void)
 
 	// Patch driver install routine
 	static const uint8 drvr_install_dat[] = {0xa7, 0x1e, 0x21, 0xc8, 0x01, 0x1c, 0x4e, 0x75};
-	if ((base = find_rom_data(0xb00, 0xd00, drvr_install_dat, sizeof(drvr_install_dat))) == 0) return false;
+	if ((base = find_rom_data(0xb00, 0xd00, drvr_install_dat, sizeof(drvr_install_dat))) == 0) {
+		if ((base = find_rom_data(0x9e0, 0xb00, drvr_install_dat, sizeof(drvr_install_dat))) == 0) return false;
+	}
 	D(bug("drvr_install %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base + 8);
-	*wp++ = htons(M68K_EMUL_OP_INSTALL_DRIVERS);
-	*wp = htons(M68K_RTS);
+	if (ntohs(*wp) != 0x4fef) {
+		*wp++ = htons(M68K_EMUL_OP_INSTALL_DRIVERS);
+		*wp = htons(M68K_RTS);
+	} else {
+		// ROM 4.x and later don't install drivers from the ROM anymore (what
+		// follows opens the video driver), so do it before the next init step
+		static const uint8 drvr_install2_dat[] = {0x08, 0x38, 0x00, 0x05, 0x24, 0x08, 0x67, 0x06, 0x61, 0xff};
+		if ((base = find_rom_data(0x300, 0x500, drvr_install2_dat, sizeof(drvr_install2_dat))) == 0) return false;
+		base += 14;
+		D(bug("drvr_install2 %08lx\n", base));
+		if (ReadMacInt16(ROMBase + base) != 0x61ff) return false;	// bsr.l
+		if (!check_rom_patch_space(INSTALL_DRIVERS_PATCH_SPACE, 8)) return false;
+		loc = base + 2 + ReadMacInt32(ROMBase + base + 2);
+		wp = (uint16 *)(ROMBaseHost + INSTALL_DRIVERS_PATCH_SPACE);
+		*wp++ = htons(M68K_EMUL_OP_INSTALL_DRIVERS);
+		*wp++ = htons(0x60ff);			// bra.l
+		loc -= INSTALL_DRIVERS_PATCH_SPACE + 4;
+		*wp++ = htons(loc >> 16);
+		*wp = htons(loc & 0xffff);
+		WriteMacInt32(ROMBase + base + 2, INSTALL_DRIVERS_PATCH_SPACE - (base + 2));
+	}
 
 	// Don't install serial drivers from ROM
 	if (ROMType == ROMTYPE_ZANZIBAR || ROMType == ROMTYPE_NEWWORLD || ROMType == ROMTYPE_GOSSAMER) {
-		wp = (uint16 *)(ROMBaseHost + find_rom_resource(FOURCC('S','E','R','D'), 0));
-		*wp = htons(M68K_RTS);
+		uint32 serd_offset = find_rom_resource(FOURCC('S','E','R','D'), 0);
+		if (serd_offset) {		// (not present in ROM 2.x and later)
+			wp = (uint16 *)(ROMBaseHost + serd_offset);
+			*wp = htons(M68K_RTS);
+		}
 	} else {
 		wp = (uint16 *)(ROMBaseHost + find_rom_resource(FOURCC('s','l','0','5'), 2) + 0xc4);
 		*wp++ = htons(M68K_NOP);
@@ -2226,6 +3114,17 @@ static bool patch_68k(void)
 
 	// Replace ADBOp()
 	memcpy(ROMBaseHost + find_rom_trap(0xa07c), adbop_patch, sizeof(adbop_patch));
+
+	// ROM 2.x and later have no Time Manager, add trap table entries for our own
+	if (find_rom_trap(0xa058) == 0) {
+		if (!check_rom_patch_space(TIME_MGR_PATCH_SPACE, 0x40))
+			return false;
+		base = ROMBase + ReadMacInt32(ROMBase + 0x22);
+		WriteMacInt32(base + 4 * (0x58 + 0x400), TIME_MGR_PATCH_SPACE);			// InsTime()
+		WriteMacInt32(base + 4 * (0x59 + 0x400), TIME_MGR_PATCH_SPACE + 0x10);	// RmvTime()
+		WriteMacInt32(base + 4 * (0x5a + 0x400), TIME_MGR_PATCH_SPACE + 0x20);	// PrimeTime()
+		WriteMacInt32(base + 4 * (0x93 + 0x400), TIME_MGR_PATCH_SPACE + 0x30);	// Microseconds()
+	}
 
 	// Replace Time Manager
 	wp = (uint16 *)(ROMBaseHost + find_rom_trap(0xa058));
@@ -2251,7 +3150,7 @@ static bool patch_68k(void)
 
 	// Disable Egret Manager
 	static const uint8 egret_dat[] = {0x2f, 0x30, 0x81, 0xe2, 0x20, 0x10, 0x00, 0x18};
-	if ((base = find_rom_data(0xa000, 0x10000, egret_dat, sizeof(egret_dat))) == 0) return false;
+	if ((base = find_rom_data(0xa000, 0x12000, egret_dat, sizeof(egret_dat))) == 0) return false;
 	D(bug("egret %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base);
 	*wp++ = htons(0x7000);
@@ -2259,7 +3158,7 @@ static bool patch_68k(void)
 
 	// Don't call FE0A opcode in Shutdown Manager
 	static const uint8 shutdown_dat[] = {0x40, 0xe7, 0x00, 0x7c, 0x07, 0x00, 0x48, 0xe7, 0x3f, 0x00, 0x2c, 0x00, 0x2e, 0x01};
-	if ((base = find_rom_data(0x30000, 0x40000, shutdown_dat, sizeof(shutdown_dat))) == 0) return false;
+	if ((base = find_rom_data(0x2d000, 0x40000, shutdown_dat, sizeof(shutdown_dat))) == 0) return false;
 	D(bug("shutdown %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base);
 	if (ROMType == ROMTYPE_ZANZIBAR)
@@ -2275,7 +3174,7 @@ static bool patch_68k(void)
 
 	// Patch VIA interrupt handler
 	static const uint8 via_int_dat[] = {0x70, 0x7f, 0xc0, 0x29, 0x1a, 0x00, 0xc0, 0x29, 0x1c, 0x00};
-	if ((base = find_rom_data(0x13000, 0x1c000, via_int_dat, sizeof(via_int_dat))) == 0) return false;
+	if ((base = find_rom_data(0x10000, 0x1c000, via_int_dat, sizeof(via_int_dat))) == 0) return false;
 	D(bug("via_int %08lx\n", base));
 	uint32 level1_int = ROMBase + base;
 	wp = (uint16 *)(ROMBaseHost + base);	// Level 1 handler
@@ -2286,7 +3185,7 @@ static bool patch_68k(void)
 	*wp = htons(M68K_NOP);
 
 	static const uint8 via_int2_dat[] = {0x13, 0x7c, 0x00, 0x02, 0x1a, 0x00, 0x4e, 0x71, 0x52, 0xb8, 0x01, 0x6a};
-	if ((base = find_rom_data(0x10000, 0x18000, via_int2_dat, sizeof(via_int2_dat))) == 0) return false;
+	if ((base = find_rom_data(0xc000, 0x18000, via_int2_dat, sizeof(via_int2_dat))) == 0) return false;
 	D(bug("via_int2 %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base);	// 60Hz handler
 	*wp++ = htons(M68K_EMUL_OP_IRQ);
@@ -2296,12 +3195,31 @@ static bool patch_68k(void)
 
 	if (ROMType == ROMTYPE_NEWWORLD) {
 		static const uint8 via_int3_dat[] = {0x48, 0xe7, 0xf0, 0xf0, 0x76, 0x01, 0x60, 0x26};
-		if ((base = find_rom_data(0x15000, 0x19000, via_int3_dat, sizeof(via_int3_dat))) == 0) return false;
+		if ((base = find_rom_data(0x10000, 0x19000, via_int3_dat, sizeof(via_int3_dat))) == 0) return false;
 		D(bug("via_int3 %08lx\n", base));
+		uint32 level1_entry = level1_int - 12;
+
+		// ROM 4.x and later count the active interrupt handlers in ExpandMem.
+		// The count goes up in the CHRP handler, which we skip, but down in the
+		// exit code that both handlers share. Without this, it drops below zero
+		// after the first interrupt and CurrentExecutionLevel() claims to be in
+		// an interrupt handler forever, so the USB libraries fail to initialize.
+		static const uint8 int_count_dat[] = {0x52, 0xb0, 0x81, 0xe2, 0x02, 0xb6, 0x03, 0x1c};	// addq.l #1,([ExpandMem],$31c)
+		if (find_rom_data(base, base + 0x40, int_count_dat, sizeof(int_count_dat))) {
+			if (!check_rom_patch_space(LEVEL1_INT_PATCH_SPACE, 14)) return false;
+			wp = (uint16 *)(ROMBaseHost + LEVEL1_INT_PATCH_SPACE);
+			memcpy(wp, int_count_dat, sizeof(int_count_dat));
+			wp += sizeof(int_count_dat) / 2;
+			*wp++ = htons(M68K_JMP);
+			*wp++ = htons(level1_entry >> 16);
+			*wp = htons(level1_entry & 0xffff);
+			level1_entry = ROMBase + LEVEL1_INT_PATCH_SPACE;
+		}
+
 		wp = (uint16 *)(ROMBaseHost + base);	// CHRP level 1 handler
 		*wp++ = htons(M68K_JMP);
-		*wp++ = htons((level1_int - 12) >> 16);
-		*wp = htons((level1_int - 12) & 0xffff);
+		*wp++ = htons(level1_entry >> 16);
+		*wp = htons(level1_entry & 0xffff);
 	}
 
 	// Patch ZeroScrap() for clipboard exchange with host OS

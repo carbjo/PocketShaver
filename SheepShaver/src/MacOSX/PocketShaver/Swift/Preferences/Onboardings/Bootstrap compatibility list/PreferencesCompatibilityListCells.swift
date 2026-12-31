@@ -31,7 +31,7 @@ class PreferencesCompatibilityListPrefaceCell: UITableViewCell {
 			titleLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -24).withPriority(.required - 1)
 		])
 
-		titleLabel.text = "When in doubt if your file is compatible, attempt bootstrapping. PocketShaver will perform tests on your Mac OS install disc file to determine compatibility.\n\nLater on, when installing Mac OS onto your virtual hard drive, the used Mac OS install disc does not nessecarily have to be the same as the one used to boostrap."
+		titleLabel.text = "The first time you boot, PocketShaver bootstraps itself by extracting a ROM file from the mounted Mac OS install disc, or disk with Mac OS installed. When in doubt if your file is compatible, mount it and try to boot. PocketShaver will determine compatibility.\n\nLater on, when installing Mac OS onto your virtual hard drive, the used Mac OS install disc does not necessarily have to be the same as the one used to bootstrap."
 	}
 
 	required init?(coder: NSCoder) { fatalError() }
