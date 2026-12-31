@@ -84,6 +84,10 @@ void powerpc_dyngen::gen_fp_arith_no_fprf(int mnemo)
 		emit_32(0x1e614000 | (10 << 5));	// fneg d0, d10
 		op = 0x1f600000;					// addend = d0
 		break;
+	case PPC_I(FRSP):
+		emit_32(0x1e624000 | (8 << 5) | 11);	// fcvt s11, d8
+		emit_32(0x1e22c000 | (11 << 5) | 11);	// fcvt d11, s11
+		return;
 	default:
 		abort();
 	}

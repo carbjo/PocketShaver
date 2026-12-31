@@ -388,6 +388,7 @@ static uint32 frsp_(int d,int b,int rc){return X(63,d,0,b,12,rc);}
 static uint32 fctiw_(int d,int b,int rc){return X(63,d,0,b,14,rc);}
 static uint32 fctiwz_(int d,int b,int rc){return X(63,d,0,b,15,rc);}
 static uint32 fsel_(int d,int a,int b,int c,int rc){return A(63,d,a,b,c,23,rc);}
+static uint32 mffs_(int d,int rc){return X(63,d,0,0,583,rc);}
 // FP loads/stores
 static uint32 lfs(int d,int a,int i){return D(48,d,a,i);}
 static uint32 lfsu(int d,int a,int i){return D(49,d,a,i);}
@@ -1431,7 +1432,7 @@ int main(int argc, char **argv)
 		for (int k = 0; k < len && n < 28; k++) {
 			int d = 3 + (rnd() % 7), a = 3 + (rnd() % 7), b = 3 + (rnd() % 7), c = 3 + (rnd() % 7);
 			int rc = rnd() & 1;
-			switch (rnd() % 10) {
+			switch (rnd() % 11) {
 			case 0: ops[n++] = fcmpu_(rnd() % 8, a, b); break;
 			case 1: ops[n++] = fcmpo_(rnd() % 8, a, b); break;
 			case 2: ops[n++] = frsp_(d,b,rc); break;
@@ -1442,6 +1443,7 @@ int main(int argc, char **argv)
 			case 7: ops[n++] = fmul(d,a,c,rc); break;
 			case 8: ops[n++] = fcmpu_(rnd() % 8, a, b); ops[n++] = mfcr(3 + (rnd() % 7)); break;
 			case 9: ops[n++] = fmr(d,b,rc); break;
+			case 10: ops[n++] = mffs_(d,rc); break;		// reads FPRF mid-block
 			}
 		}
 		ops[n++] = POWERPC_BLR;

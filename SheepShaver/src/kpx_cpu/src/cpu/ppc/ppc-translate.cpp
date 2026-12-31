@@ -343,6 +343,7 @@ static inline bool ppc_sets_fprf(int mnemo)
 	case PPC_I(FMUL): case PPC_I(FMULS): case PPC_I(FDIV): case PPC_I(FDIVS):
 	case PPC_I(FMADD): case PPC_I(FMADDS): case PPC_I(FMSUB): case PPC_I(FMSUBS):
 	case PPC_I(FNMADD): case PPC_I(FNMADDS): case PPC_I(FNMSUB): case PPC_I(FNMSUBS):
+	case PPC_I(FRSP):
 		return true;
 	default:
 		return false;
@@ -395,8 +396,9 @@ powerpc_cpu::compile_block(uint32 entry_point, bool may_flush)
 #endif
 #if defined(__aarch64__)
 	// The FPRF set at pc is never seen if later FP arithmetic in this block
-	// sets it again first. Natively translated ops do not read FPSCR; any
-	// other op, or the end of the block, counts as a reader.
+	// sets it again first. Natively translated ops do not read FPRF (fcmp
+	// only overwrites part of it); any other op, or the end of the block,
+	// counts as a reader.
 	auto fprf_is_dead = [this](uint32 pc) {
 		for (int n = 0; n < 32; n++) {
 			const instr_info_t *next = decode(vm_read_memory_4(pc += 4));
@@ -1665,6 +1667,9 @@ powerpc_cpu::compile_block(uint32 entry_point, bool may_flush)
 		case PPC_I(FCTIWZ):		// Floating Convert to Integer Word with Round toward Zero
 		{
 			dg.gen_load_F0_FPR(frB_field::extract(opcode));
+			if (ii->mnemo == PPC_I(FRSP) && fprf_is_dead(dpc))
+				dg.gen_fp_arith_no_fprf(ii->mnemo);
+			else
 			switch (ii->mnemo) {
 			case PPC_I(FRSP):   dg.gen_frsp_FD_F0();   break;
 			case PPC_I(FCTIW):  dg.gen_fctiw_FD_F0();  break;
