@@ -979,6 +979,25 @@ void CheckLoad(uint32 type, int16 id, uint16 *p, uint32 size)
 			D(bug(" patch1 applied\n"));
 		}
 
+	} else if ((type >> 16) == 0x4344 && size > 32) {	// 'CDxx': Shared Library Manager code, the digits differ between versions
+		// Don't let Open Transport offer the LocalTalk ports (8.6, 9.x). We have no
+		// SCC, so AppleTalk never finishes opening on them, and "Mac OS Setup
+		// Assistant" hangs while looking for network devices. The port scanner in
+		// "Open Transport ASLM Modules" leaves out the ports whose hide bit is set in
+		// Gestalt('ser '). Only change the answer the scanner gets, as the serial
+		// ports depend on this selector, too.
+		static const uint8 dat1[] = {0x38, 0x60, 0x72, 0x20, 0x38, 0x81, 0x00, 0x38, 0x3c, 0x63, 0x73, 0x65};	// Gestalt('ser ', &attr)
+		static const uint8 dat2[] = {0x2c, 0x03, 0x00, 0x00, 0x41, 0x82, 0x00, 0x08, 0x93, 0xe1, 0x00, 0x38};	// if (err) attr = 0
+		base = find_rsrc_data((uint8 *)p, size, dat1, sizeof(dat1));
+		if (base && base + 32 <= size && !memcmp((uint8 *)p + base + 20, dat2, sizeof(dat2))) {
+			D(bug("LocalTalk port scanner found\n"));
+			uint32 *p32 = (uint32 *)((uintptr)p + base + 20);
+			p32[0] = htonl(0x38600018);		// li	r3,gestaltHidePortA|gestaltHidePortB
+			p32[1] = htonl(POWERPC_NOP);
+			p32[2] = htonl(0x90610038);		// stw	r3,attr
+			D(bug(" patch 1 applied\n"));
+		}
+
 	} else if (type == FOURCC('i','n','f','n') && (id == 129 || id == 200)) {
 		D(bug("infn %d found\n", id));
 		size >>= 1;
