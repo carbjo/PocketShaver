@@ -11,6 +11,8 @@
 #import "MiscellaneousSettingsObjC.h"
 #import "PerformanceCounterObjC.h"
 #import "ADBObjC.h"
+#import "HalfClosedObjC.h"
+#import "OverlayViewControllerObjC.h"
 #import "MouseHapticFeedbackObjC.h"
 #import "BonjourManagerObjC.h"
 #import "ImpHFSExtractor.h"

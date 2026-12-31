@@ -97,16 +97,19 @@ extern "C" int32_t DSpContext_SetCLUTEntriesHandler(uint32_t ctxRef,
 		        ctxRef, inStartingEntry, inLastEntry);
 		return kDSpInvalidAttributesErr;
 	}
-	/* The real library takes both as UInt16. Compare headroom by
-	 * subtraction so start + extra can't wrap. */
+	/* The real library takes both as UInt16. */
 	inStartingEntry &= 0xFFFFu;
 	inLastEntry &= 0xFFFFu;
-	if (inStartingEntry > 255 || inLastEntry > 255 - inStartingEntry) {
+	if (inStartingEntry > 255) {
 		DSP_LOG("SetCLUTEntries: out-of-range (ctxRef=%u start=%u count=%u) "
 		        "-> kDSpInvalidAttributesErr",
 		        ctxRef, inStartingEntry, inLastEntry);
 		return kDSpInvalidAttributesErr;
 	}
+	/* The real library has no range check, and apps that follow the PDF pass
+	 * 256 for a full palette. */
+	if (inLastEntry > 255 - inStartingEntry)
+		inLastEntry = 255 - inStartingEntry;
 
 	const uint32_t start = inStartingEntry;
 	const uint32_t count = inLastEntry + 1;
@@ -180,12 +183,14 @@ extern "C" int32_t DSpContext_GetCLUTEntriesHandler(uint32_t ctxRef,
 	}
 	inStartingEntry &= 0xFFFFu;
 	inLastEntry &= 0xFFFFu;
-	if (inStartingEntry > 255 || inLastEntry > 255 - inStartingEntry) {
+	if (inStartingEntry > 255) {
 		DSP_LOG("GetCLUTEntries: out-of-range (ctxRef=%u start=%u count=%u) "
 		        "-> kDSpInvalidAttributesErr",
 		        ctxRef, inStartingEntry, inLastEntry);
 		return kDSpInvalidAttributesErr;
 	}
+	if (inLastEntry > 255 - inStartingEntry)
+		inLastEntry = 255 - inStartingEntry;
 
 	const uint32_t start = inStartingEntry;
 	const uint32_t count = inLastEntry + 1;

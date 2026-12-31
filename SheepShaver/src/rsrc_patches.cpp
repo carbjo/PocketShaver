@@ -230,6 +230,20 @@ uint32 GestaltHookOrig(void) { return gestalt_hook_orig; }
 // path so jmp (a1) returns the synthesized A0/D0.
 uint32 GestaltRtsStub(void) { return ROMBase + GESTALT_VM_PATCH_SPACE + 4; }
 
+// Without a saved choice in "Sound Preferences", the Sound Manager looks for an
+// output component whose subtype is Gestalt 'snhw'. NewWorld ROMs report 'awac'
+// but our component is registered as 'awgc', so nothing was found and there was
+// no sound until the user picked "Built-in" in the Sound control panel.
+//
+// Answer 'awgc' to that one lookup only. Other callers must keep the real value:
+// told 'awgc' during startup, the Sound Manager extension replaces our component
+// with Apple's. The lookup presets its result, a local at -4(a6), to '****'
+// (same code in 7.5.3 through 9.0.4).
+bool GestaltIsDefaultSoundOutputLookup(uint32 selector, uint32 a0, uint32 a6)
+{
+	return selector == FOURCC('s','n','h','w') && a0 == a6 - 4 && ReadMacInt32(a0) == FOURCC('*','*','*','*');
+}
+
 // Report Virtual Memory present (Gestalt 'vm  ') for selected apps only. Some
 // apps refuse to run with VM off, and SheepShaver has no MMU. Reporting it
 // system-wide crashes boot, so match on CurApName (0x910, Str31). A target may

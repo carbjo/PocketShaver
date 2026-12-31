@@ -186,10 +186,11 @@ void MetalCompositorSubmitFrame_ClearCachedOverlayForSource(void *source);
 
 
 /*
- * The CAMetalLayer as void*, or NULL before init. Background/foreground
- * handlers zero and restore its drawableSize.
+ * Background/foreground: free the layer's drawables, then size them again for
+ * the current framebuffer, view and scaling filter. No-op before init.
  */
-void *MetalCompositorGetLayer(void);
+void MetalCompositorReleaseDrawables(void);
+void MetalCompositorRestoreDrawables(void);
 
 /*
  * The framebuffer texture view over the_buffer that Present samples, as void*,
@@ -236,6 +237,22 @@ void *MetalCompositorGetGammaIdentityBuffer(void);
  */
 void MetalCompositorRefreshPresentRect(void);
 void MetalCompositorGetPresentRect(int *out_x, int *out_y, int *out_w, int *out_h);
+
+/*
+ * iPhone Duo standing half closed: the picture is on the upper half of the
+ * window, and touches on one of the halves map to all of it.
+ */
+typedef enum {
+	kHalfClosedLayoutOff            = 0,
+	kHalfClosedLayoutTouchLowerHalf = 1,
+	kHalfClosedLayoutTouchUpperHalf = 2
+} HalfClosedLayout;
+
+/* Main thread only. Call again when the window size changes. */
+void MetalCompositorSetHalfClosedLayout(HalfClosedLayout layout);
+
+/* Any thread. The vertical part of a window that touches are mapped from. */
+void MetalCompositorGetTouchRange(int window_height, int *out_y, int *out_h);
 
 
 #ifdef __cplusplus

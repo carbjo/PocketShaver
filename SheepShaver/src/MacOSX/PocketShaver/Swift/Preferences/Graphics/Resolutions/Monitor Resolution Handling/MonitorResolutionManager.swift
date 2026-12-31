@@ -7,7 +7,7 @@
 
 import UIKit
 
-enum MonitorResolutionCategory: String, Codable, Equatable, CaseIterable, Hashable {
+enum MonitorResolutionCategory: String, Equatable, CaseIterable, Hashable {
 	case pixelAlignedPortrait
 	case pixelAlignedLandscape
 	case standardResolution
@@ -15,12 +15,12 @@ enum MonitorResolutionCategory: String, Codable, Equatable, CaseIterable, Hashab
 	case standardHeightLandscape
 }
 
-struct MonitorResolution: Codable, Equatable, Hashable {
+struct MonitorResolution: Equatable, Hashable {
 	let width: Int
 	let height: Int
 }
 
-struct MonitorResolutionOption: Codable, Equatable, Hashable {
+struct MonitorResolutionOption: Equatable, Hashable {
 	let category: MonitorResolutionCategory
 	let resolution: MonitorResolution
 	let auxillaryInformation: String?
@@ -29,6 +29,42 @@ struct MonitorResolutionOption: Codable, Equatable, Hashable {
 		self.category = category
 		self.resolution = resolution
 		self.auxillaryInformation = auxillaryInformation
+	}
+}
+
+private extension MonitorResolutionOption {
+	init?(persisted: PersistedMonitorResolutionsV1.Option) {
+		guard let category = MonitorResolutionCategory(persisted: persisted.category),
+			  let width = persisted.resolution?.width,
+			  let height = persisted.resolution?.height else {
+			return nil
+		}
+
+		self.init(
+			category: category,
+			resolution: .init(width: width, height: height),
+			auxillaryInformation: persisted.auxillaryInformation
+		)
+	}
+
+	var persisted: PersistedMonitorResolutionsV1.Option {
+		.init(
+			category: category.rawValue,
+			resolution: .init(width: resolution.width, height: resolution.height),
+			auxillaryInformation: auxillaryInformation
+		)
+	}
+}
+
+private extension Storage {
+	func loadResolutions(from file: File) -> [MonitorResolutionOption]? {
+		load(PersistedMonitorResolutionsV1.self, from: file)?.options.compactMap {
+			$0.value.flatMap(MonitorResolutionOption.init(persisted:))
+		}
+	}
+
+	func save(_ resolutions: [MonitorResolutionOption], at file: File) {
+		save(PersistedMonitorResolutionsV1(options: resolutions.map { Lossy($0.persisted) }), at: file)
 	}
 }
 
@@ -68,21 +104,13 @@ public class MonitorResolutionManager: NSObject {
 
 	private var enabledPortraitResolutions: [MonitorResolutionOption] {
 		didSet {
-			let encoder = JSONEncoder()
-			guard let data = try? encoder.encode(enabledPortraitResolutions) else {
-				return
-			}
-			Storage.shared.save(data, at: .portraitResolutions)
+			Storage.shared.save(enabledPortraitResolutions, at: .portraitResolutions)
 		}
 	}
 
 	private var enabledLandscapeResolutions: [MonitorResolutionOption] {
 		didSet {
-			let encoder = JSONEncoder()
-			guard let data = try? encoder.encode(enabledLandscapeResolutions) else {
-				return
-			}
-			Storage.shared.save(data, at: .landscapeResolutions)
+			Storage.shared.save(enabledLandscapeResolutions, at: .landscapeResolutions)
 		}
 	}
 
@@ -159,10 +187,7 @@ public class MonitorResolutionManager: NSObject {
 
 		self.availableResolutions = availableResolutions
 
-		let decoder = JSONDecoder()
-
-		if let persistedEnabledPortraitResolutionsData = Storage.shared.load(from: .portraitResolutions),
-		   let persistedEnabledPortraitResolutions = try? decoder.decode([MonitorResolutionOption].self, from: persistedEnabledPortraitResolutionsData) {
+		if let persistedEnabledPortraitResolutions = Storage.shared.loadResolutions(from: .portraitResolutions) {
 			enabledPortraitResolutions = Self.withRefreshedBootResolution(persistedEnabledPortraitResolutions, category: .pixelAlignedPortrait, available: availableResolutions)
 		} else {
 			enabledPortraitResolutions = [
@@ -172,8 +197,7 @@ public class MonitorResolutionManager: NSObject {
 			]
 		}
 
-		if let persistedEnabledLandscapeResolutionsData = Storage.shared.load(from: .landscapeResolutions),
-		   let persistedEnabledLandscapeResolutions = try? decoder.decode([MonitorResolutionOption].self, from: persistedEnabledLandscapeResolutionsData) {
+		if let persistedEnabledLandscapeResolutions = Storage.shared.loadResolutions(from: .landscapeResolutions) {
 			enabledLandscapeResolutions = Self.withRefreshedBootResolution(persistedEnabledLandscapeResolutions, category: .pixelAlignedLandscape, available: availableResolutions)
 		} else {
 			enabledLandscapeResolutions = [

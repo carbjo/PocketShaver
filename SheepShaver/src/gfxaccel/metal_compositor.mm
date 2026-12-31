@@ -240,6 +240,42 @@ extern "C" void MetalCompositorGetPresentRect(int *out_x, int *out_y,
     if (out_h) *out_h = (int)(uint32_t)(s & 0xffffffffu);
 }
 
+static _Atomic int s_half_closed_layout = kHalfClosedLayoutOff;
+
+// Frame of compositor_view within its container.
+static CGRect MetalCompositorViewFrame(CGRect container)
+{
+    if (atomic_load_explicit(&s_half_closed_layout, memory_order_relaxed) != kHalfClosedLayoutOff)
+        container.size.height = floor(container.size.height / 2.0);
+    return container;
+}
+
+extern "C" void MetalCompositorSetHalfClosedLayout(HalfClosedLayout layout)
+{
+    int old = atomic_exchange_explicit(&s_half_closed_layout, (int)layout, memory_order_relaxed);
+    // The autoresizing mask handles the full layout by itself.
+    if (old == kHalfClosedLayoutOff && layout == kHalfClosedLayoutOff) return;
+    UIView *view = compositor_view;
+    if (!view || !view.superview) return;
+    CGRect frame = MetalCompositorViewFrame(view.superview.bounds);
+    if (CGRectEqualToRect(view.frame, frame)) return;
+    view.frame = frame;
+    [view layoutIfNeeded];
+    MetalCompositorRefreshPresentRect();
+}
+
+extern "C" void MetalCompositorGetTouchRange(int window_height, int *out_y, int *out_h)
+{
+    int y = 0, h = window_height;
+    int layout = atomic_load_explicit(&s_half_closed_layout, memory_order_relaxed);
+    if (layout != kHalfClosedLayoutOff) {
+        h = window_height / 2;
+        if (layout == kHalfClosedLayoutTouchLowerHalf) y = window_height - h;
+    }
+    if (out_y) *out_y = y;
+    if (out_h) *out_h = h;
+}
+
 // VBL-latched palette: two 256x4-byte buffers. Writers update the back
 // buffer; the VBL callback promotes it to front only when dirty; the encoder
 // binds the front. Writers and VBL both run on the main/emul thread today;
@@ -985,7 +1021,7 @@ int MetalCompositorInit(int width, int height, int depth, int row_bytes,
         return -1;
     }
 
-    compositor_view = [[CompositorMetalView alloc] initWithFrame:uiWindow.bounds];
+    compositor_view = [[CompositorMetalView alloc] initWithFrame:MetalCompositorViewFrame(uiWindow.bounds)];
     compositor_view.opaque = YES;
 #if TARGET_OS_MACCATALYST
     MetalCompositorApplyLetterboxColor();
@@ -1685,9 +1721,16 @@ int MetalCompositorIsInitialized(void)
     return (int)compositor_initialized;
 }
 
-void *MetalCompositorGetLayer(void)
+void MetalCompositorReleaseDrawables(void)
 {
-    return (__bridge void *)compositor_layer;
+    compositor_layer.drawableSize = CGSizeZero;
+}
+
+void MetalCompositorRestoreDrawables(void)
+{
+    if (!compositor_layer || compositor_pixel_width <= 0 || compositor_pixel_height <= 0) return;
+    MetalCompositorSetDrawableSize(
+        MetalCompositorCurrentDrawableSize(compositor_pixel_width, compositor_pixel_height));
 }
 
 // MetalCompositorGetFramebufferTexture is in metal_compositor_submitframe.mm;

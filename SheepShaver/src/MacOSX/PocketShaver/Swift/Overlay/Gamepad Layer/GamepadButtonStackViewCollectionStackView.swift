@@ -43,7 +43,7 @@ class GamepadButtonStackViewCollectionStackView: UIStackView {
 		let screenHeight: CGFloat
 		switch mode {
 		case .default:
-			screenHeight = UIScreen.main.bounds.height - UIApplication.safeAreaInsets.top - UIApplication.safeAreaInsets.bottom
+			screenHeight = GamepadArea.size.height - GamepadArea.safeAreaInsets.top - GamepadArea.safeAreaInsets.bottom
 		case .thumbnail:
 			// Still render full size for correct number of rows
 			// Force to landscape since device might be held in portrait

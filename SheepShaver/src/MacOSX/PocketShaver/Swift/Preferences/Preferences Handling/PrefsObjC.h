@@ -78,6 +78,13 @@ extern "C"
 #endif
 void objc_set_emulation_orientation(BOOL portrait);
 
+// Whether emulation was booted in landscape, which decides the shape of the guest's screen.
+// NO until booted.
+#ifdef __cplusplus
+extern "C"
+#endif
+BOOL objc_is_emulation_landscape(void);
+
 // Catalyst only: apply Windowed (NO) / Full Screen (YES) to the live emulation window.
 #ifdef __cplusplus
 extern "C"

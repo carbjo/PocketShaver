@@ -1,0 +1,1 @@
+{"hardwareAddress":{"byte3":115,"byte4":150,"byte5":18,"byte2":0,"byte1":84,"byte0":82},"reportIpAddressAssignment":true,"bonjourName":"Test Mac","autojoinHardwareAddresses":["52:54:00:01:02:03"],"bonjourRole":"client","serviceType":{"slirp":{}},"hasDismissedOsWarning":true,"routerHardwareAddress":{"byte0":82,"byte3":206,"byte4":76,"byte5":191,"byte2":0,"byte1":84}}

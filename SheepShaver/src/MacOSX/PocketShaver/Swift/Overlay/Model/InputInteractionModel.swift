@@ -291,8 +291,8 @@ class InputInteractionModel {
 		}
 	}
 
-	func handleFinishTwoFingerGesture() {
-		endSecondFingerClickIfEligible(mustPerformClick: true)
+	func handleFinishTwoFingerGesture(isCancelled: Bool = false) {
+		endSecondFingerClickIfEligible(mustPerformClick: !isCancelled)
 
 		if isSecondFingerDragging {
 			isSecondFingerDragging = false

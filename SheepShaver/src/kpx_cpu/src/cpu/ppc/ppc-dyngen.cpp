@@ -55,6 +55,48 @@ powerpc_dyngen::powerpc_dyngen(dyngen_cpu_base cpu)
 #endif
 }
 
+#if defined(__aarch64__)
+// Host registers: F0/F1/F2 = d8/d9/d10, FD = d11. The operation, operand order
+// and rounding match the kpx_fp_* helpers bit for bit, NaN and zero signs
+// included; only the FPRF update is missing.
+void powerpc_dyngen::gen_fp_arith_no_fprf(int mnemo)
+{
+	const uint32 ra = 10 << 10;		// addend = F2
+	bool single = false, negate = false;
+	uint32 op;
+	switch (mnemo) {
+	case PPC_I(FADDS): single = true;	// fall through
+	case PPC_I(FADD): op = 0x1e602800; break;
+	case PPC_I(FSUBS): single = true;	// fall through
+	case PPC_I(FSUB): op = 0x1e603800; break;
+	case PPC_I(FMULS): single = true;	// fall through
+	case PPC_I(FMUL): op = 0x1e600800; break;
+	case PPC_I(FDIVS): single = true;	// fall through
+	case PPC_I(FDIV): op = 0x1e601800; break;
+	case PPC_I(FNMADDS): negate = true;	// fall through
+	case PPC_I(FMADDS): single = true;	// fall through
+	case PPC_I(FMADD): op = 0x1f400000 | ra; break;
+	case PPC_I(FNMSUBS): negate = true;	// fall through
+	case PPC_I(FMSUBS): single = true;	// fall through
+	case PPC_I(FMSUB): op = 0x1f608000 | ra; break;
+	case PPC_I(FNMADD): op = 0x1f600000 | ra; break;
+	case PPC_I(FNMSUB):
+		emit_32(0x1e614000 | (10 << 5));	// fneg d0, d10
+		op = 0x1f600000;					// addend = d0
+		break;
+	default:
+		abort();
+	}
+	emit_32(op | (9 << 16) | (8 << 5) | 11);
+	if (single) {
+		emit_32(0x1e624000 | (11 << 5) | 11);	// fcvt s11, d11
+		emit_32(0x1e22c000 | (11 << 5) | 11);	// fcvt d11, s11
+	}
+	if (negate)
+		emit_32(0x1e614000 | (11 << 5) | 11);	// fneg d11, d11
+}
+#endif
+
 uint8 *powerpc_dyngen::gen_start(uint32 pc)
 {
 	// Generate exit if there are pending spcflags

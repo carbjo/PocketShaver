@@ -8,7 +8,7 @@
 import UIKit
 import Combine
 
-class GamepadConfig: Codable {
+class GamepadConfig {
 	private(set) var name: String
 	private(set) var mappings: [GamepadButtonMapping]
 	private(set) var sideButtonMappings: [GamepadSideButtonMapping]?
@@ -218,29 +218,41 @@ class GamepadConfig: Codable {
 	}
 }
 
-private class GamepadSettings: Codable {
+private class GamepadSettings {
 	var portraitConfigIndex: Int
 	var landscapeConfigIndex: Int
 	var configurations: [GamepadConfig]
 
 	@MainActor
-	init() {
-		portraitConfigIndex = 0
-		landscapeConfigIndex = 0
+	init(persisted: PersistedGamepadSettingsV1? = nil) {
+		portraitConfigIndex = persisted?.portraitConfigIndex ?? 0
+		landscapeConfigIndex = persisted?.landscapeConfigIndex ?? 0
+		configurations = persisted?.configurations?.map(GamepadConfig.init(persisted:)) ?? Self.exampleConfigurations
+	}
 
+	var persisted: PersistedGamepadSettingsV1 {
+		.init(
+			portraitConfigIndex: portraitConfigIndex,
+			landscapeConfigIndex: landscapeConfigIndex,
+			configurations: configurations.map(\.persisted)
+		)
+	}
+
+	@MainActor
+	private static var exampleConfigurations: [GamepadConfig] {
 		switch SideButtonAvailability.value {
 		case .none:
-			configurations = [
+			return [
 				.exampleArcadeGameLayout,
 				.exampleFpsGameLayout
 			]
 		case .single:
-			configurations = [
+			return [
 				.exampleArcadeGameSideButtonLayout,
 				.exampleRpgGameSingleSideButtonLayout
 			]
 		case .double:
-			configurations = [
+			return [
 				.exampleArcadeGameSideButtonLayout,
 				.exampleRpgGameDoubleSideButtonLayout,
 				.exampleFpsGameDoubleSideButtonLayout,
@@ -251,10 +263,7 @@ private class GamepadSettings: Codable {
 
 	@MainActor
 	func saveAsCurrent() {
-		do {
-			let data = try JSONEncoder().encode(self)
-			Storage.shared.save(data, at: .gamepad)
-		} catch {}
+		Storage.shared.save(persisted, at: .gamepad)
 	}
 }
 
@@ -273,12 +282,7 @@ class GamepadManager {
 	private var endEmptyLayoutConfig = GamepadConfig.emptyLayout
 
 	private lazy var settings: GamepadSettings = {
-		guard let data = Storage.shared.load(from: .gamepad),
-			  let settings = try? JSONDecoder().decode(GamepadSettings.self, from: data) else {
-			return GamepadSettings()
-		}
-
-		return settings
+		GamepadSettings(persisted: Storage.shared.load(PersistedGamepadSettingsV1.self, from: .gamepad))
 	}()
 
 	private var portraitConfig: GamepadConfig {
@@ -409,10 +413,9 @@ class GamepadManager {
 			}
 
 			var oldConfig: GamepadConfig? = nil
-			if let oldData = Storage.shared.load(from: .gamepad),
-			   let oldSettings = try? JSONDecoder().decode(GamepadSettings.self, from: oldData),
-			   index < oldSettings.configurations.count {
-				oldConfig = oldSettings.configurations[index]
+			if let oldConfigurations = Storage.shared.load(PersistedGamepadSettingsV1.self, from: .gamepad)?.configurations,
+			   index < oldConfigurations.count {
+				oldConfig = GamepadConfig(persisted: oldConfigurations[index])
 			}
 
 			GamepadThumbnailCache.shared.register(

@@ -90,7 +90,7 @@ class GamepadThumbnailCache {
 
 	// Content-addressed filename, stable across launches (unlike `hashValue`).
 	private func stableIdentifier(for config: GamepadConfig) -> String {
-		guard let data = try? Self.encoder.encode(config) else {
+		guard let data = try? Self.encoder.encode(config.persisted) else {
 			// Encoding should never fail. If it does, fall back to the
 			// per-process hash; the prefix keeps it out of the legacy cleanup.
 			return "unstable-\(config.hashValue)"

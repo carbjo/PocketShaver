@@ -283,10 +283,6 @@ void powerpc_cpu::initialize()
 	// Init cache range invalidate recorder
 	cache_range.start = cache_range.end = 0;
 
-#if PPC_ENABLE_JIT && DYNGEN_DIRECT_BLOCK_CHAINING
-	cache_generation = 0;
-#endif
-
 	// Init syscalls handler
 	execute_do_syscall = NULL;
 
@@ -660,16 +656,26 @@ void * PF_CONVENTION powerpc_cpu::compile_chain_block(block_info *sbi)
 	sbi = (block_info *)(((uintptr)sbi) & ~3L);
 
 	const uint32 tpc = sbi->li[n].jmp_pc;
-	const uint32 generation = cache_generation;
+	// A pending EXEC_RETURN means an invalidation ran since sbi was entered and
+	// may have freed it. Linking a freed block corrupts the target's dep list.
+	const bool source_dead = spcflags().test(SPCFLAG_JIT_EXEC_RETURN);
 	block_info *tbi = my_block_cache.find(tpc);
-	if (tbi == NULL)
-		tbi = compile_block(tpc);
-	assert(tbi && tbi->pc == tpc);
+	if (tbi == NULL) {
+		// We return into a resolver stub inside the code cache. A flush here
+		// could overwrite it, so when the cache is full leave through the
+		// driver loop, which compiles the target after flushing.
+		tbi = compile_block(tpc, false);
+		if (tbi == NULL) {
+			pc() = tpc;
+			return codegen.exec_return_addr();
+		}
+	}
+	assert(tbi->pc == tpc);
 
-	// If compile_block flushed the whole cache on the way, sbi (and its
-	// chain slot) no longer exist -- entering tbi unpatched is fine, the
-	// driver unwinds at its prologue via SPCFLAG_JIT_EXEC_RETURN
-	if (cache_generation != generation)
+	// If sbi is gone, its chain slot no longer exists -- entering tbi
+	// unpatched is fine, the driver unwinds at its prologue via
+	// SPCFLAG_JIT_EXEC_RETURN
+	if (source_dead)
 		return tbi->entry_point;
 
 	dg_set_jmp_target(sbi->li[n].jmp_addr, tbi->entry_point);
@@ -693,7 +699,7 @@ void powerpc_cpu::execute(uint32 entry)
 #endif
 	execute_depth++;
 #if PPC_DECODE_CACHE || PPC_ENABLE_JIT
-#if PPC_ENABLE_JIT && PPC_REENTRANT_JIT
+#if PPC_ENABLE_JIT
 	// Reentrant JIT: nested execute() may use the block engines only when
 	// the JIT is actually active; with jit off, nested calls must keep the
 	// pure-interpreter tier exactly as in JIT-less builds
@@ -704,8 +710,12 @@ void powerpc_cpu::execute(uint32 entry)
 #if PPC_ENABLE_JIT
 		if (use_jit) {
 			block_info *bi = my_block_cache.find(pc());
-			if (bi == NULL)
-				bi = compile_block(pc());
+			// Without the EmulOp trampolines (PPC_REENTRANT_JIT), blocks of
+			// the outer execute() are still running below us. A nested one
+			// must not flush the cache: once it is full, interpret.
+			const bool may_flush = PPC_REENTRANT_JIT || execute_depth == 1;
+			if (bi == NULL && (bi = compile_block(pc(), may_flush)) == NULL)
+				goto do_interpret;
 			for (;;) {
 				bool exec_returned = false;
 				// Execute all cached blocks
@@ -738,10 +748,11 @@ void powerpc_cpu::execute(uint32 entry)
 				// already gone from the cache, so reuse a surviving one
 				// rather than translate a duplicate that occupies cache
 				// space until the next full flush
-				if (exec_returned && (bi = my_block_cache.find(pc())) != NULL)
-					kpx_jit_exec_return_reuses++;
-				else
-					bi = compile_block(pc());
+				if ((bi = my_block_cache.find(pc())) != NULL) {
+					if (exec_returned)
+						kpx_jit_exec_return_reuses++;
+				} else if ((bi = compile_block(pc(), may_flush)) == NULL)
+					goto do_interpret;
 			}
 		}
 #endif
@@ -926,11 +937,6 @@ void powerpc_cpu::invalidate_cache()
 	my_block_cache.clear();
 	my_block_cache.initialize();
 	spcflags().set(SPCFLAG_JIT_EXEC_RETURN);
-#endif
-#if PPC_ENABLE_JIT && DYNGEN_DIRECT_BLOCK_CHAINING
-	// Every block (and every chain link between blocks) is gone;
-	// in-flight chain resolution must not patch recycled memory
-	cache_generation++;
 #endif
 #if PPC_ENABLE_JIT
 	codegen.invalidate_cache();

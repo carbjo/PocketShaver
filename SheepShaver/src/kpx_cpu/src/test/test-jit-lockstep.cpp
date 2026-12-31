@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 #include <mach/mach_time.h>
 #include "vm_alloc.h"
 #include "cpu/ppc/ppc-cpu.hpp"
@@ -26,6 +27,8 @@
 #include "cpu/jit/jit-wx.hpp"
 
 // ---- glue stubs the kpx core expects under SHEEPSHAVER --------------------
+uint32 RAMBase = 0;
+uint32 RAMSize = 0;
 uint32 ROMBase = 0x40800000;
 int64 TimebaseSpeed = 25000000;
 uint32 PVR = 0x000c0000;
@@ -74,6 +77,8 @@ struct test_cpu : public powerpc_cpu {
 
 	// Mini execute_sheep for trap chaining; low 6 bits select:
 	// 0 = return (non-continuable).
+	// 1 = nested execute() at r10, like Execute68k/CallMacOS (non-continuable).
+	// 2 = same, resuming inline (trap-chained).
 	// 3 = redirect: resume at +4 or jump to LR (the guard must catch it).
 	// 4 = SMC: write r9 to the word at r8 and range-invalidate it (the guard
 	//     must see the spcflag and bail).
@@ -83,6 +88,13 @@ struct test_cpu : public powerpc_cpu {
 		case 0:
 			spcflags().set(SPCFLAG_CPU_EXEC_RETURN);
 			break;
+		case 1:
+		case 2: {
+			const uint32 saved_pc = pc();
+			execute(gpr(10));
+			pc() = saved_pc + 4;
+			break;
+		}
 		case 3:
 			if (gpr(6) & 1)
 				pc() = lr();
@@ -132,6 +144,8 @@ struct test_cpu : public powerpc_cpu {
 	// Consume the redecode flag so a range-invalidated block is next reached
 	// through a normal cache hit, like a stale block run much later
 	void   clear_jit_return() { spcflags().clear(SPCFLAG_JIT_EXEC_RETURN); }
+	// Forget the blocks at pc without touching others on its page
+	void   drop_block(uint32 pc) { clear_block_range(pc, pc + 4); }
 };
 
 // ---- guest memory --------------------------------------------------------
@@ -530,6 +544,205 @@ static uint32 trap_smc_scenario(test_cpu &c)
 	c.set_gpr(8, A + 4);				// rewrite site
 	c.set_gpr(9, addi(3, 0, 42));		// replacement: li r3,42
 	c.set_lr(guest_trampoline + 4);		// final BLR -> return-op
+	c.execute(A);
+	return c.get_gpr(3);
+}
+
+// A followed jump up to a higher page and back down: rewriting only the high
+// page must kill the block. Expected composite: 12 (first run 1, second 2).
+static uint32 followed_jump_smc_scenario(test_cpu &c)
+{
+	const uint32 E = guest_code;						// entry
+	const uint32 H = (guest_code & ~0xfffu) + 0x2000;	// higher page
+	const uint32 L = guest_code + 0x800;				// back down
+
+	vm_write_memory_4(E + 0, b_((int)H - (int)E, 0));
+	vm_write_memory_4(H + 0, addi(3, 0, 1));			// li r3,1
+	vm_write_memory_4(H + 4, b_((int)L - (int)(H + 4), 0));
+	vm_write_memory_4(L + 0, POWERPC_EMUL_OP);			// return-op
+
+	c.invalidate_cache();
+	c.clear_jit_return();
+	c.set_gpr(3, 0);
+	c.execute(E);
+	uint32 r1 = c.get_gpr(3);
+
+	vm_write_memory_4(H + 0, addi(3, 0, 2));			// li r3,2
+	c.invalidate_cache_range(H, H + 4);
+	c.clear_jit_return();
+	c.set_gpr(3, 0);
+	c.execute(E);						// stale block -> 1 ; recompiled -> 2
+	return r1 * 10 + c.get_gpr(3);
+}
+
+// Same, but the higher page is entered by falling through a page boundary.
+static uint32 fallthrough_jump_smc_scenario(test_cpu &c)
+{
+	const uint32 P = (guest_code & ~0xfffu) + 0x2000;	// page boundary
+	const uint32 E = P - 8;
+	const uint32 L = guest_code;
+
+	vm_write_memory_4(E + 0, addi(4, 0, 0));
+	vm_write_memory_4(E + 4, addi(4, 0, 0));
+	vm_write_memory_4(P + 0, addi(3, 0, 1));			// li r3,1
+	vm_write_memory_4(P + 4, b_((int)L - (int)(P + 4), 0));
+	vm_write_memory_4(L + 0, POWERPC_EMUL_OP);			// return-op
+
+	c.invalidate_cache();
+	c.clear_jit_return();
+	c.set_gpr(3, 0);
+	c.execute(E);
+	uint32 r1 = c.get_gpr(3);
+
+	vm_write_memory_4(P + 0, addi(3, 0, 2));			// li r3,2
+	c.invalidate_cache_range(P, P + 4);
+	c.clear_jit_return();
+	c.set_gpr(3, 0);
+	c.execute(E);
+	return r1 * 10 + c.get_gpr(3);
+}
+
+// A block that invalidates its own page (icbi + isync) and leaves through a
+// chained branch to a compiled target must not be linked: it is already
+// freed, and the target's later invalidation would walk a corrupt dep list
+// (typically forever). Expected: r3 = 19.
+static uint32 self_flush_chain_scenario(test_cpu &c)
+{
+	const uint32 A = guest_code;						// self-flushing source
+	const uint32 T = (guest_code & ~0xfffu) + 0x2000;	// target
+	const uint32 U = T + 0x1000;						// return-op
+
+	vm_write_memory_4(A + 0, X(31, 0, 0, 8, 982, 0));	// icbi 0,r8
+	vm_write_memory_4(A + 4, (19u << 26) | (150 << 1));	// isync
+	vm_write_memory_4(A + 8, b_((int)T - (int)(A + 8), 1));
+	vm_write_memory_4(T + 0, addi(3, 3, 1));
+	vm_write_memory_4(T + 4, b_((int)U - (int)(T + 4), 1));
+	vm_write_memory_4(U + 0, POWERPC_EMUL_OP);
+
+	c.invalidate_cache();
+	c.clear_jit_return();
+	c.set_gpr(8, A);
+	c.set_gpr(3, 0);
+	c.execute(T);						// compile the target first
+	c.execute(A);
+	c.execute(A);
+
+	vm_write_memory_4(T + 0, addi(3, 3, 16));
+	c.invalidate_cache_range(T, T + 4);	// walks T's dep list
+	c.clear_jit_return();
+	c.execute(T);
+	return c.get_gpr(3);
+}
+
+// The cache fills up while a block compiled at its very start resolves a chain
+// link. A flush there would overwrite the running resolver. Returns the number
+// of fill levels (cache KB = 64) that lose an instruction: expected 0.
+static uint32 flush_in_chain_scenario(test_cpu &c, bool use_jit)
+{
+	const uint32 A = guest_code, F = guest_code + 0x400, T = guest_code + 0x1000;
+	const int filler_len = 20, target_len = 400;
+	uint32 bad = 0;
+
+	vm_write_memory_4(A + 0, cmpwi(0, 3, 0));
+	vm_write_memory_4(A + 4, bc(4, 2, (int)T - (int)(A + 4), 0));	// bne T
+	vm_write_memory_4(A + 8, POWERPC_EMUL_OP);
+	for (int i = 0; i < filler_len; i++)
+		vm_write_memory_4(F + i * 4, addi(7, 7, 1));
+	vm_write_memory_4(F + filler_len * 4, POWERPC_EMUL_OP);
+	for (int i = 0; i < target_len; i++)
+		vm_write_memory_4(T + i * 4, addi(6, 6, 1));
+	vm_write_memory_4(T + target_len * 4, POWERPC_EMUL_OP);
+
+	c.invalidate_cache();
+	if (use_jit)
+		c.enable_jit(64);
+	for (int fill = 0; fill < 260; fill++) {
+		c.invalidate_cache();
+		c.clear_jit_return();
+		c.set_gpr(3, 0);
+		c.execute(A);								// falls through; link to T unresolved
+		for (int i = 0; i < fill; i++) {			// each pass uses up cache space
+			vm_write_memory_4(F, addi(7, 7, i & 1));
+			c.drop_block(F);
+			c.execute(F);
+		}
+		c.set_gpr(3, 1);
+		c.set_gpr(6, 0);
+		c.execute(A);
+		if (c.get_gpr(6) != (uint32)target_len)
+			bad++;
+	}
+	c.invalidate_cache();
+	if (use_jit)
+		c.enable_jit(8 * 1024);
+	return bad;
+}
+
+// Outer block at the very start of the cache -> trap -> nested execute() that
+// compiles a large block, resuming inline. If the nested compile flushed the
+// cache it would overwrite the outer block. Returns the number of fill levels
+// (cache KB = 64) that go wrong: expected 0.
+static uint32 nested_execute_scenario(test_cpu &c, bool use_jit)
+{
+	const uint32 A = guest_code, F = guest_code + 0x400;
+	const uint32 M = guest_code + 0x800, N = guest_code + 0x1000;
+	const int filler_len = 20, target_len = 400;
+	uint32 bad = 0;
+
+	vm_write_memory_4(A + 0, addi(6, 6, 1));
+	vm_write_memory_4(A + 4, POWERPC_EMUL_OP | 2);
+	vm_write_memory_4(A + 8, addi(6, 6, 2));
+	vm_write_memory_4(A + 12, POWERPC_EMUL_OP | 1);
+	vm_write_memory_4(A + 16, addi(6, 6, 4));
+	vm_write_memory_4(A + 20, POWERPC_EMUL_OP);
+	for (int i = 0; i < filler_len; i++)
+		vm_write_memory_4(F + i * 4, addi(7, 7, 1));
+	vm_write_memory_4(F + filler_len * 4, POWERPC_EMUL_OP);
+	vm_write_memory_4(M, POWERPC_EMUL_OP);
+	for (int i = 0; i < target_len; i++)
+		vm_write_memory_4(N + i * 4, addi(5, 5, 1));
+	vm_write_memory_4(N + target_len * 4, POWERPC_EMUL_OP);
+
+	c.invalidate_cache();
+	if (use_jit)
+		c.enable_jit(64);
+	for (int fill = 0; fill < 260; fill++) {
+		c.invalidate_cache();
+		c.clear_jit_return();
+		c.set_gpr(10, M);
+		c.execute(A);								// outer block compiled first
+		for (int i = 0; i < fill; i++) {
+			c.drop_block(F);
+			c.execute(F);
+		}
+		c.set_gpr(5, 0);
+		c.set_gpr(6, 0);
+		c.set_gpr(10, N);
+		c.execute(A);
+		if (c.get_gpr(6) != 7 || c.get_gpr(5) != 2u * target_len)
+			bad++;
+	}
+	c.invalidate_cache();
+	if (use_jit)
+		c.enable_jit(8 * 1024);
+	return bad;
+}
+
+// Code patched and flushed by a nested execute() while the outer block that
+// contains it is still running: the outer run must see the patch (r3 = 42).
+static uint32 nested_smc_scenario(test_cpu &c)
+{
+	const uint32 A = guest_code, N = guest_code + 0x2000;
+	vm_write_memory_4(A + 0, POWERPC_EMUL_OP | 2);
+	vm_write_memory_4(A + 4, addi(3, 0, 7));				// patched to li r3,42
+	vm_write_memory_4(A + 8, POWERPC_EMUL_OP);
+	vm_write_memory_4(N + 0, POWERPC_EMUL_OP | 4);
+	vm_write_memory_4(N + 4, POWERPC_EMUL_OP);
+	c.invalidate_cache_range(A, A + 0x3000);
+	c.set_gpr(8, A + 4);
+	c.set_gpr(9, addi(3, 0, 42));
+	c.set_gpr(10, N);
+	c.set_gpr(3, 0);
 	c.execute(A);
 	return c.get_gpr(3);
 }
@@ -1341,6 +1554,65 @@ int main(int argc, char **argv)
 			failed++;
 		}
 	}
+
+	{
+		static const struct {
+			const char *name;
+			uint32 (*run)(test_cpu &);
+			uint32 want;
+		} scenarios[] = {
+			{ "followed-jump-smc", followed_jump_smc_scenario, 12 },
+			{ "fallthrough-jump-smc", fallthrough_jump_smc_scenario, 12 },
+			{ "self-flush-chain", self_flush_chain_scenario, 19 },
+		};
+		for (size_t i = 0; i < sizeof scenarios / sizeof scenarios[0]; i++) {
+			total++;
+			alarm(20);		// a corrupt dep list hangs instead of diverging
+			uint32 ri = scenarios[i].run(interp);
+			uint32 rj = scenarios[i].run(jit);
+			alarm(0);
+			if (ri != scenarios[i].want || rj != scenarios[i].want) {
+				printf("  [%s] interp=%u jit=%u (both must be %u)\n",
+					   scenarios[i].name, ri, rj, scenarios[i].want);
+				failed++;
+			}
+		}
+	}
+
+	{
+		total++;
+		alarm(60);
+		const uint32 bi = flush_in_chain_scenario(interp, false);
+		const uint32 bj = flush_in_chain_scenario(jit, true);
+		alarm(0);
+		if (bi || bj) {
+			printf("  [flush-in-chain] interp=%u jit=%u bad fill levels (both must be 0)\n", bi, bj);
+			failed++;
+		}
+	}
+
+#if !PPC_REENTRANT_JIT	// the harness has no EmulOp trampolines
+	{
+		total++;
+		alarm(60);
+		const uint32 bi = nested_execute_scenario(interp, false);
+		const uint32 bj = nested_execute_scenario(jit, true);
+		alarm(0);
+		if (bi || bj) {
+			printf("  [nested-execute] interp=%u jit=%u bad fill levels (both must be 0)\n", bi, bj);
+			failed++;
+		}
+	}
+	{
+		const uint32 ri = nested_smc_scenario(interp);
+		const uint32 rj = nested_smc_scenario(jit);
+		total++;
+		if (ri != 42 || rj != 42) {
+			printf("  [nested-smc] interp r3=%u jit r3=%u (both must be 42)\n", ri, rj);
+			failed++;
+		}
+	}
+#endif
 
 	// --- suite 13: NEON AltiVec element-wise arith/logic/minmax/compare,
 	// splats, vsel/vperm over random VRs ---

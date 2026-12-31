@@ -7,12 +7,12 @@
 
 import Foundation
 
-enum DiskType: String, Codable {
+enum DiskType: String {
 	case disk
 	case cd
 }
 
-struct Disk: Codable, Equatable, Hashable {
+struct Disk: Equatable, Hashable {
 	let filename: String
 	var isBootable: Bool
 	let romVersion: NewWorldRomVersion?
@@ -56,6 +56,31 @@ struct Disk: Codable, Equatable, Hashable {
 		self.isEnabled = isEnabled
 	}
 
+	fileprivate init?(persisted: PersistedDiskConfigV1.Disk) {
+		guard let filename = persisted.filename else {
+			return nil
+		}
+
+		self.filename = filename
+		type = DiskType(persisted: persisted.type) ?? Self.naturalDiskType(forFilename: filename)
+		romVersion = NewWorldRomVersion(persisted: persisted.romVersion)
+		isEnabled = persisted.isEnabled ?? false
+		isBootable = persisted.isBootable ?? false
+		// If it isn't known, find out on the next save
+		shouldReevaluateBootability = persisted.isBootable == nil || persisted.shouldReevaluateBootability ?? false
+	}
+
+	fileprivate var persisted: PersistedDiskConfigV1.Disk {
+		.init(
+			filename: filename,
+			isBootable: isBootable,
+			romVersion: romVersion?.rawValue,
+			type: type.rawValue,
+			shouldReevaluateBootability: shouldReevaluateBootability,
+			isEnabled: isEnabled
+		)
+	}
+
 	fileprivate mutating func reevaluateBootability() {
 		guard shouldReevaluateBootability else {
 			return
@@ -86,16 +111,12 @@ struct DiskDataChange {
 }
 
 @MainActor
-private struct DiskConfig: Codable {
+private struct DiskConfig {
 	var disks: [Disk]
 
 	static var current: DiskConfig = {
-		if let data = Storage.shared.load(from: .diskConfig),
-		   let settings = try? JSONDecoder().decode(DiskConfig.self, from: data) {
-			return settings
-		}
-
-		return DiskConfig(disks: [])
+		let persisted = Storage.shared.load(PersistedDiskConfigV1.self, from: .diskConfig)
+		return DiskConfig(disks: persisted?.disks?.compactMap(Disk.init(persisted:)) ?? [])
 	}()
 
 	mutating func processAndSaveAsCurrent() {
@@ -105,10 +126,7 @@ private struct DiskConfig: Codable {
 	}
 
 	mutating func saveAsCurrent() {
-		do {
-			let data = try JSONEncoder().encode(self)
-			Storage.shared.save(data, at: .diskConfig)
-		} catch {}
+		Storage.shared.save(PersistedDiskConfigV1(disks: disks.map(\.persisted)), at: .diskConfig)
 	}
 
 	private mutating func sortDisks() {

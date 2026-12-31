@@ -5,7 +5,7 @@
 //  Created by Carl Björkman on 2026-02-13.
 //
 
-struct HardwareAddress: Codable, Equatable, Hashable {
+struct HardwareAddress: Equatable, Hashable {
 	let byte0: UInt8
 	let byte1: UInt8
 	let byte2: UInt8

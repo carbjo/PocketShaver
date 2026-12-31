@@ -101,6 +101,8 @@
 		C7D5F1092FA0000000A1B2C3 /* TwoFingerSteeringExerciseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F1082FA0000000A1B2C3 /* TwoFingerSteeringExerciseView.swift */; };
 		C7D5F10B2FA0000000A1B2C3 /* TwoFingerSteeringDesktopView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F10A2FA0000000A1B2C3 /* TwoFingerSteeringDesktopView.swift */; };
 		C7D5F10D2FA0000000A1B2C3 /* TwoFingerSteeringSimulator.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F10C2FA0000000A1B2C3 /* TwoFingerSteeringSimulator.swift */; };
+		C7D5F2012FA1000000A1B2C3 /* HalfClosedMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F2002FA1000000A1B2C3 /* HalfClosedMode.swift */; };
+		C7D5F2032FA1000000A1B2C3 /* HalfClosedObjC.mm in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F2022FA1000000A1B2C3 /* HalfClosedObjC.mm */; };
 		C7D5F10F2FA0000000A1B2C3 /* HoverSteeringRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D5F10E2FA0000000A1B2C3 /* HoverSteeringRules.swift */; };
 		C70B65E52E7A7BEA0039680A /* MiscellaneousSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C70B65E42E7A7BE40039680A /* MiscellaneousSettings.swift */; };
 		C70F32732ECB76920079A3D4 /* LinkLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C70F32722ECB76900079A3D4 /* LinkLabel.swift */; };
@@ -198,7 +200,6 @@
 		C7BC1A642E2A84B2006F95CB /* MonitorResolutionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7BC1A632E2A84AA006F95CB /* MonitorResolutionManager.swift */; };
 		C7BC1A672E2A878E006F95CB /* MonitorResolutionsObjC.mm in Sources */ = {isa = PBXBuildFile; fileRef = C7BC1A662E2A878B006F95CB /* MonitorResolutionsObjC.mm */; };
 		C7BD07C1308DE30F00906875 /* StikDebugSetupInstructions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7BD07C0308DE30A00906875 /* StikDebugSetupInstructions.swift */; };
-		C7C3837B2E7862080051C5A4 /* PreferencesSetupInstructions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C3837A2E7861FC0051C5A4 /* PreferencesSetupInstructions.swift */; };
 		C7C3D2682E7557940018DB8B /* PreferencesGamepadManageCells.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C3D2672E7557930018DB8B /* PreferencesGamepadManageCells.swift */; };
 		C7C3D26A2E75B9F80018DB8B /* PreferencesGamepadEditConfigViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C3D2692E75B9EC0018DB8B /* PreferencesGamepadEditConfigViewController.swift */; };
 		C7C3D26C2E75C4690018DB8B /* PreferencesGamepadEditConfigCells.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C3D26B2E75C4670018DB8B /* PreferencesGamepadEditConfigCells.swift */; };
@@ -457,6 +458,16 @@
 		PST2210BBF0100000101 /* dsp_install_hooks.cpp in Sources */ = {isa = PBXBuildFile; fileRef = PST2210B00000000000FR01 /* dsp_install_hooks.cpp */; };
 		PST2210BBF0100000201 /* dsp_install_hooks.cpp in Sources */ = {isa = PBXBuildFile; fileRef = PST2210B00000000000FR01 /* dsp_install_hooks.cpp */; };
 		VBL0502000000000000BF01 /* vbl_source.mm in Sources */ = {isa = PBXBuildFile; fileRef = VBL0502000000000000FR01 /* vbl_source.mm */; };
+		C7E56F2DB63F841A56CF84C0 /* PersistedSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E585A248E4D2D5A67115BF /* PersistedSettingsTests.swift */; };
+		C7E56297B75288EE29BDD0C3 /* Fixtures in Resources */ = {isa = PBXBuildFile; fileRef = C7E535E65A5BEF72E4FCC363 /* Fixtures */; };
+		C7E6882D00C0C01A446B1BC2 /* PersistedDiskConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E63EA0909D641BC379BDE9 /* PersistedDiskConfig.swift */; };
+		C7E66CD471BA9754DB2E8ADA /* PersistedGamepadSettings+Domain.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E6E8B0B783772DD899B2A1 /* PersistedGamepadSettings+Domain.swift */; };
+		C7E659DE86D4B76B7D6F16A5 /* PersistedGamepadSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E6960C81240866CB5E0C1D /* PersistedGamepadSettings.swift */; };
+		C7E60C0EBDE63427FD102B29 /* PersistedInformationConsumption.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E6012DCE081E7DB1F3B481 /* PersistedInformationConsumption.swift */; };
+		C7E6C2305787C13ACD94157D /* PersistedMiscellaneousSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E6733CEAC62FF719AFD83A /* PersistedMiscellaneousSettings.swift */; };
+		C7E60F959015ADFB68A61C10 /* PersistedMonitorResolutions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E69DDAF9CDC077594E53D8 /* PersistedMonitorResolutions.swift */; };
+		C7E675322B685C92E2D9C4BC /* PersistedNetworkSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E65B7D805EC1428837452B /* PersistedNetworkSettings.swift */; };
+		C7E6CF8AF3F4B98410C12219 /* PersistedSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E69B166E6F2ADF418F2853 /* PersistedSettings.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -473,6 +484,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = E204B90028BC3B640081FDCA;
 			remoteInfo = kpx_cpu_ios;
+		};
+		C7E53BB8F64ACC064E5E78BB /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0856CCAE14A99DE0000B1711 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E204B92728BC3EBE0081FDCA;
+			remoteInfo = PocketShaver;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -718,6 +736,9 @@
 		C7D5F1082FA0000000A1B2C3 /* TwoFingerSteeringExerciseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwoFingerSteeringExerciseView.swift; sourceTree = "<group>"; };
 		C7D5F10A2FA0000000A1B2C3 /* TwoFingerSteeringDesktopView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwoFingerSteeringDesktopView.swift; sourceTree = "<group>"; };
 		C7D5F10C2FA0000000A1B2C3 /* TwoFingerSteeringSimulator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwoFingerSteeringSimulator.swift; sourceTree = "<group>"; };
+		C7D5F2002FA1000000A1B2C3 /* HalfClosedMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HalfClosedMode.swift; sourceTree = "<group>"; };
+		C7D5F2022FA1000000A1B2C3 /* HalfClosedObjC.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = HalfClosedObjC.mm; sourceTree = "<group>"; };
+		C7D5F2042FA1000000A1B2C3 /* HalfClosedObjC.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = HalfClosedObjC.h; sourceTree = "<group>"; };
 		C7D5F10E2FA0000000A1B2C3 /* HoverSteeringRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoverSteeringRules.swift; sourceTree = "<group>"; };
 		C70B65E42E7A7BE40039680A /* MiscellaneousSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiscellaneousSettings.swift; sourceTree = "<group>"; };
 		C70F32702ECAF8CE0079A3D4 /* audio_sdl.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = audio_sdl.h; sourceTree = "<group>"; };
@@ -857,7 +878,6 @@
 		C7BC1A662E2A878B006F95CB /* MonitorResolutionsObjC.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = MonitorResolutionsObjC.mm; sourceTree = "<group>"; };
 		C7BC1A682E2A879C006F95CB /* MonitorResolutionsObjC.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MonitorResolutionsObjC.h; sourceTree = "<group>"; };
 		C7BD07C0308DE30A00906875 /* StikDebugSetupInstructions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StikDebugSetupInstructions.swift; sourceTree = "<group>"; };
-		C7C3837A2E7861FC0051C5A4 /* PreferencesSetupInstructions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesSetupInstructions.swift; sourceTree = "<group>"; };
 		C7C3D2672E7557930018DB8B /* PreferencesGamepadManageCells.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesGamepadManageCells.swift; sourceTree = "<group>"; };
 		C7C3D2692E75B9EC0018DB8B /* PreferencesGamepadEditConfigViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesGamepadEditConfigViewController.swift; sourceTree = "<group>"; };
 		C7C3D26B2E75C4670018DB8B /* PreferencesGamepadEditConfigCells.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesGamepadEditConfigCells.swift; sourceTree = "<group>"; };
@@ -1045,6 +1065,17 @@
 		PST2210B00000000000FR01 /* dsp_install_hooks.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = dsp_install_hooks.cpp; path = ../gfxaccel/dsp_install_hooks.cpp; sourceTree = SOURCE_ROOT; };
 		VBL0502000000000000FR01 /* vbl_source.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; name = vbl_source.mm; path = ../gfxaccel/vbl_source.mm; sourceTree = SOURCE_ROOT; };
 		VBL0502000000000000FR02 /* vbl_source.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = vbl_source.h; sourceTree = "<group>"; };
+		C7E5EC2580AF54A99CE32085 /* PocketShaverTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PocketShaverTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C7E585A248E4D2D5A67115BF /* PersistedSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistedSettingsTests.swift; sourceTree = "<group>"; };
+		C7E535E65A5BEF72E4FCC363 /* Fixtures */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Fixtures; sourceTree = "<group>"; };
+		C7E63EA0909D641BC379BDE9 /* PersistedDiskConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistedDiskConfig.swift; sourceTree = "<group>"; };
+		C7E6E8B0B783772DD899B2A1 /* PersistedGamepadSettings+Domain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PersistedGamepadSettings+Domain.swift"; sourceTree = "<group>"; };
+		C7E6960C81240866CB5E0C1D /* PersistedGamepadSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistedGamepadSettings.swift; sourceTree = "<group>"; };
+		C7E6012DCE081E7DB1F3B481 /* PersistedInformationConsumption.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistedInformationConsumption.swift; sourceTree = "<group>"; };
+		C7E6733CEAC62FF719AFD83A /* PersistedMiscellaneousSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistedMiscellaneousSettings.swift; sourceTree = "<group>"; };
+		C7E69DDAF9CDC077594E53D8 /* PersistedMonitorResolutions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistedMonitorResolutions.swift; sourceTree = "<group>"; };
+		C7E65B7D805EC1428837452B /* PersistedNetworkSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistedNetworkSettings.swift; sourceTree = "<group>"; };
+		C7E69B166E6F2ADF418F2853 /* PersistedSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistedSettings.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1093,6 +1124,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C7E58F7410CADA746C5879EC /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -1123,6 +1161,7 @@
 			children = (
 				E204B92128BC3D640081FDCA /* SDL2.xcframework */,
 				0856CCC814A99E30000B1711 /* Sources */,
+				C7E5F3FAAE4F83AF27952B50 /* PocketShaverTests */,
 				C7F42CE92E5B4FEA00FA7169 /* Supporting files */,
 				08CD42DF14B7B865009CA2A2 /* Frameworks */,
 				0856CCC214A99E1C000B1711 /* Products */,
@@ -1137,6 +1176,7 @@
 				0846E49A14B124DE00574779 /* libkpx_cpu.a */,
 				E204B91C28BC3B640081FDCA /* libkpx_cpu_ios.a */,
 				E204B98A28BC3EBE0081FDCA /* PocketShaver.app */,
+				C7E5EC2580AF54A99CE32085 /* PocketShaverTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -1677,7 +1717,6 @@
 			isa = PBXGroup;
 			children = (
 				C7BD07BF308DE2F300906875 /* StikDebug setup nstructions */,
-				C7C383792E7861EF0051C5A4 /* Setup Instructions */,
 				C7699F102EC45D540083B3B3 /* Bootstrap compatibility list */,
 				C707D0482F2657F9007BFE66 /* Relative mouse mode */,
 				C707D04B2F266B5D007BFE66 /* Two finger steering */,
@@ -1931,6 +1970,16 @@
 			path = Bonjour;
 			sourceTree = "<group>";
 		};
+		C7D5F2052FA1000000A1B2C3 /* Half closed */ = {
+			isa = PBXGroup;
+			children = (
+				C7D5F2002FA1000000A1B2C3 /* HalfClosedMode.swift */,
+				C7D5F2042FA1000000A1B2C3 /* HalfClosedObjC.h */,
+				C7D5F2022FA1000000A1B2C3 /* HalfClosedObjC.mm */,
+			);
+			path = "Half closed";
+			sourceTree = "<group>";
+		};
 		C790E8712F055D3C00B784A6 /* ADB */ = {
 			isa = PBXGroup;
 			children = (
@@ -1964,6 +2013,7 @@
 				C7F3E6F72E818F9100F9089E /* Gamepad */,
 				C7DCEF452E8704A100EAED05 /* Miscellaneous */,
 				C79D22FE2F3F7C8C00D54A4C /* Network */,
+				C7E6FE7D550DEE0CECD6D00C /* Persisted */,
 				C707D03D2F24DBB5007BFE66 /* Information consumption */,
 				C7CF606A2FA0776800D39886 /* Gamepad Thumbnail Cache */,
 			);
@@ -2017,14 +2067,6 @@
 				C7BD07C0308DE30A00906875 /* StikDebugSetupInstructions.swift */,
 			);
 			path = "StikDebug setup nstructions";
-			sourceTree = "<group>";
-		};
-		C7C383792E7861EF0051C5A4 /* Setup Instructions */ = {
-			isa = PBXGroup;
-			children = (
-				C7C3837A2E7861FC0051C5A4 /* PreferencesSetupInstructions.swift */,
-			);
-			path = "Setup Instructions";
 			sourceTree = "<group>";
 		};
 		C7C3D26F2E76F8560018DB8B /* Assign Button */ = {
@@ -2161,6 +2203,7 @@
 				C73660EB2E3647600055AA91 /* Gamepad Layer */,
 				C73660EC2E36478B0055AA91 /* Hidden input field */,
 				C790E8712F055D3C00B784A6 /* ADB */,
+				C7D5F2052FA1000000A1B2C3 /* Half closed */,
 				C7E2AFBA2E16C57900CF50D4 /* OverlayViewControllerObjC.h */,
 				C7E2AFB82E16C55500CF50D4 /* OverlayViewControllerObjC.mm */,
 			);
@@ -2341,6 +2384,30 @@
 			path = GfxAccel;
 			sourceTree = "<group>";
 		};
+		C7E5F3FAAE4F83AF27952B50 /* PocketShaverTests */ = {
+			isa = PBXGroup;
+			children = (
+				C7E585A248E4D2D5A67115BF /* PersistedSettingsTests.swift */,
+				C7E535E65A5BEF72E4FCC363 /* Fixtures */,
+			);
+			path = PocketShaverTests;
+			sourceTree = "<group>";
+		};
+		C7E6FE7D550DEE0CECD6D00C /* Persisted */ = {
+			isa = PBXGroup;
+			children = (
+				C7E63EA0909D641BC379BDE9 /* PersistedDiskConfig.swift */,
+				C7E6E8B0B783772DD899B2A1 /* PersistedGamepadSettings+Domain.swift */,
+				C7E6960C81240866CB5E0C1D /* PersistedGamepadSettings.swift */,
+				C7E6012DCE081E7DB1F3B481 /* PersistedInformationConsumption.swift */,
+				C7E6733CEAC62FF719AFD83A /* PersistedMiscellaneousSettings.swift */,
+				C7E69DDAF9CDC077594E53D8 /* PersistedMonitorResolutions.swift */,
+				C7E65B7D805EC1428837452B /* PersistedNetworkSettings.swift */,
+				C7E69B166E6F2ADF418F2853 /* PersistedSettings.swift */,
+			);
+			path = Persisted;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXHeadersBuildPhase section */
@@ -2452,6 +2519,24 @@
 			productReference = E204B98A28BC3EBE0081FDCA /* PocketShaver.app */;
 			productType = "com.apple.product-type.application";
 		};
+		C7E533F36463781FB2E2813B /* PocketShaverTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C7E5A00663D886F4CD445B7F /* Build configuration list for PBXNativeTarget "PocketShaverTests" */;
+			buildPhases = (
+				C7E5AF7E55AE1BB13B2565BE /* Sources */,
+				C7E58F7410CADA746C5879EC /* Frameworks */,
+				C7E521A5FA5AF5E457CA919E /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				C7E5FBAC4D5B753B0EA6BABA /* PBXTargetDependency */,
+			);
+			name = PocketShaverTests;
+			productName = PocketShaverTests;
+			productReference = C7E5EC2580AF54A99CE32085 /* PocketShaverTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -2462,6 +2547,9 @@
 				TargetAttributes = {
 					E204B92728BC3EBE0081FDCA = {
 						LastSwiftMigration = 1620;
+					};
+					C7E533F36463781FB2E2813B = {
+						TestTargetID = E204B92728BC3EBE0081FDCA;
 					};
 				};
 			};
@@ -2485,6 +2573,7 @@
 				0846E49914B124DE00574779 /* kpx_cpu */,
 				E204B92728BC3EBE0081FDCA /* PocketShaver */,
 				E204B90028BC3B640081FDCA /* kpx_cpu_ios */,
+				C7E533F36463781FB2E2813B /* PocketShaverTests */,
 			);
 		};
 /* End PBXProject section */
@@ -2515,6 +2604,14 @@
 				C74B222C2ED767BD003D0F71 /* Colors.xcassets in Resources */,
 				E2A5819828CAC275005C7373 /* Readme iOS build.rtf in Resources */,
 				C74B222E2ED78079003D0F71 /* sheepicon.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C7E521A5FA5AF5E457CA919E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C7E56297B75288EE29BDD0C3 /* Fixtures in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2778,7 +2875,6 @@
 				C791A9B52F4232B3001F7E2E /* PreferencesNetworkModel.swift in Sources */,
 				C707D04A2F26583C007BFE66 /* PreferencesRelativeMouseModeOnboarding.swift in Sources */,
 				E204B94628BC3EBE0081FDCA /* main.cpp in Sources */,
-				C7C3837B2E7862080051C5A4 /* PreferencesSetupInstructions.swift in Sources */,
 				C7F42CDD2E5B3C5F00FA7169 /* PreferencesResolutionsViewController.swift in Sources */,
 				E204B94728BC3EBE0081FDCA /* misc.c in Sources */,
 				C7CF605E2F8AA54400D39886 /* PreferencesGraphicsCells.swift in Sources */,
@@ -2893,6 +2989,14 @@
 				E204B95F28BC3EBE0081FDCA /* main_unix.cpp in Sources */,
 				E204B9F228BC7D020081FDCA /* utils_ios.mm in Sources */,
 				C7CF606C2FA0778600D39886 /* GamepadThumbnailCache.swift in Sources */,
+				C7E6882D00C0C01A446B1BC2 /* PersistedDiskConfig.swift in Sources */,
+				C7E66CD471BA9754DB2E8ADA /* PersistedGamepadSettings+Domain.swift in Sources */,
+				C7E659DE86D4B76B7D6F16A5 /* PersistedGamepadSettings.swift in Sources */,
+				C7E60C0EBDE63427FD102B29 /* PersistedInformationConsumption.swift in Sources */,
+				C7E6C2305787C13ACD94157D /* PersistedMiscellaneousSettings.swift in Sources */,
+				C7E60F959015ADFB68A61C10 /* PersistedMonitorResolutions.swift in Sources */,
+				C7E675322B685C92E2D9C4BC /* PersistedNetworkSettings.swift in Sources */,
+				C7E6CF8AF3F4B98410C12219 /* PersistedSettings.swift in Sources */,
 				C4A043F21D1EAD0AE1C1948A /* GamepadThumbnailCacheKey.swift in Sources */,
 				C707D03F2F24DBCD007BFE66 /* InformationConsumption.swift in Sources */,
 				C7BC1A622E25779B006F95CB /* HiddenInputFieldDelegate.swift in Sources */,
@@ -2922,6 +3026,8 @@
 				C7D5F10B2FA0000000A1B2C3 /* TwoFingerSteeringDesktopView.swift in Sources */,
 				C7D5F10D2FA0000000A1B2C3 /* TwoFingerSteeringSimulator.swift in Sources */,
 				C7D5F10F2FA0000000A1B2C3 /* HoverSteeringRules.swift in Sources */,
+				C7D5F2012FA1000000A1B2C3 /* HalfClosedMode.swift in Sources */,
+				C7D5F2032FA1000000A1B2C3 /* HalfClosedObjC.mm in Sources */,
 				E204B96528BC3EBE0081FDCA /* strlcpy.c in Sources */,
 				C74035B82EE096600045B9C6 /* MiscellaneousSettingsObjCCppHeader.h in Sources */,
 				E204B96628BC3EBE0081FDCA /* sys_unix.cpp in Sources */,
@@ -3004,6 +3110,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C7E5AF7E55AE1BB13B2565BE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C7E56F2DB63F841A56CF84C0 /* PersistedSettingsTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -3016,6 +3130,11 @@
 			isa = PBXTargetDependency;
 			target = E204B90028BC3B640081FDCA /* kpx_cpu_ios */;
 			targetProxy = E204BA0628BC82FC0081FDCA /* PBXContainerItemProxy */;
+		};
+		C7E5FBAC4D5B753B0EA6BABA /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E204B92728BC3EBE0081FDCA /* PocketShaver */;
+			targetProxy = C7E53BB8F64ACC064E5E78BB /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -3611,6 +3730,63 @@
 			};
 			name = Release;
 		};
+		C7E5CE1BFACF8AD2A04FD9E4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 7K4RY698N6;
+				GCC_PREPROCESSOR_DEFINITIONS = HAVE_CONFIG_H;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = (
+					./config/,
+					../Unix,
+					../include,
+					../gfxaccel/include,
+					../CrossPlatform,
+					.,
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 15.2;
+				PRODUCT_BUNDLE_IDENTIFIER = com.carbjo.pocketshaver.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PocketShaver.app/PocketShaver";
+			};
+			name = Debug;
+		};
+		C7E546602AE7A456EC0B2246 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 7K4RY698N6;
+				GCC_PREPROCESSOR_DEFINITIONS = HAVE_CONFIG_H;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = (
+					./config/,
+					../Unix,
+					../include,
+					../gfxaccel/include,
+					../CrossPlatform,
+					.,
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 15.2;
+				PRODUCT_BUNDLE_IDENTIFIER = com.carbjo.pocketshaver.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PocketShaver.app/PocketShaver";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -3655,6 +3831,15 @@
 			buildConfigurations = (
 				E204B98828BC3EBE0081FDCA /* Debug */,
 				E204B98928BC3EBE0081FDCA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C7E5A00663D886F4CD445B7F /* Build configuration list for PBXNativeTarget "PocketShaverTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C7E5CE1BFACF8AD2A04FD9E4 /* Debug */,
+				C7E546602AE7A456EC0B2246 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

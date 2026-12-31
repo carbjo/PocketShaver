@@ -151,7 +151,8 @@ class GamepadScrollTrackpad: UIControl {
 			updateInteractionState(.expanded)
 		}
 
-		guard let touch = touchInside(touches) else {
+		// May begin slightly outside of the bounds
+		guard let touch = touches.first else {
 			return
 		}
 
@@ -193,16 +194,6 @@ class GamepadScrollTrackpad: UIControl {
 		updateInteractionState(.collapsed)
 
 		ySinceLastScroll = nil
-	}
-
-	private func touchInside(_ touches: Set<UITouch>) -> UITouch? {
-		for touch in touches {
-			if bounds.contains(touch.location(in: self)) {
-				return touch
-			}
-		}
-
-		return nil
 	}
 }
 
