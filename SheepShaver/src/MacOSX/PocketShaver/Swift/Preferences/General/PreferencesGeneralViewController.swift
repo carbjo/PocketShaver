@@ -38,6 +38,7 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 
 		// iPadMouse
 		case iPadMouse
+		case iPhoneMouseInformation
 
 		// twoFingerSteering
 		case twoFingerSteeringEnabledToggle
@@ -273,6 +274,10 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 					reloadData()
 					feedbackGenerator.impactOccurred()
 				}
+			case .iPhoneMouseInformation:
+				return PreferencesInformationCell(
+					text: "To use a bluetooth or USB mouse, turn on AssistiveTouch in iOS settings under Accessibility > Touch.\nRelative mouse mode is always on while mouse is selected, and touching the screen clicks at the cursor without moving it."
+				)
 			case .twoFingerSteeringEnabledToggle:
 				return PreferencesEnabledSettingCell(
 					title: "Two finger steering enabled",
@@ -466,9 +471,11 @@ class PreferencesGeneralViewController: PreferencesTableViewController {
 			snapshot.appendSections([.gamepadOverlays])
 			snapshot.appendItems([.gamepadOverlays])
 
-			if UIDevice.deviceType == .iPad {
-				snapshot.appendSections([.iPadMouse])
-				snapshot.appendItems([.iPadMouse])
+			snapshot.appendSections([.iPadMouse])
+			snapshot.appendItems([.iPadMouse])
+			if UIDevice.deviceType == .iPhone,
+			   model.isIPadMouseEnabled {
+				snapshot.appendItems([.iPhoneMouseInformation])
 			}
 
 			if !model.isIPadMouseEnabled {

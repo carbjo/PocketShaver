@@ -58,6 +58,13 @@ void objc_ADBMouseWheelSteps(NSInteger steps) {
 	VideoMouseWheelSteps((int)steps);
 }
 
+// Defined in video_sdl2.cpp.
+extern "C" void VideoTouchMouseButton(bool down);
+
+void objc_ADBTouchMouseButton(BOOL isDown) {
+	VideoTouchMouseButton(isDown);
+}
+
 void objc_ADBEnableHoverModeWith(CGFloat offset_x, CGFloat offset_y) {
 	ADBEnableHoverModeWith((int)offset_x, (int) offset_y);
 }
