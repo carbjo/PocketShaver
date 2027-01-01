@@ -144,7 +144,7 @@ class GestureInputView: UIView {
 #if !targetEnvironment(macCatalyst)
 		// iOS: snap the cursor to the steering finger as it lands. draggingMode
 		// must be set first for the three-finger guard. No-op outside hover mode.
-		forwardSteeringTouchPosition(from: touches)
+		forwardSteeringTouchPosition(from: touches, didLand: true)
 #endif
 	}
 
@@ -154,7 +154,7 @@ class GestureInputView: UIView {
 	// isn't secondFingerTouch, picked by min hashValue so the choice is stable
 	// within a gesture (a simultaneous two-finger landing never sets
 	// secondFingerTouch). Three-finger gestures don't move the cursor.
-	private func forwardSteeringTouchPosition(from touches: Set<UITouch>) {
+	private func forwardSteeringTouchPosition(from touches: Set<UITouch>, didLand: Bool = false) {
 		guard state != .editingGamepad, draggingMode != .threeFingers, let window else {
 			return
 		}
@@ -163,6 +163,9 @@ class GestureInputView: UIView {
 			.min { $0.hashValue < $1.hashValue }
 		guard let steeringTouch, touches.contains(steeringTouch) else {
 			return
+		}
+		if didLand {
+			objc_ADBBeginHoverGesture()
 		}
 		let p = steeringTouch.location(in: window)
 		objc_ADBMouseMovedFromWindowPoint(p.x, p.y)
