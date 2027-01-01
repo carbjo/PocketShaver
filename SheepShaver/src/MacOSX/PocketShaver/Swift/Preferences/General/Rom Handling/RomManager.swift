@@ -41,6 +41,10 @@ class RomManager {
 		return NewWorldRomVersion(md5hash: md5Hash)
 	}
 
+	var currentOldWorldRom: OldWorldRom? {
+		(try? Storage.getFileMd5Hash(romUrl)).flatMap({ OldWorldRom(rawValue: $0) })
+	}
+
 	func didSelectMacOsInstallDiskCandidate(url: URL) async -> RomValidationResult {
 		return extractAndStoreRom(fromDiskUrl: url)
 	}
@@ -73,13 +77,14 @@ class RomManager {
 			Storage.deleteIfExists(extractedRomUrl)
 		}
 
-		guard DiskFileExtractor.extractRom(fromDiskUrl: diskUrl, to: extractedRomUrl),
+		guard copyRom(fromRomFileUrl: diskUrl, to: extractedRomUrl) || DiskFileExtractor.extractRom(fromDiskUrl: diskUrl, to: extractedRomUrl),
 			  let md5Hash = try? Storage.getFileMd5Hash(extractedRomUrl),
-			  let newWorldRomVersion = NewWorldRomVersion(md5hash: md5Hash) else {
+			  isKnownRom(md5Hash: md5Hash) else {
 			return .invalidFile
 		}
 
-		guard newWorldRomVersion.isBootstrapCompatible else {
+		if let newWorldRomVersion = NewWorldRomVersion(md5hash: md5Hash),
+		   !newWorldRomVersion.isBootstrapCompatible {
 			return .incompatibleRom(newWorldRomVersion)
 		}
 
@@ -93,6 +98,23 @@ class RomManager {
 		} catch {
 			return .error(error)
 		}
+	}
+
+	/// Is false if the file isn't a known ROM by itself, in which case it might be a disk that has one
+	private func copyRom(fromRomFileUrl fileUrl: URL, to toUrl: URL) -> Bool {
+		let maxRomFileSize = 4 * 1024 * 1024
+		guard let fileSize = try? fileUrl.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+			  fileSize <= maxRomFileSize,
+			  let md5Hash = try? Storage.getFileMd5Hash(fileUrl),
+			  isKnownRom(md5Hash: md5Hash) else {
+			return false
+		}
+
+		return (try? FileManager.default.copyItem(at: fileUrl, to: toUrl)) != nil
+	}
+
+	private func isKnownRom(md5Hash: String) -> Bool {
+		NewWorldRomVersion(md5hash: md5Hash) != nil || OldWorldRom(rawValue: md5Hash) != nil
 	}
 }
 
@@ -409,6 +431,31 @@ enum NewWorldRomVersion: String {
 				.v1021memoryPatch1, .v1021memoryPatch2, .v1021memoryPatch3,
 				.v961iBookG4Patch, .v961G4MiniPatch:
 			return "9.2.2"
+		}
+	}
+}
+
+/// The Old World ROMs that have been seen to boot Mac OS in PocketShaver. The raw value is the MD5
+/// hash, the case name ends with the checksum in the ROM header.
+/// Power Macintosh G3 v3 (78F57389) hangs before it looks for a disk, so it's left out on purpose.
+enum OldWorldRom: String, CaseIterable {
+	case tnt96CD923D = "dfebb8fdad4124e02608429d98bf349b"
+	case tnt9630C68B = "2623a0c438045ea04d2cc67310c97743"
+	case tnt960E4BE9 = "edcf3422d712f61f83c07efc2401cbb8"
+	case tnt960FC647 = "88d7bec4daa28028c1fd311cf89ef8ab"
+	case alchemy6F5724C0 = "cdc2b21a8991193b856e5a92c6df5c06"
+	case gazelle6E92FE08 = "670f3d04b8844cf89aae4391398d4b5c"
+	case gossamer79D68D63 = "b8612cc39a56d141feade9dc6361ba20"
+
+	var description: String {
+		switch self {
+		case .tnt96CD923D: return "Old World ROM of Power Macintosh 7200, 7500, 8500, 9500 (v1)"
+		case .tnt9630C68B: return "Old World ROM of Power Macintosh 7200, 7500, 8500, 9500 (v2)"
+		case .tnt960E4BE9: return "Old World ROM of Power Macintosh 7300, 7600, 8600, 9600 (v1)"
+		case .tnt960FC647: return "Old World ROM of Power Macintosh 8600, 9600 (v2)"
+		case .alchemy6F5724C0: return "Old World ROM of Power Macintosh 6400, Performa 6400"
+		case .gazelle6E92FE08: return "Old World ROM of Power Macintosh 5500, 6500, 20th Anniversary Macintosh"
+		case .gossamer79D68D63: return "Old World ROM of Power Macintosh G3 Desktop (v1)"
 		}
 	}
 }

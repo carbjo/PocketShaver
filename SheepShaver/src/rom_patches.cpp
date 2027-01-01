@@ -3022,6 +3022,13 @@ static bool patch_68k(void)
 	*wp++ = htons(0x4ed1);							// jmp    (a1)
 	*wp = htons(M68K_RTS);							// rts   [spoof: A1 points here -> return A0/D0]
 
+	// Stand-in for Open Transport's hooks that aren't loaded yet, returns true
+	lp = (uint32 *)(ROMBaseHost + OT_NO_HOOK_PATCH_SPACE);
+	*lp++ = htonl(ROMBase + OT_NO_HOOK_PATCH_SPACE + 8);	// TVECT
+	*lp++ = 0;
+	*lp++ = htonl(0x38600001);						// li	r3,1
+	*lp = htonl(POWERPC_BLR);
+
 	// Replace .Sony driver
 	sony_offset = find_rom_resource(FOURCC('D','R','V','R'), 4);
 	if (ROMType == ROMTYPE_ZANZIBAR || ROMType == ROMTYPE_NEWWORLD)
@@ -3067,7 +3074,7 @@ static bool patch_68k(void)
 	}
 	D(bug("drvr_install %08lx\n", base));
 	wp = (uint16 *)(ROMBaseHost + base + 8);
-	if (ntohs(*wp) != 0x4fef) {
+	if (ROMType != ROMTYPE_NEWWORLD || ntohs(*wp) != 0x4fef) {
 		*wp++ = htons(M68K_EMUL_OP_INSTALL_DRIVERS);
 		*wp = htons(M68K_RTS);
 	} else {

@@ -209,7 +209,7 @@ class PreferencesAdvancedModel {
 		guard RomManager.shared.hasRomFile else {
 			return nil
 		}
-		return RomManager.shared.currentRomFileVersion?.description ?? "Unknown Mac OS version"
+		return RomManager.shared.currentRomFileVersion?.description ?? RomManager.shared.currentOldWorldRom?.description ?? "Unknown Mac OS version"
 	}
 
 	lazy var supportsHaptics: Bool = {

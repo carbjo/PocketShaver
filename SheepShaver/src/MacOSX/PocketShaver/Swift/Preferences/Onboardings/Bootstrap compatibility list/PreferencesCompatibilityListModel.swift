@@ -10,11 +10,13 @@ import Foundation
 class PreferencesCompatibilityModel {
 	enum Entry {
 		case newWorldRomVersion(NewWorldRomVersion)
+		case oldWorldRom(OldWorldRom)
+		case installCompatible(String)
 		case other(String)
 	}
 
 	let entries: [Entry] = [
-		.other("Mac OS 8.0 and lower"),
+		.installCompatible("Mac OS 7.5.3, 7.6 and 8.0 (if bootstrapped with an Old World ROM)"),
 		
 		.newWorldRomVersion(.v110),
 		.other("Any Mac OS 8.1 install disc other than the one bundled on iMac, Rev A"),
@@ -43,5 +45,5 @@ class PreferencesCompatibilityModel {
 		.newWorldRomVersion(.v551),
 
 		.other("Mac OS 9.1 and higher"),
-	]
+	] + OldWorldRom.allCases.map({ .oldWorldRom($0) })
 }

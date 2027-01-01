@@ -286,7 +286,7 @@ class PreferencesAdvancedBootstrapCell: UITableViewCell {
 		if UIDevice.deviceType == .mac {
 			button.preferredBehavioralStyle = .pad
 		}
-		button.setTitle("Select Mac OS install disc file", for: .normal)
+		button.setTitle("Select install disc or ROM file", for: .normal)
 		button.addTarget(self, action: #selector(selectInstallDiskFileButtonPushed), for: .touchUpInside)
 		return button
 	}()
@@ -337,9 +337,9 @@ class PreferencesAdvancedBootstrapCell: UITableViewCell {
 	func configure(with bootstrapDescription: String?) {
 		let text: String
 		if let bootstrapDescription {
-			text = "PocketShaver is bootstrapped with <b>\(bootstrapDescription)</b>. Select a Mac OS install disc file if you want to redo bootstrapping with another install disc."
+			text = "PocketShaver is bootstrapped with <b>\(bootstrapDescription)</b>. Select a Mac OS install disc file or a ROM file if you want to redo bootstrapping."
 		} else {
-			text = "PocketShaver is <b>not bootstrapped yet</b>. This happens automatically the first time you boot, as long as a Mac OS install disc is mounted. You can also bootstrap now by selecting a Mac OS install disc file."
+			text = "PocketShaver is <b>not bootstrapped yet</b>. This happens automatically the first time you boot, as long as a Mac OS install disc is mounted. You can also bootstrap now by selecting a Mac OS install disc file or a ROM file."
 		}
 		titleLabel.attributedText = text
 			.withTagsReplaced(by: .init(boldAppearance: .init(font: .boldSystemFont(ofSize: 14), color: Colors.primaryText)))

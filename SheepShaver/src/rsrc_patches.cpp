@@ -1095,6 +1095,25 @@ void CheckLoad(uint32 type, int16 id, uint16 *p, uint32 size)
 			D(bug(" patch 1 applied\n"));
 		}
 
+		// Mac OS 8.0 crashes at startup if AppleTalk is inactive. Open Transport
+		// then calls two hooks of its AppleTalk and TCP/IP modules ("may I unload?")
+		// although these modules haven't been loaded. It does check for a missing
+		// hook, but the hooks are initialized with an invalid address (0x50ffc001),
+		// not with 0. Initialize them with a routine that returns true, which has the
+		// same effect as a missing hook. (The same code is in 8.1, 8.5 and 9.0)
+		const uint32 no_hook = ROMBase + OT_NO_HOOK_PATCH_SPACE;
+		uint32 *code = (uint32 *)p;
+		for (uint32 i = 0; i + 5 <= size / 4; i++) {
+			if (code[i] == htonl(0x38800011)			// li	r4,procInfo
+			 && code[i + 2] == htonl(0x3860c001)		// li	r3,0xc001
+			 && code[i + 3] == htonl(0x38a00001)		// li	r5,kPowerPCISA
+			 && code[i + 4] == htonl(0x3c635100)) {		// addis	r3,r3,0x5100
+				code[i + 2] = htonl(0x38600000 | (no_hook & 0xffff));
+				code[i + 4] = htonl(0x3c630000 | ((no_hook + 0x8000) >> 16));
+				D(bug("Open Transport hook found, patch 2 applied\n"));
+			}
+		}
+
 	} else if (type == FOURCC('i','n','f','n') && (id == 129 || id == 200)) {
 		D(bug("infn %d found\n", id));
 		size >>= 1;

@@ -597,8 +597,8 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 
 	private func displayNoRomFoundDialogue() {
 		let alertVC = UIAlertController(
-			title: "Mac OS install disc image not compatible",
-			message: "The provided file is not a compatible Mac OS install disc image for bootstrapping PocketShaver. Check 'Bootstrap compatibility list' for guidance.",
+			title: "File not compatible",
+			message: "The provided file is not a compatible Mac OS install disc image or ROM file for bootstrapping PocketShaver. Check 'Bootstrap compatibility list' for guidance.",
 			preferredStyle: .alert
 		)
 
@@ -609,8 +609,8 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 
 	private func displayIncompatibleRomFoundDialogue(_ romType: NewWorldRomVersion) {
 		let alertVC = UIAlertController(
-			title: "Mac OS install disc image not compatible",
-			message: "The provided file is a Mac OS install disc image, but is not compatible for bootstrapping PocketShaver. The file is identified as '\(romType.description)'. Check 'Bootstrap compatibility list' for guidance.",
+			title: "File not compatible",
+			message: "The provided file is not compatible for bootstrapping PocketShaver. It is identified as '\(romType.description)'. Check 'Bootstrap compatibility list' for guidance.",
 			preferredStyle: .alert
 		)
 

@@ -59,6 +59,10 @@ const uint32 DISPOSE_NIFT_PATCH_SPACE = 0x2fcf10;	// 68k thunk (10 bytes), after
 // rts at +4 (spoof, GestaltRtsStub()). The chain path clobbers only A1.
 const uint32 GESTALT_VM_PATCH_SPACE = 0x2fcf20;		// 68k thunk (6 bytes; rts at +4)
 
+// Stand-in for Open Transport's hooks that aren't loaded yet, see CheckLoad().
+// Also in the CHECK_LOAD region.
+const uint32 OT_NO_HOOK_PATCH_SPACE = 0x2fcf30;		// PowerPC TVECT + routine (16 bytes)
+
 // Replacement for _PMgrOp ($A085), returning an error. Only for ROMs that need a
 // System Enabler (ROMNeedsEnabler), see CheckLoad().
 const uint32 PMGR_OP_PATCH_SPACE = 0x2fd300;		// 68k routine (4 bytes)

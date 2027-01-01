@@ -39,6 +39,18 @@ class PreferencesCompatibilityListViewController: UITableViewController {
 				isBootstrapCompatible: newWorldRomVersion.isBootstrapCompatible,
 				isInstallCompatible: newWorldRomVersion.isInstallCompatible
 			)
+		case .oldWorldRom(let oldWorldRom):
+			return PreferencesCompatibilityListCell(
+				title: oldWorldRom.description,
+				isBootstrapCompatible: true,
+				isInstallCompatible: true
+			)
+		case .installCompatible(let description):
+			return PreferencesCompatibilityListCell(
+				title: description,
+				isBootstrapCompatible: false,
+				isInstallCompatible: true
+			)
 		case .other(let description):
 			return PreferencesCompatibilityListCell(
 				title: description,
