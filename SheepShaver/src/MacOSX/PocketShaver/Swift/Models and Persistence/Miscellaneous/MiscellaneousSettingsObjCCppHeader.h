@@ -8,6 +8,7 @@
 void objc_reportRelativeMouseModeCapability(void);
 int objc_getFrameRateSetting(void);
 bool objc_getIPadMousePassthroughOn(void);
+bool objc_getIPhoneMouseModeOn(void);
 bool objc_getRelateiveMouseModeSettingIsAlwaysOn(void);
 bool objc_getRelateiveMouseModeSettingIsAutomatic(void);
 bool objc_getRelativeMouseTapToClick(void);

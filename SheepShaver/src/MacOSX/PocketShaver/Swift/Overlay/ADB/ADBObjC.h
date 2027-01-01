@@ -63,6 +63,12 @@ extern "C"
 #endif
 void objc_ADBMouseWheelSteps(NSInteger steps);
 
+// iPhone mouse mode: a touch made by AssistiveTouch, as the left mouse button.
+#ifdef __cplusplus
+extern "C"
+#endif
+void objc_ADBTouchMouseButton(BOOL isDown);
+
 #ifdef __cplusplus
 extern "C"
 #endif

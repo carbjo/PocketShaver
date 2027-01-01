@@ -44,6 +44,7 @@
 #include "my_sdl.h"
 #if SDL_VERSION_ATLEAST(2, 0, 0) && !SDL_VERSION_ATLEAST(3, 0, 0)
 #include <errno.h>
+#include <mutex>
 #include <vector>
 #include <string>
 #include <math.h>
@@ -2672,6 +2673,56 @@ extern "C" void VideoMouseWheelSteps(int steps)
 	send_mouse_wheel_steps(steps);
 }
 
+#if TARGET_OS_IPHONE
+// True for mouse events that SDL made up from a finger touch.
+static bool is_touch_synthesized_mouse_event(const SDL_Event &event)
+{
+	switch (event.type) {
+	case SDL_MOUSEBUTTONDOWN:
+	case SDL_MOUSEBUTTONUP:
+		return event.button.which == SDL_TOUCH_MOUSEID;
+	case SDL_MOUSEMOTION:
+		return event.motion.which == SDL_TOUCH_MOUSEID;
+	default:
+		return false;
+	}
+}
+
+// iPhone mouse mode: the left button can arrive as a finger touch made by
+// AssistiveTouch, as a mouse button, or as both, in any order. Together they
+// make one guest button. Called on the main thread (touch) and on SDL's mouse
+// queue (mouse).
+static void set_iphone_left_button(bool from_touch, bool down)
+{
+	static std::mutex lock;
+	static bool touch_down = false, mouse_down = false;
+	static bool mouse_reports_left = false;
+	std::lock_guard<std::mutex> guard(lock);
+
+	// Touches add nothing once the mouse is known to report the button, and a
+	// late one would click twice. Releases still pass, to end a touch's press.
+	if (from_touch && down && (mouse_reports_left || input_disabled))
+		return;
+	if (!from_touch)
+		mouse_reports_left = true;
+
+	const bool was_down = touch_down || mouse_down;
+	(from_touch ? touch_down : mouse_down) = down && !input_disabled;
+	const bool is_down = touch_down || mouse_down;
+	if (is_down && !was_down)
+		ADBMouseDown(0);
+	else if (was_down && !is_down)
+		ADBMouseUp(0);
+}
+
+// The overlay's touches, standing in for the left button (iPhone mouse mode).
+extern "C" void VideoTouchMouseButton(bool down)
+{
+	if (!drv) return;
+	set_iphone_left_button(true, down);
+}
+#endif
+
 static void handle_mouse_event(SDL_Event &event)
 {
 	switch (event.type) {
@@ -2818,6 +2869,17 @@ static int SDLCALL on_sdl_event_generated(void *userdata, SDL_Event * event)
 			// stays queued: its ADBMouseDown/Up sleep, which must not stall
 			// the emulator thread running this pump.
 			if (drv && !ADBGetTouchInput()) {
+				if (objc_getIPhoneMouseModeOn()) {
+					// AssistiveTouch turns clicks and drags into finger touches.
+					// The overlay reports those (VideoTouchMouseButton).
+					if (is_touch_synthesized_mouse_event(*event))
+						return EVENT_DROP_FROM_QUEUE;
+					if ((event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_MOUSEBUTTONUP) &&
+						event->button.button == SDL_BUTTON_LEFT) {
+						set_iphone_left_button(false, event->type == SDL_MOUSEBUTTONDOWN);
+						return EVENT_DROP_FROM_QUEUE;
+					}
+				}
 				handle_mouse_event(*event);
 				return EVENT_DROP_FROM_QUEUE;
 			}

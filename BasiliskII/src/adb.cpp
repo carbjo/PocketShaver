@@ -385,7 +385,8 @@ void ADBMouseDown(int button)
 		return;
 	}
 
-	if (!relative_mouse || objc_getRelativeMouseTapToClick())
+	// A real mouse button gives its own feedback
+	if (touch_input && (!relative_mouse || objc_getRelativeMouseTapToClick()))
 		objc_mousedownHapticFeedback();
 
 	if (touch_input)

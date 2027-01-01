@@ -51,6 +51,10 @@ bool objc_getIPadMousePassthroughOn(void) {
 	return MiscellaneousSettingsObjC.isIPadMousePassthroughOn;
 }
 
+bool objc_getIPhoneMouseModeOn(void) {
+	return MiscellaneousSettingsObjC.isIPhoneMouseModeOn;
+}
+
 bool objc_getRelateiveMouseModeSettingIsAlwaysOn(void) {
 	return MiscellaneousSettingsObjC.isRelateiveMouseModeSettingAlwaysOn;
 }
