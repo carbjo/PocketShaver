@@ -78,6 +78,12 @@ extern "C"
 #endif
 BOOL objc_ADBHoversOnMouseDown();
 
+// The steering finger landed, so its side of the screen is determined anew
+#ifdef __cplusplus
+extern "C"
+#endif
+void objc_ADBBeginHoverGesture(void);
+
 #ifdef __cplusplus
 extern "C"
 #endif

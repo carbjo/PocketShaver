@@ -56,6 +56,7 @@ extern bool ADBGetTouchInput(void);
 extern bool ADBHoversOnMouseDown();
 extern bool ADBIsHoverModeActive(void);
 extern bool ADBIsRelativeMouseMode(void);
+extern void ADBBeginHoverGesture();
 extern bool ADBHoverGestureStartWasLeftSide();
 extern void ADBEnableHoverModeWith(int offset_x_inp, int offset_y_inp);
 extern void ADBDisableHoverMode();

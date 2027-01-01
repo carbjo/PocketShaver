@@ -22,8 +22,6 @@ final class TwoFingerSteeringSimulator {
 
 	/// Same share of the screen as in objc_reportVideoSize()
 	private static let baseOffsetRatio: CGFloat = 0.33
-	/// Same as in ADBMouseMoved()
-	private static let largeHorizontalJump: CGFloat = 240
 
 	var onEvent: ((Event) -> Void)?
 
@@ -101,6 +99,7 @@ final class TwoFingerSteeringSimulator {
 			// First finger is back during a drag
 			steeringID = id
 			steeringPoint = point
+			isOnLeftSide = point.x < size.width / 2
 			beginSecondFingerClick(now: now)
 		} else if steeringID != nil {
 			secondID = id
@@ -245,12 +244,6 @@ final class TwoFingerSteeringSimulator {
 	}
 
 	private func moveCursorToSteeringFinger(now: TimeInterval) {
-		if transition == nil {
-			let targetX = steeringPoint.x + currentOffset(now: now).dx
-			if abs(targetX - cursor.x) > Self.largeHorizontalJump * distanceScale {
-				isOnLeftSide = steeringPoint.x < size.width / 2
-			}
-		}
 		let offset = currentOffset(now: now)
 		moveCursor(to: .init(x: steeringPoint.x + offset.dx, y: steeringPoint.y + offset.dy))
 	}

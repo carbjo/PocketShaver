@@ -70,6 +70,10 @@ BOOL objc_ADBHoversOnMouseDown() {
 	return ADBHoversOnMouseDown();
 }
 
+void objc_ADBBeginHoverGesture() {
+	ADBBeginHoverGesture();
+}
+
 BOOL objc_ADBHoverGestureStartWasLeftSide() {
 	return ADBHoverGestureStartWasLeftSide();
 }

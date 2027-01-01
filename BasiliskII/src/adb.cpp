@@ -320,13 +320,8 @@ void ADBMouseMoved(int x, int y)
 			}
 		}
 
-		bool wasLargeHorizontalJump = abs(x + getXOffset(x) - mouse_x) > 240;
-
-		if (hover_gesture_start_side_determination_requested || wasLargeHorizontalJump) {
-			if (hover_gesture_start_side_determination_requested) {
-				hover_gesture_start_side_determination_requested = false;
-			}
-
+		if (hover_gesture_start_side_determination_requested) {
+			hover_gesture_start_side_determination_requested = false;
 			hover_gesture_start_was_left_side = (x < screen_middle_x);
 		}
 
@@ -387,7 +382,6 @@ void ADBMouseDown(int button)
 	}
 
 	if (touch_input && hover_mode) {
-		hover_gesture_start_side_determination_requested = true;
 		return;
 	}
 
@@ -527,6 +521,12 @@ bool ADBIsHoverModeActive(void) {
 // state: ADBMouseMoved() would add their absolute coordinates as deltas.
 bool ADBIsRelativeMouseMode(void) {
 	return relative_mouse;
+}
+
+// The steering finger landed. The next position decides which side the hover
+// offset points to, and it stays that way until the finger is lifted.
+void ADBBeginHoverGesture() {
+	hover_gesture_start_side_determination_requested = true;
 }
 
 bool ADBHoverGestureStartWasLeftSide() {

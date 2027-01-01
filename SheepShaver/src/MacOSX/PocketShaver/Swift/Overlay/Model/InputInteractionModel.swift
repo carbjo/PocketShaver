@@ -667,8 +667,10 @@ private extension InputInteractionModel.OffsetConfig {
 @objcMembers
 class InputInteractionModelObjC: NSObject {
 	public static func configure(offsetX: CGFloat, offsetY: CGFloat) {
-		Task {
-			await InputInteractionModel.shared.configure(offsetX: offsetX, offsetY: offsetY)
+		// Not a Task, since those can run in another order than they were created.
+		// Folding an iPhone Duo reports several sizes, and the last one must win.
+		DispatchQueue.main.async {
+			InputInteractionModel.shared.configure(offsetX: offsetX, offsetY: offsetY)
 		}
 	}
 }
