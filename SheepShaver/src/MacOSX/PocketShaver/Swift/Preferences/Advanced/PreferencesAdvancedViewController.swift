@@ -472,11 +472,14 @@ class PreferencesAdvancedViewController: PreferencesTableViewController {
 		}
 		snapshot.appendItems([.clipboardSharingInfo])
 
-		snapshot.appendSections([.relateiveMouseMode])
-		snapshot.appendItems([
-			.relateiveMouseModeSetting,
-			.relateiveMouseModeInfo(model.relativeMouseModeSetting)
-		])
+		// iPhone mouse input always uses relative mouse mode, so there is no choice
+		if !MiscellaneousSettings.current.isIPhoneMouseMode {
+			snapshot.appendSections([.relateiveMouseMode])
+			snapshot.appendItems([
+				.relateiveMouseModeSetting,
+				.relateiveMouseModeInfo(model.relativeMouseModeSetting)
+			])
+		}
 		if model.relativeMouseModeSetting != .alwaysOn {
 			switch UIDevice.deviceType {
 			case .iPad:

@@ -127,8 +127,20 @@ class MiscellaneousSettings {
 		relativeMouseModeClickGestureSetting == .secondFingerClick
 	}
 
+	/// Mouse input on iPhone. iOS only passes on a mouse there while AssistiveTouch
+	/// is on, and then reports its movement but not a dependable pointer position.
+	var isIPhoneMouseMode: Bool {
+		UIDevice.deviceType == .iPhone && iPadMousePassthrough
+	}
+
+	/// The relative mouse mode setting to act on. iPhone mouse mode only works
+	/// with relative movement, so it overrides the user's choice.
+	var effectiveRelativeMouseModeSetting: RelativeMouseModeSetting {
+		isIPhoneMouseMode ? .alwaysOn : relativeMouseModeSetting
+	}
+
 	var shouldBootInRelativeMouseMode: Bool {
-		if relativeMouseModeSetting == .alwaysOn {
+		if effectiveRelativeMouseModeSetting == .alwaysOn {
 			return true
 		}
 
@@ -277,6 +289,7 @@ class MiscellaneousSettings {
 
 	@MainActor
 	func updateCachedResponses() {
+		MiscellaneousCachedSettings.isIPhoneMouseModeOn = isIPhoneMouseMode
 		MiscellaneousCachedSettings.isRelativeMouseTapToClickOn = relativeMouseModeClickGestureSetting == .tap
 		MiscellaneousCachedSettings.framesPerSecond = frameRateSetting.frameRate
 		MiscellaneousCachedSettings.isMouseHapticFeedbackOn = mouseHapticFeedback
@@ -295,6 +308,7 @@ class MiscellaneousSettings {
 	@MainActor
 	func set(iPadMousePassthrough: Bool) {
 		self.iPadMousePassthrough = iPadMousePassthrough
+		updateCachedResponses()
 
 		LocalNotification.send(.iPadMousePassthroughChanged)
 
@@ -527,6 +541,8 @@ class MiscellaneousSettings {
 }
 
 class MiscellaneousCachedSettings {
+	// Read for every mouse event, also off the main thread.
+	nonisolated(unsafe) static var isIPhoneMouseModeOn = false
 	nonisolated(unsafe) static var isRelativeMouseTapToClickOn = true
 	nonisolated(unsafe) static var framesPerSecond: Int = 75
 	nonisolated(unsafe) static var isMouseHapticFeedbackOn = false
@@ -544,6 +560,10 @@ public class MiscellaneousSettingsObjC: NSObject {
 		MiscellaneousSettings.current.iPadMousePassthrough
 	}
 
+	static func isIPhoneMouseModeOn() -> Bool {
+		MiscellaneousCachedSettings.isIPhoneMouseModeOn
+	}
+
 	@MainActor
 	static func getFrameRateSetting() -> Int {
 		MiscellaneousSettings.current.frameRateSetting.frameRate
@@ -551,12 +571,12 @@ public class MiscellaneousSettingsObjC: NSObject {
 
 	@MainActor
 	static func isRelateiveMouseModeSettingAlwaysOn() -> Bool {
-		MiscellaneousSettings.current.relativeMouseModeSetting == .alwaysOn
+		MiscellaneousSettings.current.effectiveRelativeMouseModeSetting == .alwaysOn
 	}
 
 	@MainActor
 	static func isRelateiveMouseModeSettingAutomatic() -> Bool {
-		MiscellaneousSettings.current.relativeMouseModeSetting == .automatic
+		MiscellaneousSettings.current.effectiveRelativeMouseModeSetting == .automatic
 	}
 
 	@MainActor

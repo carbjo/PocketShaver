@@ -78,8 +78,7 @@ class InputInteractionModel {
 	}
 
 	var canToggleRelativeMouseMode: Bool {
-		miscSettings.relativeMouseModeSetting == .manual ||
-		miscSettings.relativeMouseModeSetting == .automatic
+		miscSettings.effectiveRelativeMouseModeSetting != .alwaysOn
 	}
 
 	var iPadMousePassthrough: Bool {
@@ -124,7 +123,7 @@ class InputInteractionModel {
 		}
 		if (miscSettings.twoFingerSteeringEnabled &&
 			!miscSettings.iPadMousePassthrough &&
-			miscSettings.relativeMouseModeSetting != .alwaysOn) {
+			miscSettings.effectiveRelativeMouseModeSetting != .alwaysOn) {
 			hoverOffsetMode = .diagonallyAbove
 		}
 	}
@@ -567,11 +566,30 @@ class InputInteractionModel {
 		let isEnabled = miscSettings.iPadMousePassthrough
 		if isEnabled {
 			hoverOffsetMode = .off
-		} else if miscSettings.twoFingerSteeringEnabled {
+		}
+
+		// Before two finger steering restarts, which waits for relative mode to end
+		if UIDevice.deviceType == .iPhone {
+			updateRelativeMouseModeForIPhoneMouse()
+		}
+
+		if !isEnabled, miscSettings.twoFingerSteeringEnabled {
 			startTwoFingerSteering()
 		}
 		
 		changeSubject.send(.iPadMousePassthroughChanged(isEnabled: isEnabled))
+	}
+
+	private func updateRelativeMouseModeForIPhoneMouse() {
+		switch miscSettings.effectiveRelativeMouseModeSetting {
+		case .alwaysOn:
+			cpp_setRelativeMouseMode(true)
+		case .automatic:
+			cpp_setRelativeMouseModeAutomatic()
+		case .manual:
+			cpp_setRelativeMouseMode(false)
+		}
+		changeSubject.send(.canToggleRelativeMouseModeChanged(isEnabled: canToggleRelativeMouseMode))
 	}
 
 	@objc
@@ -667,8 +685,10 @@ private extension InputInteractionModel.OffsetConfig {
 @objcMembers
 class InputInteractionModelObjC: NSObject {
 	public static func configure(offsetX: CGFloat, offsetY: CGFloat) {
-		Task {
-			await InputInteractionModel.shared.configure(offsetX: offsetX, offsetY: offsetY)
+		// Not a Task, since those can run in another order than they were created.
+		// Folding an iPhone Duo reports several sizes, and the last one must win.
+		DispatchQueue.main.async {
+			InputInteractionModel.shared.configure(offsetX: offsetX, offsetY: offsetY)
 		}
 	}
 }

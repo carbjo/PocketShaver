@@ -144,17 +144,49 @@ class GestureInputView: UIView {
 #if !targetEnvironment(macCatalyst)
 		// iOS: snap the cursor to the steering finger as it lands. draggingMode
 		// must be set first for the three-finger guard. No-op outside hover mode.
-		forwardSteeringTouchPosition(from: touches)
+		forwardSteeringTouchPosition(from: touches, didLand: true)
+		pressMouseButtonIfEligible(with: touches)
 #endif
 	}
 
 #if !targetEnvironment(macCatalyst)
+	// iPhone mouse mode: the touch that currently holds down the left button
+	private weak var mouseButtonTouch: UITouch?
+
+	// AssistiveTouch delivers a left click as a finger touch on this view. It
+	// counts as the left button only, since the mouse reports movement itself.
+	private func pressMouseButtonIfEligible(with touches: Set<UITouch>) {
+		guard MiscellaneousSettings.current.isIPhoneMouseMode,
+			  state != .editingGamepad else {
+			return
+		}
+		guard touchDictionary.count == 1,
+			  let touch = touches.first, touch.view === self else {
+			// More fingers make a gesture, not a click
+			releaseMouseButton()
+			return
+		}
+		mouseButtonTouch = touch
+		objc_ADBTouchMouseButton(true)
+	}
+
+	private func releaseMouseButtonIfNeeded(for touches: Set<UITouch>) {
+		guard let mouseButtonTouch, touches.contains(mouseButtonTouch) else { return }
+		releaseMouseButton()
+	}
+
+	private func releaseMouseButton() {
+		guard mouseButtonTouch != nil else { return }
+		mouseButtonTouch = nil
+		objc_ADBTouchMouseButton(false)
+	}
+
 	// Sole cursor driver during two-finger steering: forwards the steering
 	// finger's window position. The steering finger is the tracked touch that
 	// isn't secondFingerTouch, picked by min hashValue so the choice is stable
 	// within a gesture (a simultaneous two-finger landing never sets
 	// secondFingerTouch). Three-finger gestures don't move the cursor.
-	private func forwardSteeringTouchPosition(from touches: Set<UITouch>) {
+	private func forwardSteeringTouchPosition(from touches: Set<UITouch>, didLand: Bool = false) {
 		guard state != .editingGamepad, draggingMode != .threeFingers, let window else {
 			return
 		}
@@ -163,6 +195,9 @@ class GestureInputView: UIView {
 			.min { $0.hashValue < $1.hashValue }
 		guard let steeringTouch, touches.contains(steeringTouch) else {
 			return
+		}
+		if didLand {
+			objc_ADBBeginHoverGesture()
 		}
 		let p = steeringTouch.location(in: window)
 		objc_ADBMouseMovedFromWindowPoint(p.x, p.y)
@@ -246,6 +281,10 @@ class GestureInputView: UIView {
 	override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
 		super.touchesEnded(touches, with: event)
 
+#if !targetEnvironment(macCatalyst)
+		releaseMouseButtonIfNeeded(for: touches)
+#endif
+
 		for touch in touches {
 			touchDictionary[touch] = nil
 		}
@@ -281,7 +320,11 @@ class GestureInputView: UIView {
 
 	override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
 		super.touchesCancelled(touches, with: event)
-		
+
+#if !targetEnvironment(macCatalyst)
+		releaseMouseButtonIfNeeded(for: touches)
+#endif
+
 		for touch in touches {
 			touchDictionary[touch] = nil
 		}
